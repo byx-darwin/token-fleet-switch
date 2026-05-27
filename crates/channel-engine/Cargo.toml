@@ -1,0 +1,23 @@
+[package]
+name = "token-fleet-switch-channel-engine"
+description = "Health state machine and fault-tolerant channel selection for TokenFleet Switch"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+documentation.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[dependencies]
+token-fleet-switch-core = { workspace = true }
+thiserror = { workspace = true }
+chrono = { workspace = true }
+dashmap = { workspace = true }
+tracing = { workspace = true }
+tokio = { workspace = true }
+async-trait = { workspace = true }
+uuid = { workspace = true }
+
+[lints]
+workspace = true

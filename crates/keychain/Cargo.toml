@@ -1,0 +1,26 @@
+[package]
+name = "token-fleet-switch-keychain"
+description = "Platform-adaptive keychain abstraction (macOS Keychain / Windows DPAPI)"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+documentation.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3"
+
+[dependencies]
+token-fleet-switch-core = { workspace = true }
+async-trait.workspace = true
+secrecy.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+rstest = "0.25"

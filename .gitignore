@@ -1,0 +1,33 @@
+# ── Rust ──────────────────────────────────────────
+/target/
+
+# ── Node / Frontend ──────────────────────────────
+node_modules/
+dist/
+*.tsbuildinfo
+
+# ── OS ───────────────────────────────────────────
+.DS_Store
+Thumbs.db
+
+# ── IDE ──────────────────────────────────────────
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# ── Environment ──────────────────────────────────
+.env
+.env.*
+!.env.example
+
+# ── Ruflo / Claude-flow runtime ──────────────────
+.claude-flow/
+.swarm/
+.claude/
+.mcp.json
+ruvector.db
+.codegraph/
+
+# ── Logs ─────────────────────────────────────────
+*.log

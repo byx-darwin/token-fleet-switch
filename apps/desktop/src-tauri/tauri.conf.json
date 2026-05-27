@@ -1,0 +1,23 @@
+{
+  "productName": "TokenFleet Switch",
+  "version": "0.1.0",
+  "identifier": "com.tokenfleet.switch",
+  "build": {
+    "frontendDist": "/Users/byx/Documents/workspace/github.com/TokenFleet-AI/token-fleet-switch/apps/desktop/dist",
+    "devUrl": "http://127.0.0.1:5173",
+    "beforeDevCommand": "pnpm dev",
+    "beforeBuildCommand": "pnpm build"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "title": "TokenFleet Switch",
+        "width": 1200,
+        "height": 800,
+        "minWidth": 900,
+        "minHeight": 600
+      }
+    ]
+  }
+}

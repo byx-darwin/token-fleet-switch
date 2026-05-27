@@ -1,0 +1,86 @@
+//! Schema migration — runs numbered SQL scripts on startup.
+//!
+//! `usize` → `i32` casts are safe because migration count is bounded.
+#![allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
+
+use rusqlite::Connection;
+
+/// Applies pending migrations in a transaction.
+///
+/// # Errors
+/// Returns `rusqlite::Error` on SQL failure.
+pub fn run(conn: &Connection) -> Result<(), rusqlite::Error> {
+    let tx = conn.unchecked_transaction()?;
+    let version: i32 = tx
+        .pragma_query_value(None, "user_version", |r| r.get(0))
+        .unwrap_or(0);
+    apply_migrations(&tx, version)?;
+    tx.pragma_update(None, "user_version", MIGRATIONS.len() as i32)?;
+    tx.commit()?;
+    Ok(())
+}
+
+const MIGRATIONS: &[&str] = &[
+    "CREATE TABLE IF NOT EXISTS providers (
+        id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS models (
+        id TEXT PRIMARY KEY, provider_id TEXT NOT NULL REFERENCES providers(id) ON DELETE CASCADE,
+        client_name TEXT NOT NULL UNIQUE, upstream_mappings TEXT NOT NULL DEFAULT '{}',
+        price_input REAL NOT NULL DEFAULT 0, price_output REAL NOT NULL DEFAULT 0,
+        context_window INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS channels (
+        id TEXT PRIMARY KEY, model_id TEXT NOT NULL REFERENCES models(id) ON DELETE CASCADE,
+        name TEXT NOT NULL, upstream_name TEXT NOT NULL,
+        api_key_ref TEXT NOT NULL DEFAULT '', base_url TEXT NOT NULL,
+        protocol TEXT NOT NULL DEFAULT 'AnthropicMessages',
+        billing_type TEXT NOT NULL DEFAULT 'Metered', priority INTEGER NOT NULL DEFAULT 0,
+        enabled INTEGER NOT NULL DEFAULT 1, health_status TEXT NOT NULL DEFAULT 'Healthy',
+        cooldown_until TEXT, consecutive_failures INTEGER NOT NULL DEFAULT 0,
+        monthly_quota INTEGER, quota_policy TEXT NOT NULL DEFAULT 'FallbackToMetered',
+        created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS cost_records (
+        id TEXT PRIMARY KEY, channel_id TEXT NOT NULL REFERENCES channels(id),
+        project TEXT NOT NULL DEFAULT '', user_id TEXT NOT NULL DEFAULT '',
+        agent_type TEXT NOT NULL DEFAULT '', input_tokens INTEGER NOT NULL DEFAULT 0,
+        output_tokens INTEGER NOT NULL DEFAULT 0, cost REAL NOT NULL DEFAULT 0,
+        schema_saved_tokens INTEGER NOT NULL DEFAULT 0,
+        response_saved_tokens INTEGER NOT NULL DEFAULT 0,
+        rtk_saved_tokens INTEGER NOT NULL DEFAULT 0, timestamp TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS switch_logs (
+        id TEXT PRIMARY KEY, from_channel_id TEXT NOT NULL, to_channel_id TEXT NOT NULL,
+        reason TEXT NOT NULL, cost_record_id TEXT, created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS agent_configs (
+        id TEXT PRIMARY KEY, agent_type TEXT NOT NULL, project_path TEXT NOT NULL DEFAULT '',
+        hooks_installed INTEGER NOT NULL DEFAULT 0,
+        model_mapping TEXT NOT NULL DEFAULT '[]', created_at TEXT NOT NULL,
+        UNIQUE(agent_type, project_path)
+    );
+    CREATE TABLE IF NOT EXISTS sessions (
+        id TEXT PRIMARY KEY, agent_type TEXT NOT NULL, external_id TEXT NOT NULL,
+        title TEXT NOT NULL DEFAULT '', project_path TEXT NOT NULL DEFAULT '',
+        file_path TEXT NOT NULL DEFAULT '', message_count INTEGER NOT NULL DEFAULT 0,
+        last_active_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_channels_model ON channels(model_id, priority);
+    CREATE INDEX IF NOT EXISTS idx_channels_health ON channels(enabled, health_status);
+    CREATE INDEX IF NOT EXISTS idx_cost_project ON cost_records(project, timestamp);
+    CREATE INDEX IF NOT EXISTS idx_cost_channel ON cost_records(channel_id, timestamp);
+    CREATE INDEX IF NOT EXISTS idx_sessions_agent ON sessions(agent_type, last_active_at);
+    CREATE VIRTUAL TABLE IF NOT EXISTS sessions_fts USING fts5(title, content='sessions', content_rowid='rowid');
+    ",
+];
+
+fn apply_migrations(tx: &rusqlite::Transaction, current: i32) -> Result<(), rusqlite::Error> {
+    for (i, sql) in MIGRATIONS.iter().enumerate() {
+        let idx = i as i32 + 1;
+        if idx > current {
+            tx.execute_batch(sql)?;
+        }
+    }
+    Ok(())
+}
