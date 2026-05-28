@@ -127,7 +127,13 @@ impl CostAnalyzer {
     /// relative to the current UTC time.
     #[must_use]
     pub fn get_realtime_cost(&self, project: &str) -> RealtimeCost {
-        let now = Utc::now();
+        self.get_realtime_cost_at(project, Utc::now())
+    }
+
+    /// Returns a real-time cost snapshot at the given `now` reference
+    /// point (useful for testing with fixed timestamps).
+    #[must_use]
+    pub fn get_realtime_cost_at(&self, project: &str, now: DateTime<Utc>) -> RealtimeCost {
         let session_start = now - Duration::hours(DEFAULT_SESSION_WINDOW_HOURS);
         let today_start = start_of_day(now);
         let month_start = start_of_month(now);
@@ -538,8 +544,8 @@ mod tests {
 
         #[test]
         fn test_old_record_not_in_session_but_in_today_and_month() {
-            let now = Utc::now();
-            let three_hours_ago = now - Duration::hours(3);
+            let now = fixed_timestamp(); // 2026-05-27T12:00:00Z
+            let three_hours_ago = now - Duration::hours(3); // 09:00 same day
             let records = vec![make_record(
                 "/project",
                 Decimal::new(300, 2), // 3.00
@@ -549,10 +555,11 @@ mod tests {
                 three_hours_ago,
             )];
             let analyzer = build_analyzer(records);
-            let result = analyzer.get_realtime_cost("/project");
+            // Use get_realtime_cost_at to avoid Utc::now() flakiness
+            let result = analyzer.get_realtime_cost_at("/project", now);
             // Older than session window, so session_cost = 0
             assert_eq!(result.session_cost, Decimal::ZERO);
-            // But still today, so today_cost should have it
+            // Still today, so today_cost should have it
             assert_eq!(result.today_cost, Decimal::new(300, 2));
             assert_eq!(result.month_cost, Decimal::new(300, 2));
         }

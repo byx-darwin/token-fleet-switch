@@ -6,62 +6,35 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs, missing_debug_implementations)]
 
+use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, Mutex};
 
 use chrono::Utc;
 use r2d2::Pool;
 use r2d2_sqlite::SqliteConnectionManager;
-use rust_decimal::Decimal;
+use secrecy::{ExposeSecret, SecretString};
 use serde::Serialize;
-use tauri::image::Image;
-use tauri::menu::{MenuBuilder, MenuItemBuilder};
-use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Manager, State};
+use tauri::{Manager, State};
 use uuid::Uuid;
 
-use token_fleet_switch_agent_config::{AgentManager, EnvCheckResult, InstallConfig, InstallResult};
+use token_fleet_switch_agent_config::{
+    generate_auth_token, read_claude_settings, write_claude_settings, AgentManager, ClaudeConfigMode,
+    ClaudeConfigResponse, ClaudeSettingsError, EnvCheckResult, InstallConfig, InstallResult,
+};
 use token_fleet_switch_channel_engine::HealthStateMachine;
 use token_fleet_switch_core::{
-    AgentConfig, AgentType, BillingType, Channel, ChannelMapping, CompressionSavings, HealthStatus,
-    Model, Protocol, Provider, QuotaPolicy, SwitchLog,
+    AgentConfig, AgentType, BillingType, Channel, ChannelRepo, CostRecordRepo, Crud,
+    HealthStatus, KeychainRepo, Model, ModelRepo, Protocol, Provider, QuotaPolicy, SessionMeta, SessionMetaRepo,
+    SwitchLog, SwitchLogRepo, TimeRange,
 };
 use token_fleet_switch_cost_analyzer::{CostAnalyzer, ProjectReport, RealtimeCost, TrendPoint};
 use token_fleet_switch_keychain::PlatformKeychain;
-use token_fleet_switch_session_scanner::{AgentRoot, ScannedSession, SessionScanner};
-use token_fleet_switch_storage_sqlite;
-
-// ── Tray icon ────────────────────────────────────────────────────────────────
-
-/// RGBA pixel data for a 32x32 green status indicator.
-static TRAY_RGBA: LazyLock<Vec<u8>> = LazyLock::new(|| {
-    let size = 32;
-    let mut data = Vec::with_capacity(size * size * 4);
-    for y in 0..size {
-        for x in 0..size {
-            let dx = x as f32 - 15.5;
-            let dy = y as f32 - 15.5;
-            let dist = (dx * dx + dy * dy).sqrt();
-            if dist < 14.0 {
-                // Green filled circle
-                data.extend_from_slice(&[0, 200, 83, 255]);
-            } else if dist < 15.0 {
-                // Anti-aliased edge (darker green)
-                let alpha = (255.0 * (15.0 - dist)) as u8;
-                data.extend_from_slice(&[0, 160, 66, alpha]);
-            } else {
-                data.extend_from_slice(&[0, 0, 0, 0]);
-            }
-        }
-    }
-    data
-});
-
-/// Creates the tray icon image from the static RGBA buffer.
-fn tray_icon() -> Image<'static> {
-    Image::new(&TRAY_RGBA, 32, 32)
-}
-
+use token_fleet_switch_session_scanner::{ScannedSession, SessionScanner};
+use token_fleet_switch_storage_sqlite::{
+    SqliteAgentConfigRepo, SqliteChannelRepo, SqliteCostRecordRepo, SqliteModelRepo,
+    SqliteProviderRepo, SqliteSessionMetaRepo, SqliteSwitchLogRepo,
+};
 // ── App State ────────────────────────────────────────────────────────────────
 
 /// Shared application state managed by Tauri.
@@ -83,134 +56,7 @@ pub struct AppState {
     pub proxy_port: Arc<Mutex<Option<u16>>>,
 }
 
-// ── Mock Helpers ─────────────────────────────────────────────────────────────
-
-/// Creates a sample provider list for mock responses.
-fn mock_providers() -> Vec<Provider> {
-    vec![
-        Provider {
-            id: Uuid::parse_str("0193e8b8-7000-7000-8000-000000000001").unwrap_or_default(),
-            name: "Anthropic".into(),
-            created_at: Utc::now(),
-        },
-        Provider {
-            id: Uuid::parse_str("0193e8b8-7000-7000-8000-000000000002").unwrap_or_default(),
-            name: "OpenAI".into(),
-            created_at: Utc::now(),
-        },
-        Provider {
-            id: Uuid::parse_str("0193e8b8-7000-7000-8000-000000000003").unwrap_or_default(),
-            name: "Google".into(),
-            created_at: Utc::now(),
-        },
-    ]
-}
-
-/// Creates sample model data for mock responses.
-fn mock_models() -> Vec<Model> {
-    let anthropic_id =
-        Uuid::parse_str("0193e8b8-7000-7000-8000-000000000001").unwrap_or_default();
-    let openai_id =
-        Uuid::parse_str("0193e8b8-7000-7000-8000-000000000002").unwrap_or_default();
-    vec![
-        Model {
-            id: Uuid::parse_str("0193e8b8-8000-7000-8000-000000000001").unwrap_or_default(),
-            provider_id: anthropic_id,
-            client_name: "claude-sonnet".into(),
-            upstream_mappings: std::collections::HashMap::from([(
-                "direct".into(),
-                "claude-sonnet-4-7".into(),
-            )]),
-            price_input: Decimal::new(300, 2),
-            price_output: Decimal::new(1500, 2),
-            context_window: 200_000,
-            created_at: Utc::now(),
-        },
-        Model {
-            id: Uuid::parse_str("0193e8b8-8000-7000-8000-000000000002").unwrap_or_default(),
-            provider_id: openai_id,
-            client_name: "gpt-4o".into(),
-            upstream_mappings: std::collections::HashMap::from([(
-                "direct".into(),
-                "gpt-4o".into(),
-            )]),
-            price_input: Decimal::new(250, 2),
-            price_output: Decimal::new(1000, 2),
-            context_window: 128_000,
-            created_at: Utc::now(),
-        },
-    ]
-}
-
-/// Creates sample channel data for mock responses.
-fn mock_channels() -> Vec<Channel> {
-    let model_id =
-        Uuid::parse_str("0193e8b8-8000-7000-8000-000000000001").unwrap_or_default();
-    vec![
-        Channel {
-            id: Uuid::parse_str("0193e8b8-9000-7000-8000-000000000001").unwrap_or_default(),
-            model_id,
-            name: "Anthropic Direct".into(),
-            upstream_name: "claude-sonnet-4-7".into(),
-            api_key_ref: "anthropic-key-1".into(),
-            base_url: "https://api.anthropic.com".into(),
-            protocol: Protocol::AnthropicMessages,
-            billing_type: BillingType::Metered,
-            priority: 10,
-            enabled: true,
-            health_status: HealthStatus::Healthy,
-            cooldown_until: None,
-            consecutive_failures: 0,
-            monthly_quota: None,
-            quota_policy: QuotaPolicy::FallbackToMetered,
-            created_at: Utc::now(),
-        },
-        Channel {
-            id: Uuid::parse_str("0193e8b8-9000-7000-8000-000000000002").unwrap_or_default(),
-            model_id,
-            name: "GitHub Copilot".into(),
-            upstream_name: "claude-sonnet-4-7".into(),
-            api_key_ref: "github-copilot-key".into(),
-            base_url: "https://api.github.com".into(),
-            protocol: Protocol::AnthropicMessages,
-            billing_type: BillingType::FlatFee,
-            priority: 0,
-            enabled: true,
-            health_status: HealthStatus::Healthy,
-            cooldown_until: None,
-            consecutive_failures: 0,
-            monthly_quota: Some(50_000_000),
-            quota_policy: QuotaPolicy::FallbackToMetered,
-            created_at: Utc::now(),
-        },
-    ]
-}
-
-/// Creates sample switch log data for mock responses.
-fn mock_switch_logs() -> Vec<SwitchLog> {
-    vec![
-        SwitchLog {
-            id: Uuid::parse_str("0193e8b8-a000-7000-8000-000000000001").unwrap_or_default(),
-            from_channel_id: Uuid::parse_str("0193e8b8-9000-7000-8000-000000000002")
-                .unwrap_or_default(),
-            to_channel_id: Uuid::parse_str("0193e8b8-9000-7000-8000-000000000001")
-                .unwrap_or_default(),
-            reason: "quota_exhausted".into(),
-            cost_record_id: None,
-            created_at: Utc::now(),
-        },
-        SwitchLog {
-            id: Uuid::parse_str("0193e8b8-a000-7000-8000-000000000002").unwrap_or_default(),
-            from_channel_id: Uuid::parse_str("0193e8b8-9000-7000-8000-000000000001")
-                .unwrap_or_default(),
-            to_channel_id: Uuid::parse_str("0193e8b8-9000-7000-8000-000000000002")
-                .unwrap_or_default(),
-            reason: "429_rate_limit".into(),
-            cost_record_id: None,
-            created_at: Utc::now(),
-        },
-    ]
-}
+// ── Agent helper ─────────────────────────────────────────────────────────────
 
 /// Parses a string to an [`AgentType`], returning [`AgentType::ClaudeCode`] on failure.
 fn parse_agent_type(s: &str) -> AgentType {
@@ -231,155 +77,192 @@ fn parse_agent_type(s: &str) -> AgentType {
     }
 }
 
+/// Returns a human-readable display name for an [`AgentType`].
+fn agent_type_display_name(at: AgentType) -> &'static str {
+    match at {
+        AgentType::ClaudeCode => "Claude Code",
+        AgentType::Cursor => "Cursor",
+        AgentType::Windsurf => "Windsurf",
+        AgentType::Cline => "Cline",
+        AgentType::KiloCode => "Kilo Code",
+        AgentType::Antigravity => "Antigravity",
+        AgentType::Augment => "Augment Code",
+        AgentType::GeminiCli => "Gemini CLI",
+        AgentType::Copilot => "GitHub Copilot",
+        AgentType::OpenCode => "OpenCode",
+        AgentType::Hermes => "Hermes",
+        AgentType::Pi => "Pi",
+    }
+}
+
 // ── Dashboard Commands ───────────────────────────────────────────────────────
 
 /// Returns overall system health status including channel health and proxy state.
 #[tauri::command]
-fn get_health_status(state: State<'_, AppState>) -> Result<HealthStatusResponse, String> {
-    let channels = mock_channels();
-    let healthy = channels.iter().all(|c| c.health_status == HealthStatus::Healthy);
-    let proxy_running = state.proxy_running.load(std::sync::atomic::Ordering::Relaxed);
+async fn get_health_status(state: State<'_, AppState>) -> Result<HealthStatusResponse, String> {
+    let channel_repo = SqliteChannelRepo::new(state.db.clone());
+    let channels = channel_repo.list_all().await.map_err(|e| e.to_string())?;
+
+    let channels_total = channels.len() as u32;
+    let channels_healthy = channels
+        .iter()
+        .filter(|c| state.health_state.get_health(&c.id) == HealthStatus::Healthy)
+        .count() as u32;
+
+    let proxy_running = state
+        .proxy_running
+        .load(std::sync::atomic::Ordering::Relaxed);
+
+    let overall = if channels_healthy == channels_total && proxy_running {
+        "healthy"
+    } else if channels_healthy > 0 || proxy_running {
+        "degraded"
+    } else {
+        "unhealthy"
+    };
+
     Ok(HealthStatusResponse {
-        overall: if healthy && proxy_running {
-            "healthy".into()
-        } else if healthy || proxy_running {
-            "degraded".into()
-        } else {
-            "unhealthy".into()
-        },
-        channels_total: channels.len() as u32,
-        channels_healthy: channels
-            .iter()
-            .filter(|c| c.health_status == HealthStatus::Healthy)
-            .count() as u32,
+        overall: overall.into(),
+        channels_total,
+        channels_healthy,
         proxy_running,
     })
 }
 
 /// Returns real-time cost snapshot for a project.
 #[tauri::command]
-fn get_realtime_cost(project: String, state: State<'_, AppState>) -> Result<RealtimeCost, String> {
-    let _ = state;
-    // Mock: return zero cost with today showing small activity
-    Ok(RealtimeCost {
-        session_cost: Decimal::ZERO,
-        today_cost: Decimal::new(150, 4), // $0.0150
-        month_cost: Decimal::new(3, 2),   // $0.03
-    })
+async fn get_realtime_cost(
+    project: String,
+    state: State<'_, AppState>,
+) -> Result<RealtimeCost, String> {
+    let cost_repo = SqliteCostRecordRepo::new(state.db.clone());
+    let records = cost_repo.list_all().await.map_err(|e| e.to_string())?;
+    let analyzer = CostAnalyzer::new(records, HashMap::new(), HashMap::new());
+    Ok(analyzer.get_realtime_cost(&project))
 }
 
 /// Returns recent channel switch event logs.
 #[tauri::command]
-fn get_switch_logs(
+async fn get_switch_logs(
     limit: Option<u32>,
     state: State<'_, AppState>,
 ) -> Result<Vec<SwitchLog>, String> {
-    let _ = state;
+    let repo = SqliteSwitchLogRepo::new(state.db.clone());
     let limit = limit.unwrap_or(20).min(100);
-    let logs = mock_switch_logs();
-    Ok(logs.into_iter().take(limit as usize).collect())
+    repo.list_recent(limit).await.map_err(|e| e.to_string())
 }
 
 // ── Channel Commands ─────────────────────────────────────────────────────────
 
 /// Lists all AI model providers.
 #[tauri::command]
-fn list_providers(state: State<'_, AppState>) -> Result<Vec<Provider>, String> {
-    let _ = state;
-    Ok(mock_providers())
+async fn list_providers(state: State<'_, AppState>) -> Result<Vec<Provider>, String> {
+    let repo = SqliteProviderRepo::new(state.db.clone());
+    repo.list_all().await.map_err(|e| e.to_string())
 }
 
 /// Creates a new AI model provider.
 #[tauri::command]
-fn create_provider(name: String, state: State<'_, AppState>) -> Result<Provider, String> {
-    let _ = state;
-    Ok(Provider {
-        id: Uuid::now_v7(),
-        name,
-        created_at: Utc::now(),
-    })
+async fn create_provider(
+    name: String,
+    state: State<'_, AppState>,
+) -> Result<Provider, String> {
+    let repo = SqliteProviderRepo::new(state.db.clone());
+    let provider = Provider::new(&name).map_err(|e| e.to_string())?;
+    repo.create(provider).await.map_err(|e| e.to_string())
 }
 
 /// Deletes a provider by ID.
 #[tauri::command]
-fn delete_provider(id: String, state: State<'_, AppState>) -> Result<bool, String> {
-    let _ = (id, state);
+async fn delete_provider(
+    id: String,
+    state: State<'_, AppState>,
+) -> Result<bool, String> {
+    let repo = SqliteProviderRepo::new(state.db.clone());
+    let uid = Uuid::parse_str(&id).map_err(|e| format!("invalid UUID: {e}"))?;
+    repo.delete(uid).await.map_err(|e| e.to_string())?;
     Ok(true)
 }
 
 /// Lists AI models, optionally filtered by provider.
 #[tauri::command]
-fn list_models(
+async fn list_models(
     provider_id: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<Vec<Model>, String> {
-    let _ = state;
-    let models = mock_models();
+    let repo = SqliteModelRepo::new(state.db.clone());
     if let Some(pid) = provider_id {
-        Ok(models
-            .into_iter()
-            .filter(|m| m.provider_id.to_string() == pid)
-            .collect())
+        let uid = Uuid::parse_str(&pid).map_err(|e| format!("invalid UUID: {e}"))?;
+        repo.list_by_provider(uid).await.map_err(|e| e.to_string())
     } else {
-        Ok(models)
+        repo.list_all().await.map_err(|e| e.to_string())
     }
 }
 
 /// Creates a new AI model under a provider.
-#[tauri::command]
-fn create_model(
+#[tauri::command(rename_all = "camelCase")]
+async fn create_model(
     client_name: String,
     provider_id: String,
+    price_input: Option<f64>,
+    price_output: Option<f64>,
+    context_window: Option<u64>,
     state: State<'_, AppState>,
 ) -> Result<Model, String> {
-    let _ = state;
-    let pid = Uuid::parse_str(&provider_id).unwrap_or_default();
-    Ok(Model {
-        id: Uuid::now_v7(),
-        provider_id: pid,
-        client_name,
-        upstream_mappings: std::collections::HashMap::new(),
-        price_input: Decimal::ZERO,
-        price_output: Decimal::ZERO,
-        context_window: 0,
-        created_at: Utc::now(),
-    })
+    let repo = SqliteModelRepo::new(state.db.clone());
+    let pid = Uuid::parse_str(&provider_id).map_err(|e| format!("invalid UUID: {e}"))?;
+    let mut model = Model::new(&client_name, pid).map_err(|e| e.to_string())?;
+    if let Some(p) = price_input {
+        model.price_input = p
+            .to_string()
+            .parse::<rust_decimal::Decimal>()
+            .unwrap_or_default();
+    }
+    if let Some(p) = price_output {
+        model.price_output = p
+            .to_string()
+            .parse::<rust_decimal::Decimal>()
+            .unwrap_or_default();
+    }
+    if let Some(c) = context_window {
+        model.context_window = c;
+    }
+    repo.create(model).await.map_err(|e| e.to_string())
 }
 
 /// Lists channels, optionally filtered by model.
 #[tauri::command]
-fn list_channels(
+async fn list_channels(
     model_id: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<Vec<Channel>, String> {
-    let _ = state;
-    let channels = mock_channels();
+    let repo = SqliteChannelRepo::new(state.db.clone());
     if let Some(mid) = model_id {
-        Ok(channels
-            .into_iter()
-            .filter(|c| c.model_id.to_string() == mid)
-            .collect())
+        let uid = Uuid::parse_str(&mid).map_err(|e| format!("invalid UUID: {e}"))?;
+        repo.list_chain(uid).await.map_err(|e| e.to_string())
     } else {
-        Ok(channels)
+        repo.list_all().await.map_err(|e| e.to_string())
     }
 }
 
 /// Creates a new channel for a model.
-#[tauri::command]
+#[tauri::command(rename_all = "camelCase")]
 #[allow(clippy::too_many_arguments)]
-fn create_channel(
+async fn create_channel(
     model_id: String,
     name: String,
-    upstream_name: String,
     base_url: String,
-    api_key_ref: String,
+    api_key: String,
     protocol: String,
     billing_type: String,
     priority: u32,
+    monthly_quota: Option<u64>,
+    quota_policy: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<Channel, String> {
-    let _ = state;
-    let mid = Uuid::parse_str(&model_id).unwrap_or_default();
+    let repo = SqliteChannelRepo::new(state.db.clone());
+    let mid = Uuid::parse_str(&model_id).map_err(|e| format!("invalid UUID: {e}"))?;
+
     let proto = match protocol.to_lowercase().as_str() {
         "openai_chat" | "openaichat" => Protocol::OpenaiChat,
         "openai_responses" | "openairesponses" => Protocol::OpenaiResponses,
@@ -389,83 +272,305 @@ fn create_channel(
         "flat_fee" | "flatfee" | "subscription" => BillingType::FlatFee,
         _ => BillingType::Metered,
     };
-    Ok(Channel {
-        id: Uuid::now_v7(),
-        model_id: mid,
+
+    let mut channel = Channel::new(
         name,
-        upstream_name,
-        api_key_ref,
         base_url,
-        protocol: proto,
-        billing_type: bt,
+        proto,
+        bt,
         priority,
-        enabled: true,
-        health_status: HealthStatus::Healthy,
-        cooldown_until: None,
-        consecutive_failures: 0,
-        monthly_quota: None,
-        quota_policy: QuotaPolicy::FallbackToMetered,
-        created_at: Utc::now(),
-    })
+    )
+    .map_err(|e| e.to_string())?;
+
+    // Store API key in keychain, save channel ID as reference
+    let key_ref = channel.id.to_string();
+    if !api_key.is_empty() {
+        state
+            .keychain
+            .store(&key_ref, SecretString::from(api_key.as_str()))
+            .await
+            .map_err(|e| format!("failed to store API key in keychain: {e}"))?;
+    }
+    channel.api_key_ref = key_ref;
+
+    if let Some(q) = monthly_quota {
+        channel.monthly_quota = Some(q);
+    }
+    if let Some(ref qp) = quota_policy {
+        channel.quota_policy = match qp.as_str() {
+            "Block" => QuotaPolicy::Block,
+            _ => QuotaPolicy::FallbackToMetered,
+        };
+    }
+    repo.create(channel).await.map_err(|e| e.to_string())
 }
 
 /// Updates an existing channel's configuration.
-#[tauri::command]
+#[tauri::command(rename_all = "camelCase")]
 #[allow(clippy::too_many_arguments)]
-fn update_channel(
+async fn update_channel(
     id: String,
     name: Option<String>,
     enabled: Option<bool>,
     priority: Option<u32>,
     monthly_quota: Option<u64>,
+    quota_policy: Option<String>,
+    api_key_ref: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<Channel, String> {
-    let _ = state;
-    let mut channels = mock_channels();
-    let cid = Uuid::parse_str(&id).unwrap_or_default();
-    let channel = channels
-        .iter_mut()
-        .find(|c| c.id == cid)
-        .map(|c| {
-            if let Some(n) = name {
-                c.name = n;
-            }
-            if let Some(e) = enabled {
-                c.enabled = e;
-            }
-            if let Some(p) = priority {
-                c.priority = p;
-            }
-            if monthly_quota.is_some() {
-                c.monthly_quota = monthly_quota;
-            }
-            c.clone()
-        })
+    let repo = SqliteChannelRepo::new(state.db.clone());
+    let cid = Uuid::parse_str(&id).map_err(|e| format!("invalid UUID: {e}"))?;
+
+    let mut channel = repo
+        .find_by_id(cid)
+        .await
+        .map_err(|e| e.to_string())?
         .ok_or_else(|| format!("channel not found: {id}"))?;
-    Ok(channel)
+
+    if let Some(n) = name {
+        channel.name = n;
+    }
+    if let Some(e) = enabled {
+        channel.enabled = e;
+    }
+    if let Some(p) = priority {
+        channel.priority = p;
+    }
+    if let Some(q) = monthly_quota {
+        channel.monthly_quota = Some(q);
+    }
+    if let Some(ref qp) = quota_policy {
+        channel.quota_policy = match qp.as_str() {
+            "Block" => QuotaPolicy::Block,
+            _ => QuotaPolicy::FallbackToMetered,
+        };
+    }
+    if let Some(ak) = api_key_ref {
+        let was_empty = channel.api_key_ref.is_empty();
+        channel.api_key_ref = ak;
+        // Auto-activate: AK filled → Healthy + Enabled
+        if was_empty && !channel.api_key_ref.is_empty() {
+            channel.health_status = HealthStatus::Healthy;
+            channel.enabled = true;
+        }
+    }
+
+    repo.update(channel).await.map_err(|e| e.to_string())
+}
+
+/// Deletes a model by ID.
+#[tauri::command]
+async fn delete_model(
+    id: String,
+    state: State<'_, AppState>,
+) -> Result<bool, String> {
+    let repo = SqliteModelRepo::new(state.db.clone());
+    let mid = Uuid::parse_str(&id).map_err(|e| format!("invalid UUID: {e}"))?;
+    repo.delete(mid).await.map_err(|e| e.to_string())?;
+    Ok(true)
 }
 
 /// Deletes a channel by ID.
 #[tauri::command]
-fn delete_channel(id: String, state: State<'_, AppState>) -> Result<bool, String> {
-    let _ = (id, state);
+async fn delete_channel(
+    id: String,
+    state: State<'_, AppState>,
+) -> Result<bool, String> {
+    let repo = SqliteChannelRepo::new(state.db.clone());
+    let cid = Uuid::parse_str(&id).map_err(|e| format!("invalid UUID: {e}"))?;
+
+    // Delete keychain entry before removing from database
+    if let Some(ch) = repo.find_by_id(cid).await.map_err(|e| e.to_string())? {
+        if !ch.api_key_ref.is_empty() {
+            let _ = state.keychain.delete(&ch.api_key_ref).await;
+        }
+    }
+
+    repo.delete(cid).await.map_err(|e| e.to_string())?;
     Ok(true)
 }
 
 /// Reorders the channel priority chain for a model.
-#[tauri::command]
-fn reorder_channels(
+#[tauri::command(rename_all = "camelCase")]
+async fn reorder_channels(
     model_id: String,
     channel_ids: Vec<String>,
     state: State<'_, AppState>,
 ) -> Result<bool, String> {
-    let _ = (model_id, channel_ids, state);
+    let repo = SqliteChannelRepo::new(state.db.clone());
+    let _mid = Uuid::parse_str(&model_id).map_err(|e| format!("invalid UUID: {e}"))?;
+
+    for (i, cid_str) in channel_ids.iter().enumerate() {
+        let cid = Uuid::parse_str(cid_str).map_err(|e| format!("invalid UUID: {e}"))?;
+        if let Some(mut ch) = repo.find_by_id(cid).await.map_err(|e| e.to_string())? {
+            ch.priority = i as u32;
+            repo.update(ch).await.map_err(|e| e.to_string())?;
+        }
+    }
+
     Ok(true)
 }
 
-/// Tests connectivity to a channel's upstream API.
-#[tauri::command]
-fn test_channel_connection(
+/// Returns all channel-model bindings with pricing and protocols.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ChannelModelBinding {
+    channel_id: String,
+    model_id: String,
+    upstream_name: String,
+    protocols: String,
+    price_input: f64,
+    price_output: f64,
+    currency: String,
+}
+
+/// Lists all channel-model bindings, or filtered by channel.
+#[tauri::command(rename_all = "camelCase")]
+async fn list_channel_models(
+    channel_id: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<Vec<ChannelModelBinding>, String> {
+    let conn = state.db.get().map_err(|e| e.to_string())?;
+    let mut stmt = if channel_id.is_some() {
+        conn.prepare(
+            "SELECT channel_id, model_id, upstream_name, protocols, price_input, price_output, currency \
+             FROM channel_models WHERE channel_id = ?1 ORDER BY model_id",
+        )
+    } else {
+        conn.prepare(
+            "SELECT channel_id, model_id, upstream_name, protocols, price_input, price_output, currency \
+             FROM channel_models ORDER BY channel_id, model_id",
+        )
+    }
+    .map_err(|e| e.to_string())?;
+
+    if let Some(cid) = channel_id {
+        stmt.query_map(r2d2_sqlite::rusqlite::params![cid], |row| {
+            Ok(ChannelModelBinding {
+                channel_id: row.get(0)?,
+                model_id: row.get(1)?,
+                upstream_name: row.get(2)?,
+                protocols: row.get(3)?,
+                price_input: row.get(4)?,
+                price_output: row.get(5)?,
+                currency: row.get(6)?,
+            })
+        }).map_err(|e| e.to_string())?.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+    } else {
+        stmt.query_map([], |row| {
+            Ok(ChannelModelBinding {
+                channel_id: row.get(0)?,
+                model_id: row.get(1)?,
+                upstream_name: row.get(2)?,
+                protocols: row.get(3)?,
+                price_input: row.get(4)?,
+                price_output: row.get(5)?,
+                currency: row.get(6)?,
+            })
+        }).map_err(|e| e.to_string())?.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+    }
+}
+
+/// Updates a channel-model binding (pricing, protocols).
+#[tauri::command(rename_all = "camelCase")]
+async fn update_channel_model(
+    channel_id: String,
+    model_id: String,
+    price_input: Option<f64>,
+    price_output: Option<f64>,
+    currency: Option<String>,
+    protocols: Option<String>,
+    upstream_name: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<ChannelModelBinding, String> {
+    let conn = state.db.get().map_err(|e| e.to_string())?;
+    if let Some(ref u) = upstream_name {
+        conn.execute(
+            "UPDATE channel_models SET upstream_name = ?1 WHERE channel_id = ?2 AND model_id = ?3",
+            r2d2_sqlite::rusqlite::params![u, channel_id, model_id],
+        ).map_err(|e| e.to_string())?;
+    }
+    if let Some(p) = price_input {
+        conn.execute(
+            "UPDATE channel_models SET price_input = ?1 WHERE channel_id = ?2 AND model_id = ?3",
+            r2d2_sqlite::rusqlite::params![p, channel_id, model_id],
+        ).map_err(|e| e.to_string())?;
+    }
+    if let Some(p) = price_output {
+        conn.execute(
+            "UPDATE channel_models SET price_output = ?1 WHERE channel_id = ?2 AND model_id = ?3",
+            r2d2_sqlite::rusqlite::params![p, channel_id, model_id],
+        ).map_err(|e| e.to_string())?;
+    }
+    if let Some(ref c) = currency {
+        conn.execute(
+            "UPDATE channel_models SET currency = ?1 WHERE channel_id = ?2 AND model_id = ?3",
+            r2d2_sqlite::rusqlite::params![c, channel_id, model_id],
+        ).map_err(|e| e.to_string())?;
+    }
+    if let Some(ref p) = protocols {
+        conn.execute(
+            "UPDATE channel_models SET protocols = ?1 WHERE channel_id = ?2 AND model_id = ?3",
+            r2d2_sqlite::rusqlite::params![p, channel_id, model_id],
+        ).map_err(|e| e.to_string())?;
+    }
+    conn.query_row(
+        "SELECT channel_id, model_id, upstream_name, protocols, price_input, price_output, currency \
+         FROM channel_models WHERE channel_id = ?1 AND model_id = ?2",
+        r2d2_sqlite::rusqlite::params![channel_id, model_id],
+        |row| {
+            Ok(ChannelModelBinding {
+                channel_id: row.get(0)?,
+                model_id: row.get(1)?,
+                upstream_name: row.get(2)?,
+                protocols: row.get(3)?,
+                price_input: row.get(4)?,
+                price_output: row.get(5)?,
+                currency: row.get(6)?,
+            })
+        },
+    ).map_err(|e| e.to_string())
+}
+
+/// Deletes a channel-model binding.
+#[tauri::command(rename_all = "camelCase")]
+async fn delete_channel_model(
+    channel_id: String,
+    model_id: String,
+    state: State<'_, AppState>,
+) -> Result<bool, String> {
+    let conn = state.db.get().map_err(|e| e.to_string())?;
+    conn.execute(
+        "DELETE FROM channel_models WHERE channel_id = ?1 AND model_id = ?2",
+        r2d2_sqlite::rusqlite::params![channel_id, model_id],
+    ).map_err(|e| e.to_string())?;
+    Ok(true)
+}
+
+/// Creates a new channel-model binding.
+#[tauri::command(rename_all = "camelCase")]
+async fn create_channel_model(
+    channel_id: String,
+    model_id: String,
+    upstream_name: String,
+    price_input: f64,
+    price_output: f64,
+    currency: String,
+    protocols: String,
+    state: State<'_, AppState>,
+) -> Result<ChannelModelBinding, String> {
+    let conn = state.db.get().map_err(|e| e.to_string())?;
+    conn.execute(
+        "INSERT OR REPLACE INTO channel_models (channel_id, model_id, upstream_name, protocols, price_input, price_output, currency) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        r2d2_sqlite::rusqlite::params![channel_id, model_id, upstream_name, protocols, price_input, price_output, currency],
+    ).map_err(|e| e.to_string())?;
+    Ok(ChannelModelBinding { channel_id, model_id, upstream_name, protocols, price_input, price_output, currency })
+}
+
+/// Tests connectivity to a channel's upstream API (mock — needs HTTP client).
+#[tauri::command(rename_all = "camelCase")]
+async fn test_channel_connection(
     id: String,
     state: State<'_, AppState>,
 ) -> Result<ConnectionTestResult, String> {
@@ -479,79 +584,168 @@ fn test_channel_connection(
 
 // ── Cost Commands ────────────────────────────────────────────────────────────
 
+/// Builds a [`CostAnalyzer`] from all cost records and channel mappings in the DB.
+async fn build_cost_analyzer(
+    db: &Arc<Pool<SqliteConnectionManager>>,
+) -> Result<CostAnalyzer, String> {
+    let cost_repo = SqliteCostRecordRepo::new(db.clone());
+    let records = cost_repo.list_all().await.map_err(|e| e.to_string())?;
+
+    let channel_repo = SqliteChannelRepo::new(db.clone());
+    let channels = channel_repo.list_all().await.map_err(|e| e.to_string())?;
+
+    let channel_billing: HashMap<Uuid, BillingType> =
+        channels.iter().map(|ch| (ch.id, ch.billing_type)).collect();
+    let channel_model: HashMap<Uuid, String> =
+        channels.iter().map(|ch| (ch.id, ch.name.clone())).collect();
+
+    Ok(CostAnalyzer::new(records, channel_billing, channel_model))
+}
+
 /// Returns an aggregated project cost report.
 #[tauri::command]
-fn get_project_report(
+async fn get_project_report(
     project: String,
     days: Option<u32>,
     state: State<'_, AppState>,
 ) -> Result<ProjectReport, String> {
-    let _ = (project, days, state);
-    Ok(ProjectReport::default())
+    let analyzer = build_cost_analyzer(&state.db).await?;
+    let days = days.unwrap_or(30);
+    let now = Utc::now();
+    let range = TimeRange {
+        start: now - chrono::Duration::days(i64::from(days)),
+        end: now,
+    };
+    Ok(analyzer.get_project_report(&project, &range))
 }
 
 /// Returns compression savings for a project.
 #[tauri::command]
-fn get_compression_savings(
+async fn get_compression_savings(
     project: String,
     days: Option<u32>,
     state: State<'_, AppState>,
-) -> Result<CompressionSavings, String> {
-    let _ = (project, days, state);
-    Ok(CompressionSavings {
-        schema_saved_tokens: 12_500,
-        response_saved_tokens: 8_200,
-        rtk_saved_tokens: 45_000,
-        total_saved_tokens: 65_700,
-        total_saved_cost: Decimal::new(3285, 4),
-    })
+) -> Result<token_fleet_switch_core::CompressionSavings, String> {
+    let repo = SqliteCostRecordRepo::new(state.db.clone());
+    let days = days.unwrap_or(30);
+    let now = Utc::now();
+    let range = TimeRange {
+        start: now - chrono::Duration::days(i64::from(days)),
+        end: now,
+    };
+    repo.compression_savings(&project, &range)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Returns individual cost records for a specific model in a project.
+#[tauri::command(rename_all = "camelCase")]
+async fn get_model_cost_records(
+    project: String,
+    model: String,
+    state: State<'_, AppState>,
+) -> Result<Vec<ModelCostRecord>, String> {
+    let analyzer = build_cost_analyzer(&state.db).await?;
+    let now = Utc::now();
+    let range = TimeRange {
+        start: now - chrono::Duration::days(30),
+        end: now,
+    };
+    let report = analyzer.get_project_report(&project, &range);
+
+    // Find the model in the report to verify it exists
+    let model_exists = report.by_model.iter().any(|s| s.model == model);
+    if !model_exists {
+        return Ok(vec![]);
+    }
+
+    // Fetch raw records and filter by resolved model name
+    let cost_repo = SqliteCostRecordRepo::new(state.db.clone());
+    let all_records = cost_repo.list_all().await.map_err(|e| e.to_string())?;
+
+    let channel_repo = SqliteChannelRepo::new(state.db.clone());
+    let channels = channel_repo.list_all().await.map_err(|e| e.to_string())?;
+    let channel_model: HashMap<Uuid, String> =
+        channels.iter().map(|ch| (ch.id, ch.name.clone())).collect();
+
+    let filtered: Vec<ModelCostRecord> = all_records
+        .into_iter()
+        .filter(|r| r.project == project)
+        .filter(|r| {
+            channel_model
+                .get(&r.channel_id)
+                .map_or(false, |m| m == &model)
+        })
+        .filter(|r| r.timestamp >= range.start && r.timestamp < range.end)
+        .map(|r| ModelCostRecord {
+            id: r.id.to_string(),
+            channel_id: r.channel_id.to_string(),
+            project: r.project,
+            user_id: r.user_id,
+            agent_type: format!("{:?}", r.agent_type),
+            input_tokens: r.input_tokens,
+            output_tokens: r.output_tokens,
+            cost: r.cost.to_string().parse::<f64>().unwrap_or(0.0),
+            schema_saved_tokens: r.schema_saved_tokens,
+            response_saved_tokens: r.response_saved_tokens,
+            rtk_saved_tokens: r.rtk_saved_tokens,
+            timestamp: r.timestamp.to_rfc3339(),
+        })
+        .collect();
+
+    Ok(filtered)
 }
 
 /// Returns an hourly cost trend for a project.
 #[tauri::command]
-fn get_cost_trend(
+async fn get_cost_trend(
     project: String,
     days: Option<u32>,
     state: State<'_, AppState>,
 ) -> Result<Vec<TrendPoint>, String> {
-    let _ = (project, days, state);
+    let analyzer = build_cost_analyzer(&state.db).await?;
+    let days = days.unwrap_or(30);
     let now = Utc::now();
-    let points: Vec<TrendPoint> = (0..24)
-        .map(|h| TrendPoint {
-            ts: now - chrono::Duration::hours(23 - h),
-            cost: Decimal::new(50 + (h * 10) as i64, 4),
-            tokens: 1_000 + (h as u64 * 500),
-        })
-        .collect();
-    Ok(points)
+    let range = TimeRange {
+        start: now - chrono::Duration::days(i64::from(days)),
+        end: now,
+    };
+    let report = analyzer.get_project_report(&project, &range);
+    Ok(report.trend)
 }
 
 // ── Agent Commands ───────────────────────────────────────────────────────────
 
 /// Lists all agent configurations.
 #[tauri::command]
-fn list_agent_configs(state: State<'_, AppState>) -> Result<Vec<AgentConfigSummary>, String> {
-    let _ = state;
-    Ok(vec![
-        AgentConfigSummary {
-            agent_type: "ClaudeCode".into(),
-            display_name: "Claude Code".into(),
-            hooks_installed: true,
-            project_count: 3,
-        },
-        AgentConfigSummary {
-            agent_type: "Cursor".into(),
-            display_name: "Cursor".into(),
-            hooks_installed: true,
-            project_count: 5,
-        },
-        AgentConfigSummary {
-            agent_type: "Copilot".into(),
-            display_name: "GitHub Copilot".into(),
-            hooks_installed: false,
-            project_count: 0,
-        },
-    ])
+async fn list_agent_configs(
+    state: State<'_, AppState>,
+) -> Result<Vec<AgentConfigSummary>, String> {
+    let repo = SqliteAgentConfigRepo::new(state.db.clone());
+    let configs = repo.list_all().await.map_err(|e| e.to_string())?;
+
+    // Group by agent type to compute project_count
+    let mut type_counts: HashMap<AgentType, u32> = HashMap::new();
+    let mut type_hooks: HashMap<AgentType, bool> = HashMap::new();
+    for cfg in &configs {
+        *type_counts.entry(cfg.agent_type).or_default() += 1;
+        type_hooks
+            .entry(cfg.agent_type)
+            .and_modify(|v| *v = *v || cfg.hooks_installed)
+            .or_insert(cfg.hooks_installed);
+    }
+
+    let mut summaries: Vec<AgentConfigSummary> = type_counts
+        .into_iter()
+        .map(|(at, count)| AgentConfigSummary {
+            agent_type: format!("{at:?}"),
+            display_name: agent_type_display_name(at).into(),
+            hooks_installed: type_hooks.get(&at).copied().unwrap_or(false),
+            project_count: count,
+        })
+        .collect();
+    summaries.sort_by(|a, b| a.display_name.cmp(&b.display_name));
+    Ok(summaries)
 }
 
 /// Installs hooks for a given agent type.
@@ -566,12 +760,63 @@ async fn install_hooks(
     let config = InstallConfig {
         global: global.unwrap_or(false),
     };
-    let path = std::path::PathBuf::from(project_path.unwrap_or_default());
-    state
+    let path = match project_path {
+        Some(p) => std::path::PathBuf::from(p),
+        None => state
+            .agent_manager
+            .get_project_root(agent_type)
+            .unwrap_or_else(|| std::path::PathBuf::from("")),
+    };
+    let result = state
         .agent_manager
         .install_hooks(agent_type, &path, &config)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+
+    // Persist the agent config to DB
+    if result.success {
+        let repo = SqliteAgentConfigRepo::new(state.db.clone());
+        let agent_config = AgentConfig {
+            id: Uuid::now_v7(),
+            agent_type,
+            project_path: path.to_string_lossy().into_owned(),
+            hooks_installed: true,
+            model_mapping: vec![],
+            created_at: Utc::now(),
+        };
+        repo.create(agent_config)
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+
+    Ok(result)
+}
+
+/// Checks which agent CLI binaries are installed on PATH.
+#[tauri::command]
+async fn check_agent_binaries() -> Vec<(String, bool)> {
+    use token_fleet_switch_core::AgentType;
+    let all = [
+        AgentType::ClaudeCode,
+        AgentType::Cursor,
+        AgentType::Windsurf,
+        AgentType::Cline,
+        AgentType::KiloCode,
+        AgentType::Antigravity,
+        AgentType::Augment,
+        AgentType::GeminiCli,
+        AgentType::Copilot,
+        AgentType::OpenCode,
+        AgentType::Hermes,
+        AgentType::Pi,
+    ];
+    all.into_iter()
+        .map(|agent| {
+            let name = agent.to_binary_name();
+            let installed = which::which(name).is_ok();
+            (format!("{agent:?}"), installed)
+        })
+        .collect()
 }
 
 /// Checks the runtime environment for a given agent.
@@ -590,42 +835,62 @@ async fn check_environment(
 
 /// Returns the list of detected/installed agents and their status.
 #[tauri::command]
-fn get_installed_agents(state: State<'_, AppState>) -> Result<Vec<AgentStatus>, String> {
-    let _ = state;
-    Ok(vec![
-        AgentStatus {
-            agent_type: "ClaudeCode".into(),
-            display_name: "Claude Code".into(),
-            installed: true,
-            version: Some("1.0.0".into()),
-            config_valid: true,
-        },
-        AgentStatus {
-            agent_type: "Cursor".into(),
-            display_name: "Cursor".into(),
-            installed: true,
-            version: Some("0.45.0".into()),
-            config_valid: true,
-        },
-        AgentStatus {
-            agent_type: "GeminiCli".into(),
-            display_name: "Gemini CLI".into(),
-            installed: false,
-            version: None,
-            config_valid: false,
-        },
-    ])
+async fn get_installed_agents(
+    state: State<'_, AppState>,
+) -> Result<Vec<AgentStatus>, String> {
+    let repo = SqliteAgentConfigRepo::new(state.db.clone());
+    let configs = repo.list_all().await.map_err(|e| e.to_string())?;
+
+    // Collect unique agent types from configs
+    let mut seen: HashMap<AgentType, bool> = HashMap::new();
+    for cfg in &configs {
+        seen.entry(cfg.agent_type)
+            .and_modify(|v| *v = *v || cfg.hooks_installed)
+            .or_insert(cfg.hooks_installed);
+    }
+
+    // For all known agent types, check which ones have configs
+    let all_agents = [
+        AgentType::ClaudeCode,
+        AgentType::Cursor,
+        AgentType::Windsurf,
+        AgentType::Cline,
+        AgentType::KiloCode,
+        AgentType::Antigravity,
+        AgentType::Augment,
+        AgentType::GeminiCli,
+        AgentType::Copilot,
+        AgentType::OpenCode,
+        AgentType::Hermes,
+        AgentType::Pi,
+    ];
+
+    let mut results: Vec<AgentStatus> = all_agents
+        .iter()
+        .map(|&at| {
+            let config_valid = seen.get(&at).copied().unwrap_or(false);
+            let installed = config_valid; // agent is installed if it has configs
+            AgentStatus {
+                agent_type: format!("{at:?}"),
+                display_name: agent_type_display_name(at).into(),
+                installed,
+                version: None,
+                config_valid,
+            }
+        })
+        .collect();
+    results.sort_by(|a, b| a.display_name.cmp(&b.display_name));
+    Ok(results)
 }
 
 // ── Session Commands ─────────────────────────────────────────────────────────
 
 /// Scans the filesystem for agent session files.
-#[tauri::command]
-fn scan_sessions(
+#[tauri::command(rename_all = "camelCase")]
+async fn scan_sessions(
     agent: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<Vec<ScannedSession>, String> {
-    let _ = state;
     let agents: Vec<AgentType> = if let Some(ref a) = agent {
         vec![parse_agent_type(a)]
     } else {
@@ -635,24 +900,27 @@ fn scan_sessions(
             AgentType::Windsurf,
         ]
     };
-    // Return empty — real scanner needs configured roots.
-    let _ = agents;
-    Ok(Vec::new())
+
+    let scanner = state.scanner.clone();
+    tokio::task::spawn_blocking(move || scanner.scan(&agents))
+        .await
+        .map_err(|e| format!("scan task panicked: {e}"))?
+        .map_err(|e| e.to_string())
 }
 
-/// Searches sessions by keyword (requires FTS5 index).
+/// Searches sessions by keyword.
 #[tauri::command]
-fn search_sessions(
+async fn search_sessions(
     query: String,
     state: State<'_, AppState>,
 ) -> Result<Vec<SessionMeta>, String> {
-    let _ = (query, state);
-    Ok(Vec::new())
+    let repo = SqliteSessionMetaRepo::new(state.db.clone());
+    repo.search(&query).await.map_err(|e| e.to_string())
 }
 
-/// Returns messages for a session (placeholder).
-#[tauri::command]
-fn get_session_messages(
+/// Returns messages for a session (placeholder — needs file-based reader).
+#[tauri::command(rename_all = "camelCase")]
+async fn get_session_messages(
     session_id: String,
     state: State<'_, AppState>,
 ) -> Result<Vec<SessionMessage>, String> {
@@ -673,14 +941,28 @@ fn get_session_messages(
 
 /// Deletes session records by ID.
 #[tauri::command]
-fn delete_sessions(ids: Vec<String>, state: State<'_, AppState>) -> Result<u32, String> {
-    let _ = state;
-    Ok(ids.len() as u32)
+async fn delete_sessions(
+    ids: Vec<String>,
+    state: State<'_, AppState>,
+) -> Result<u32, String> {
+    let repo = SqliteSessionMetaRepo::new(state.db.clone());
+    let mut deleted: u32 = 0;
+    for id_str in &ids {
+        if let Ok(uid) = Uuid::parse_str(id_str) {
+            if repo.delete(uid).await.is_ok() {
+                deleted += 1;
+            }
+        }
+    }
+    Ok(deleted)
 }
 
-/// Resumes a session (placeholder).
+/// Resumes a session (placeholder — needs agent integration).
 #[tauri::command]
-fn resume_session(session_id: String, state: State<'_, AppState>) -> Result<bool, String> {
+async fn resume_session(
+    session_id: String,
+    state: State<'_, AppState>,
+) -> Result<bool, String> {
     let _ = (session_id, state);
     Ok(true)
 }
@@ -733,7 +1015,9 @@ fn stop_proxy(state: State<'_, AppState>) -> Result<ProxyStatusResponse, String>
 /// Returns the current proxy server status.
 #[tauri::command]
 fn get_proxy_status(state: State<'_, AppState>) -> Result<ProxyStatusResponse, String> {
-    let running = state.proxy_running.load(std::sync::atomic::Ordering::Relaxed);
+    let running = state
+        .proxy_running
+        .load(std::sync::atomic::Ordering::Relaxed);
     let port = *state
         .proxy_port
         .lock()
@@ -751,28 +1035,289 @@ fn get_proxy_status(state: State<'_, AppState>) -> Result<ProxyStatusResponse, S
 
 /// Returns the status of CLI dependencies (tokenless, rtk).
 #[tauri::command]
-fn get_cli_deps_status(state: State<'_, AppState>) -> Result<Vec<CliDependency>, String> {
-    let _ = state;
-    Ok(vec![
-        CliDependency {
-            name: "tokenless".into(),
-            installed: true,
-            version: Some("0.1.0".into()),
-            required: true,
-        },
-        CliDependency {
-            name: "rtk".into(),
-            installed: true,
-            version: Some("0.2.0".into()),
-            required: true,
-        },
-        CliDependency {
-            name: "node".into(),
-            installed: true,
-            version: Some("22.0.0".into()),
-            required: false,
-        },
-    ])
+async fn get_cli_deps_status(
+    state: State<'_, AppState>,
+) -> Result<Vec<CliDependency>, String> {
+    let deps = [
+        ("tokenless", true),
+        ("rtk", true),
+        ("node", false),
+    ];
+    Ok(deps
+        .into_iter()
+        .map(|(name, required)| {
+            let installed = which::which(name).is_ok();
+            CliDependency {
+                name: (*name).into(),
+                installed,
+                version: None,
+                required,
+            }
+        })
+        .collect())
+}
+
+/// Checks and attempts to install CLI dependencies.
+#[tauri::command]
+async fn download_cli_deps(
+    state: State<'_, AppState>,
+) -> Result<String, String> {
+    state
+        .agent_manager
+        .download_cli_deps()
+        .await
+        .map(|_| "All CLI dependencies are available".to_string())
+        .map_err(|e| e.to_string())
+}
+
+// ── Claude Config Commands (Proxy + Direct mode) ──────────────────────────────
+
+/// Response for a single channel in the available channels list.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AvailableChannel {
+    /// Channel ID.
+    pub id: String,
+    /// Human-readable channel name.
+    pub name: String,
+    /// Upstream API base URL.
+    pub base_url: String,
+    /// Current health status.
+    pub health_status: String,
+    /// Models bound to this channel.
+    pub models: Vec<ChannelModelInfo>,
+}
+
+/// A model bound to a channel.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelModelInfo {
+    /// Model ID.
+    pub model_id: String,
+    /// Unified client-facing model name.
+    pub client_name: String,
+    /// Upstream-specific model name.
+    pub upstream_name: String,
+    /// JSON array of protocol configs, e.g. `[{"protocol":"AnthropicMessages","path":"/an"}]`.
+    pub protocols: String,
+}
+
+/// Reads the current Claude Code `~/.claude/settings.json` configuration.
+#[tauri::command(rename_all = "camelCase")]
+async fn get_claude_current_settings(
+    _state: State<'_, AppState>,
+) -> Result<ClaudeConfigResponse, String> {
+    read_claude_settings().map_err(|e| match e {
+        ClaudeSettingsError::NotFound(_) => "Claude settings not found. Run Claude Code once to generate them.".to_string(),
+        ClaudeSettingsError::InvalidJson(msg) => format!("Invalid Claude settings: {msg}"),
+        ClaudeSettingsError::Io(msg) => format!("IO error: {msg}"),
+        ClaudeSettingsError::NoEnvVars => "No env variables found in Claude settings".to_string(),
+        ClaudeSettingsError::Json(msg) => format!("JSON error: {msg}"),
+    })
+}
+
+/// Applies proxy mode configuration to `~/.claude/settings.json`.
+///
+/// Generates a random auth token, sets base URL to `http://127.0.0.1:{port}`,
+/// and uses the provided unified model name.
+#[tauri::command(rename_all = "camelCase")]
+async fn apply_proxy_config(
+    model: String,
+    default_sonnet_model: Option<String>,
+    default_opus_model: Option<String>,
+    default_haiku_model: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<ClaudeConfigResponse, String> {
+    if model.is_empty() {
+        return Err("model name is required".to_string());
+    }
+
+    let port = *state
+        .proxy_port
+        .lock()
+        .map_err(|e| format!("mutex poisoned: {e}"))?;
+    let port = port.unwrap_or(11837);
+
+    let auth_token = generate_auth_token();
+
+    let mode = ClaudeConfigMode::Proxy {
+        port,
+        auth_token,
+        model: model.clone(),
+        default_haiku_model,
+        default_sonnet_model,
+        default_opus_model,
+    };
+
+    write_claude_settings(&mode).map_err(|e| format!("Failed to write settings: {e}"))?;
+
+    read_claude_settings().map_err(|e| format!("Settings written but read failed: {e}"))
+}
+
+/// Applies direct connect mode to `~/.claude/settings.json`.
+///
+/// Resolves the channel's API key from OS keychain, writes the upstream
+/// base URL and the channel-model binding's upstream model name.
+#[tauri::command(rename_all = "camelCase")]
+async fn apply_direct_config(
+    channel_id: String,
+    model: String,
+    default_sonnet_model: Option<String>,
+    default_opus_model: Option<String>,
+    default_haiku_model: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<ClaudeConfigResponse, String> {
+    if channel_id.is_empty() {
+        return Err("channel ID is required".to_string());
+    }
+    if model.is_empty() {
+        return Err("model name is required".to_string());
+    }
+
+    let cid = Uuid::parse_str(&channel_id).map_err(|e| format!("invalid channel ID: {e}"))?;
+
+    // Get channel from database
+    let channel_repo = token_fleet_switch_storage_sqlite::SqliteChannelRepo::new(state.db.clone());
+    let channel = channel_repo
+        .find_by_id(cid)
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "channel not found".to_string())?;
+
+    if !channel.enabled {
+        return Err(format!("channel '{}' is disabled", channel.name));
+    }
+
+    // Resolve API key: try keychain first, fall back to api_key_ref value itself
+    // (channels created via UI store the actual key in api_key_ref)
+    let api_key = match state.keychain.resolve(&channel.api_key_ref).await {
+        Ok(secret) => secret.expose_secret().to_string(),
+        Err(_) if !channel.api_key_ref.is_empty() => {
+            tracing::debug!(
+                "keychain resolve failed for ref={}, using api_key_ref value directly",
+                channel.api_key_ref.chars().take(8).collect::<String>()
+            );
+            channel.api_key_ref
+        }
+        Err(e) => {
+            return Err(format!(
+                "API key not found: keychain lookup failed and api_key_ref is empty ({e})"
+            ));
+        }
+    };
+
+    // Look up upstream model name from channel_models binding
+    let conn = state.db.get().map_err(|e| e.to_string())?;
+    let upstream_name: Option<String> = conn
+        .query_row(
+            "SELECT upstream_name FROM channel_models WHERE channel_id = ?1 AND model_id = ?2",
+            r2d2_sqlite::rusqlite::params![channel_id, model],
+            |row| row.get(0),
+        )
+        .ok();
+
+    let model_name = upstream_name.unwrap_or(model);
+
+    // Extract path from protocols (e.g. `[{"protocol":"AnthropicMessages","path":"/v1/messages"}]`)
+    let path: String = conn
+        .query_row(
+            "SELECT protocols FROM channel_models WHERE channel_id = ?1 AND protocols LIKE '%AnthropicMessages%' LIMIT 1",
+            r2d2_sqlite::rusqlite::params![channel_id],
+            |row| row.get::<_, String>(0),
+        )
+        .ok()
+        .and_then(|p| serde_json::from_str::<serde_json::Value>(&p).ok())
+        .and_then(|v| v.as_array().cloned())
+        .and_then(|arr| {
+            arr.into_iter().find(|v| {
+                v.get("protocol")
+                    .and_then(|p| p.as_str())
+                    == Some("AnthropicMessages")
+            })
+        })
+        .and_then(|v| {
+            v.get("path")
+                .and_then(|p| p.as_str().map(String::from))
+        })
+        .unwrap_or_default();
+
+    let full_base_url = format!("{}{}", channel.base_url, path);
+
+    let mode = ClaudeConfigMode::Direct {
+        base_url: full_base_url,
+        api_key,
+        model: model_name,
+        default_haiku_model,
+        default_sonnet_model,
+        default_opus_model,
+    };
+
+    write_claude_settings(&mode).map_err(|e| format!("Failed to write settings: {e}"))?;
+
+    read_claude_settings().map_err(|e| format!("Settings written but read failed: {e}"))
+}
+
+/// Lists all enabled channels with their bound models.
+#[tauri::command(rename_all = "camelCase")]
+async fn list_available_channels(
+    state: State<'_, AppState>,
+) -> Result<Vec<AvailableChannel>, String> {
+    let channel_repo = token_fleet_switch_storage_sqlite::SqliteChannelRepo::new(state.db.clone());
+
+    // Get all enabled channels
+    let all_channels = channel_repo.list_all().await.map_err(|e| e.to_string())?;
+    let enabled: Vec<_> = all_channels.into_iter().filter(|ch| ch.enabled).collect();
+
+    let conn = state.db.get().map_err(|e| e.to_string())?;
+
+    let mut result = Vec::new();
+    for ch in enabled {
+        // Get models bound to this channel
+        let mut stmt = conn
+            .prepare(
+                "SELECT cm.model_id, m.client_name, cm.upstream_name, cm.protocols \
+                 FROM channel_models cm \
+                 JOIN models m ON cm.model_id = m.id \
+                 WHERE cm.channel_id = ?1 \
+                 ORDER BY m.client_name",
+            )
+            .map_err(|e| e.to_string())?;
+
+        let models: Vec<ChannelModelInfo> = stmt
+            .query_map(r2d2_sqlite::rusqlite::params![ch.id.to_string()], |row| {
+                Ok(ChannelModelInfo {
+                    model_id: row.get(0)?,
+                    client_name: row.get(1)?,
+                    upstream_name: row.get(2)?,
+                    protocols: row.get(3)?,
+                })
+            })
+            .map_err(|e| e.to_string())?
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?;
+
+        // Skip channels that don't support Claude protocol
+        let supports_claude = models.iter().any(|m| m.protocols.contains("AnthropicMessages"));
+        if !supports_claude {
+            continue;
+        }
+
+        let health = match ch.health_status {
+            token_fleet_switch_core::HealthStatus::Healthy => "Healthy",
+            token_fleet_switch_core::HealthStatus::Degraded => "Degraded",
+            token_fleet_switch_core::HealthStatus::Cooldown => "Cooldown",
+            token_fleet_switch_core::HealthStatus::Unavailable => "Unavailable",
+        };
+        result.push(AvailableChannel {
+            id: ch.id.to_string(),
+            name: ch.name,
+            base_url: ch.base_url,
+            health_status: health.to_string(),
+            models,
+        });
+    }
+
+    Ok(result)
 }
 
 // ── Response Types ───────────────────────────────────────────────────────────
@@ -845,24 +1390,6 @@ pub struct SessionMessage {
     pub timestamp: String,
 }
 
-/// Session metadata search result.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SessionMeta {
-    /// Database record ID.
-    pub id: String,
-    /// Session title (first user message).
-    pub title: String,
-    /// Project directory path.
-    pub project_path: String,
-    /// Which agent type produced this session.
-    pub agent_type: String,
-    /// Approximate message count.
-    pub message_count: u64,
-    /// Last activity timestamp (RFC3339).
-    pub last_active_at: String,
-}
-
 /// Proxy status response.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -889,39 +1416,34 @@ pub struct CliDependency {
     pub required: bool,
 }
 
-// ── Tray Setup ───────────────────────────────────────────────────────────────
-
-/// Sets up the system tray with health indicator icon and context menu.
-fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
-    let show = MenuItemBuilder::with_id("show", "Show Window").build(app)?;
-    let separator = tauri::menu::PredefinedMenuItem::separator(app)?;
-    let quit = MenuItemBuilder::with_id("quit", "Quit").build(app)?;
-
-    let menu = MenuBuilder::new(app)
-        .item(&show)
-        .item(&separator)
-        .item(&quit)
-        .build()?;
-
-    let _tray = TrayIconBuilder::new()
-        .icon(tray_icon())
-        .tooltip("TokenFleet Switch")
-        .menu(&menu)
-        .on_menu_event(|app_handle, event| match event.id().as_ref() {
-            "show" => {
-                if let Some(window) = app_handle.get_webview_window("main") {
-                    let _ = window.show();
-                    let _ = window.set_focus();
-                }
-            }
-            "quit" => {
-                app_handle.exit(0);
-            }
-            _ => {}
-        })
-        .build(app)?;
-
-    Ok(())
+/// Individual cost record for a model detail view.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelCostRecord {
+    /// Unique identifier (UUID string).
+    pub id: String,
+    /// Channel used (UUID string).
+    pub channel_id: String,
+    /// Project path.
+    pub project: String,
+    /// User identifier.
+    pub user_id: String,
+    /// Agent type name.
+    pub agent_type: String,
+    /// Input tokens consumed.
+    pub input_tokens: u64,
+    /// Output tokens produced.
+    pub output_tokens: u64,
+    /// Actual cost in USD.
+    pub cost: f64,
+    /// Tokens saved by schema compression.
+    pub schema_saved_tokens: u64,
+    /// Tokens saved by response compression.
+    pub response_saved_tokens: u64,
+    /// Tokens saved by rtk rewriting.
+    pub rtk_saved_tokens: u64,
+    /// When this record was created (RFC3339).
+    pub timestamp: String,
 }
 
 // ── App Entry ────────────────────────────────────────────────────────────────
@@ -934,11 +1456,23 @@ fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
 pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
-            let db_dir = app.path().app_data_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
+            let db_dir = app
+                .path()
+                .app_data_dir()
+                .unwrap_or_else(|_| std::path::PathBuf::from("."));
             std::fs::create_dir_all(&db_dir).ok();
-            let pool = token_fleet_switch_storage_sqlite::open_pool(db_dir.join("token-fleet-switch.db"))
-                .unwrap_or_else(|_| token_fleet_switch_storage_sqlite::open_pool(":memory:").unwrap());
-            token_fleet_switch_storage_sqlite::run_migrations(&pool).ok();
+            let pool = token_fleet_switch_storage_sqlite::open_pool(
+                db_dir.join("token-fleet-switch.db"),
+            )
+            .unwrap_or_else(|_| {
+                token_fleet_switch_storage_sqlite::open_pool(":memory:").unwrap()
+            });
+            if let Err(e) = token_fleet_switch_storage_sqlite::run_migrations(&pool) {
+                eprintln!("[migrations] FAILED: {e}");
+            }
+            if let Err(e) = token_fleet_switch_storage_sqlite::run_seed(&pool) {
+                eprintln!("[seed] FAILED: {e}");
+            }
 
             app.manage(AppState {
                 db: Arc::new(pool),
@@ -949,6 +1483,12 @@ pub fn run() {
                 proxy_running: Arc::new(AtomicBool::new(false)),
                 proxy_port: Arc::new(Mutex::new(None)),
             });
+            #[cfg(debug_assertions)]
+            {
+                if let Some(window) = app.get_webview_window("main") {
+                    window.open_devtools();
+                }
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -962,20 +1502,27 @@ pub fn run() {
             delete_provider,
             list_models,
             create_model,
+            delete_model,
             list_channels,
             create_channel,
             update_channel,
             delete_channel,
             reorder_channels,
             test_channel_connection,
+            list_channel_models,
+            update_channel_model,
+            create_channel_model,
+            delete_channel_model,
             // Cost
             get_project_report,
             get_compression_savings,
             get_cost_trend,
+            get_model_cost_records,
             // Agent
             list_agent_configs,
             install_hooks,
             check_environment,
+            check_agent_binaries,
             get_installed_agents,
             // Session
             scan_sessions,
@@ -988,6 +1535,12 @@ pub fn run() {
             stop_proxy,
             get_proxy_status,
             get_cli_deps_status,
+            download_cli_deps,
+            // Claude Config
+            get_claude_current_settings,
+            apply_proxy_config,
+            apply_direct_config,
+            list_available_channels,
         ])
         .run(tauri::generate_context!())
         .expect("failed to start TokenFleet Switch");

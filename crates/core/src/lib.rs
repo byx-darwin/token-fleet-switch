@@ -132,12 +132,32 @@ impl AgentType {
             Self::Pi => "pi",
         }
     }
+
+    /// Returns the expected CLI binary name for this agent type.
+    #[must_use]
+    pub fn to_binary_name(self) -> &'static str {
+        match self {
+            Self::ClaudeCode => "claude",
+            Self::Cursor => "cursor",
+            Self::Windsurf => "windsurf",
+            Self::Cline => "cline",
+            Self::KiloCode => "kilo-code",
+            Self::Antigravity => "antigravity",
+            Self::Augment => "augment",
+            Self::GeminiCli => "gemini",
+            Self::Copilot => "copilot",
+            Self::OpenCode => "opencode",
+            Self::Hermes => "hermes",
+            Self::Pi => "pi",
+        }
+    }
 }
 
 // ── Domain Entities ───────────────────────────────────────────────────────
 
 /// An AI model provider (vendor label). Used for UI filtering and grouping.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Provider {
     /// Unique identifier.
     pub id: Uuid,
@@ -170,6 +190,7 @@ impl Provider {
 
 /// An AI model definition. Belongs to a [`Provider`].
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Model {
     /// Unique identifier.
     pub id: Uuid,
@@ -177,13 +198,12 @@ pub struct Model {
     pub provider_id: Uuid,
     /// Client-facing unified model name (e.g. "claude-sonnet").
     pub client_name: String,
-    /// Upstream name mappings: channel tag → actual upstream model name.
-    /// e.g. `{"direct": "claude-sonnet-4-7", "bedrock": "anthropic.claude-sonnet-4-7"}`.
-    pub upstream_mappings: std::collections::HashMap<String, String>,
-    /// Reference input price per 1M tokens.
+    /// Reference input price per 1M tokens (default, may be overridden per channel).
     pub price_input: Decimal,
-    /// Reference output price per 1M tokens.
+    /// Reference output price per 1M tokens (default, may be overridden per channel).
     pub price_output: Decimal,
+    /// Currency code: "USD" or "CNY".
+    pub currency: String,
     /// Maximum context window size in tokens.
     pub context_window: u64,
     /// When this model was added.
@@ -207,9 +227,9 @@ impl Model {
             id: Uuid::now_v7(),
             provider_id,
             client_name,
-            upstream_mappings: std::collections::HashMap::new(),
             price_input: Decimal::ZERO,
             price_output: Decimal::ZERO,
+            currency: "USD".into(),
             context_window: 0,
             created_at: Utc::now(),
         })
@@ -231,21 +251,21 @@ pub struct ChannelMapping {
 ///
 /// A channel binds a model to a specific API endpoint with credentials and billing.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Channel {
     /// Unique identifier.
     pub id: Uuid,
-    /// Parent model.
-    pub model_id: Uuid,
     /// Human-readable channel name.
     pub name: String,
-    /// Upstream model name sent to the API.
-    pub upstream_name: String,
     /// Keychain reference handle (not the raw key).
     pub api_key_ref: String,
     /// API base URL.
     pub base_url: String,
     /// API protocol.
     pub protocol: Protocol,
+    /// Supported protocols JSON: `[{"protocol":"...","path":"..."}]`.
+    /// `path` is appended to `base_url` to form the full request URL.
+    pub protocols: String,
     /// Billing type.
     pub billing_type: BillingType,
     /// Priority in the channel chain (lower = higher priority).
@@ -274,9 +294,7 @@ impl Channel {
     /// Returns [`CoreError::InvalidInput`] if validation fails.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
-        model_id: Uuid,
         name: impl Into<String>,
-        upstream_name: impl Into<String>,
         base_url: impl Into<String>,
         protocol: Protocol,
         billing_type: BillingType,
@@ -294,12 +312,11 @@ impl Channel {
         }
         Ok(Self {
             id: Uuid::now_v7(),
-            model_id,
             name,
-            upstream_name: upstream_name.into(),
             api_key_ref: String::new(),
             base_url,
             protocol,
+            protocols: String::new(),
             billing_type,
             priority,
             enabled: true,

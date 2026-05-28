@@ -1,5 +1,5 @@
 /**
- * Typed Tauri invoke wrappers for all 30+ backend commands.
+ * Typed Tauri invoke wrappers for all backend commands.
  *
  * Each function wraps `invoke` from `@tauri-apps/api/core` and returns
  * strongly-typed responses. All commands return `Promise<T>`.
@@ -7,46 +7,14 @@
 
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 
-/** Safe invoke wrapper: returns mock data on error so UI doesn't crash */
+/** Tauri invoke, no mock fallback — errors surface directly */
 async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
-  try {
-    return await tauriInvoke<T>(cmd, args);
-  } catch (e) {
-    console.warn(`[invoke] ${cmd} failed, using mock data:`, e);
-    return getMock<T>(cmd);
+  const result = await tauriInvoke<T>(cmd, args);
+  if (cmd === "list_providers" || cmd === "list_models" || cmd === "list_channel_models") {
+    console.log(`[invoke] ${cmd}:`, Array.isArray(result) ? result.length : typeof result);
   }
+  return result;
 }
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function getMock<T>(_cmd: string): T {
-  return (Array.isArray(getMockFallback(_cmd)) ? [] : getMockFallback(_cmd) ?? {}) as T;
-}
-
-function getMockFallback(cmd: string): unknown {
-  switch (cmd) {
-    case "get_health_overview": return { healthy: 4, degraded: 0, cooldown: 0, unavailable: 0, total: 4 };
-    case "get_system_info": return { version: "0.1.0-dev", platform: "macOS", uptimeSecs: 0, channelCount: 4, agentCount: 12 };
-    case "list_providers": return [{ id: "mock-1", name: "Anthropic", createdAt: new Date().toISOString() }];
-    case "list_models": return [];
-    case "list_channels": return [];
-    case "get_realtime_cost": return { sessionCost: 0.0, todayCost: 0.0, monthCost: 0.0 };
-    case "get_project_report": return { totalCost: 0, byModel: [], channelRatio: { subscription: 0, metered: 0, subscriptionPct: 0 }, trend: [] };
-    case "get_compression_savings": return { schemaSavedTokens: 0, responseSavedTokens: 0, rtkSavedTokens: 0, totalSavedTokens: 0, totalSavedCost: 0 };
-    case "list_agent_configs": return [];
-    case "get_installed_agents": return [];
-    case "list_sessions": return [];
-    case "scan_sessions": return 0;
-    case "search_sessions": return [];
-    case "list_projects": return [];
-    case "list_recent_switches": return [];
-    case "get_switch_logs": return [];
-    case "check_environment": return { agent: "ClaudeCode", status: "Ready", binary: [], config: [], permission: [], network: [] };
-    case "get_installed_agents": return [];
-    case "get_session_messages": return [];
-    default: return [];
-  }
-}
-
 // ── Domain Types ─────────────────────────────────────────────────────────────
 
 // Re-exported from the Rust core crate via serde (camelCase).
@@ -96,21 +64,20 @@ export interface Model {
   id: string;
   providerId: string;
   clientName: string;
-  upstreamMappings: Record<string, string>;
   priceInput: number;
   priceOutput: number;
+  currency: string;
   contextWindow: number;
   createdAt: string;
 }
 
 export interface Channel {
   id: string;
-  modelId: string;
   name: string;
-  upstreamName: string;
   apiKeyRef: string;
   baseUrl: string;
   protocol: Protocol;
+  protocols: string;
   billingType: BillingType;
   priority: number;
   enabled: boolean;
@@ -122,10 +89,27 @@ export interface Channel {
   createdAt: string;
 }
 
+export interface ChannelModelBinding {
+  channelId: string;
+  modelId: string;
+  upstreamName: string;
+  protocols: string;
+  priceInput: number;
+  priceOutput: number;
+  currency: string;
+}
+
 export interface ChannelMapping {
   clientModel: string;
   upstreamName: string;
   channelId: string;
+}
+
+export interface AgentConfigSummary {
+  agentType: string;
+  displayName: string;
+  hooksInstalled: boolean;
+  projectCount: number;
 }
 
 export interface AgentConfig {
@@ -182,14 +166,6 @@ export interface HealthOverview {
   total: number;
 }
 
-export interface SystemInfo {
-  version: string;
-  platform: string;
-  uptimeSecs: number;
-  channelCount: number;
-  agentCount: number;
-}
-
 // ── Cost Analyzer Types ──────────────────────────────────────────────────────
 
 export interface RealtimeCost {
@@ -239,6 +215,21 @@ export interface CostSummary {
   count: number;
 }
 
+export interface ModelCostRecord {
+  id: string;
+  channelId: string;
+  project: string;
+  userId: string;
+  agentType: string;
+  inputTokens: number;
+  outputTokens: number;
+  cost: number;
+  schemaSavedTokens: number;
+  responseSavedTokens: number;
+  rtkSavedTokens: number;
+  timestamp: string;
+}
+
 // ── Agent Config Types ───────────────────────────────────────────────────────
 
 export interface BinaryCheck {
@@ -274,10 +265,10 @@ export interface EnvCheckResult {
 }
 
 export interface InstallResult {
+  agent: string;
   success: boolean;
-  message: string;
-  hooksInstalled: boolean;
-  depsDownloaded: boolean;
+  hooks_path?: string;
+  rules_path?: string;
 }
 
 // ── Session Types ────────────────────────────────────────────────────────────
@@ -292,6 +283,45 @@ export interface SessionPreview {
   totalTokens: number;
 }
 
+/** A single message within a session conversation. */
+export interface SessionMessage {
+  role: string;
+  content: string;
+  timestamp: string;
+}
+
+// ── Additional Types ─────────────────────────────────────────────────────────
+
+export interface ScannedSession {
+  agentType: string;
+  externalId: string;
+  title: string;
+  projectPath: string;
+  filePath: string;
+  messageCount: number;
+  lastActiveAt: string;
+}
+
+export interface ConnectionTestResult {
+  success: boolean;
+  latencyMs: number;
+  message: string;
+}
+
+export interface CliDependency {
+  name: string;
+  installed: boolean;
+  version?: string;
+  required: boolean;
+}
+
+export interface AgentConfigSummary {
+  agentType: string;
+  displayName: string;
+  hooksInstalled: boolean;
+  projectCount: number;
+}
+
 // ── TimeRange ────────────────────────────────────────────────────────────────
 
 export interface TimeRange {
@@ -302,13 +332,8 @@ export interface TimeRange {
 // ── Health Command Wrappers ──────────────────────────────────────────────────
 
 /** Fetch the global channel health overview. */
-export async function getHealthOverview(): Promise<HealthOverview> {
-  return invoke<HealthOverview>("get_health_overview");
-}
-
-/** Fetch system-level information (version, uptime, counts). */
-export async function getSystemInfo(): Promise<SystemInfo> {
-  return invoke<SystemInfo>("get_system_info");
+export async function getHealthStatus(): Promise<HealthOverview> {
+  return invoke<HealthOverview>("get_health_status");
 }
 
 // ── Provider Commands ────────────────────────────────────────────────────────
@@ -329,6 +354,11 @@ export async function deleteProvider(id: string): Promise<void> {
 }
 
 // ── Model Commands ───────────────────────────────────────────────────────────
+
+/** Delete a model by ID. */
+export async function deleteModel(id: string): Promise<void> {
+  return invoke<void>("delete_model", { id });
+}
 
 /** List all models, optionally filtered by provider. */
 export async function listModels(providerId?: string): Promise<Model[]> {
@@ -352,11 +382,6 @@ export async function createModel(input: {
   });
 }
 
-/** Delete a model by ID. */
-export async function deleteModel(id: string): Promise<void> {
-  return invoke<void>("delete_model", { id });
-}
-
 // ── Channel Commands ─────────────────────────────────────────────────────────
 
 /** List all channels, optionally filtered by model. */
@@ -364,16 +389,10 @@ export async function listChannels(modelId?: string): Promise<Channel[]> {
   return invoke<Channel[]>("list_channels", { modelId: modelId ?? null });
 }
 
-/** Get the full channel chain (sorted by priority) for a model. */
-export async function getChannelChain(modelId: string): Promise<Channel[]> {
-  return invoke<Channel[]>("get_channel_chain", { modelId });
-}
-
 /** Create a new channel. */
 export async function createChannel(input: {
   modelId: string;
   name: string;
-  upstreamName: string;
   baseUrl: string;
   protocol: Protocol;
   billingType: BillingType;
@@ -393,7 +412,7 @@ export async function updateChannel(input: {
   priority?: number;
   monthlyQuota?: number;
   quotaPolicy?: QuotaPolicy;
-  apiKey?: string;
+  apiKeyRef?: string;
 }): Promise<Channel> {
   return invoke<Channel>("update_channel", input);
 }
@@ -401,6 +420,42 @@ export async function updateChannel(input: {
 /** Delete a channel by ID. */
 export async function deleteChannel(id: string): Promise<void> {
   return invoke<void>("delete_channel", { id });
+}
+
+/** List channel-model bindings, optionally filtered by channel. */
+export async function listChannelModels(channelId?: string): Promise<ChannelModelBinding[]> {
+  return invoke<ChannelModelBinding[]>("list_channel_models", { channelId: channelId ?? null });
+}
+
+/** Update a channel-model binding's pricing or protocols. */
+export async function updateChannelModel(input: {
+  channelId: string;
+  modelId: string;
+  priceInput?: number;
+  priceOutput?: number;
+  currency?: string;
+  protocols?: string;
+  upstreamName?: string;
+}): Promise<ChannelModelBinding> {
+  return invoke<ChannelModelBinding>("update_channel_model", input as Record<string, unknown>);
+}
+
+/** Delete a channel-model binding. */
+export async function deleteChannelModel(channelId: string, modelId: string): Promise<void> {
+  return invoke<void>("delete_channel_model", { channelId, modelId });
+}
+
+/** Create a new channel-model binding. */
+export async function createChannelModel(input: {
+  channelId: string;
+  modelId: string;
+  upstreamName: string;
+  priceInput: number;
+  priceOutput: number;
+  currency: string;
+  protocols: string;
+}): Promise<ChannelModelBinding> {
+  return invoke<ChannelModelBinding>("create_channel_model", input as Record<string, unknown>);
 }
 
 // ── Cost Commands ────────────────────────────────────────────────────────────
@@ -436,108 +491,56 @@ export async function getCompressionSavings(
   });
 }
 
-/** List all unique project paths. */
-export async function listProjects(): Promise<string[]> {
-  return invoke<string[]>("list_projects");
-}
-
-/** List recent cost records (default limit: 50). */
-export async function listCostRecords(limit?: number): Promise<CostRecord[]> {
-  return invoke<CostRecord[]>("list_cost_records", {
-    limit: limit ?? 50,
-  });
-}
-
-/** Aggregate cost by dimension over a time range. */
-export async function aggregateCost(
-  groupBy: CostDimension,
-  range: TimeRange,
-): Promise<CostSummary[]> {
-  return invoke<CostSummary[]>("aggregate_cost", {
-    groupBy,
-    start: range.start,
-    end: range.end,
+/** Get individual cost records for a specific model in a project. */
+export async function getModelCostRecords(
+  project: string,
+  model: string,
+): Promise<ModelCostRecord[]> {
+  return invoke<ModelCostRecord[]>("get_model_cost_records", {
+    project,
+    model,
   });
 }
 
 // ── Switch Log Commands ──────────────────────────────────────────────────────
 
-/** List the most recent channel switch events. */
-export async function listRecentSwitches(
+/** Get channel switch logs. */
+export async function getSwitchLogs(
   limit?: number,
 ): Promise<SwitchLog[]> {
-  return invoke<SwitchLog[]>("list_recent_switches", {
+  return invoke<SwitchLog[]>("get_switch_logs", {
     limit: limit ?? 20,
   });
 }
 
-/** List switch events for a specific channel. */
-export async function listSwitchesByChannel(
-  channelId: string,
-): Promise<SwitchLog[]> {
-  return invoke<SwitchLog[]>("list_switches_by_channel", { channelId });
-}
-
 // ── Agent Config Commands ────────────────────────────────────────────────────
 
-/** List all agent configurations. */
-export async function listAgentConfigs(): Promise<AgentConfig[]> {
-  return invoke<AgentConfig[]>("list_agent_configs");
-}
-
-/** Get a specific agent configuration. */
-export async function getAgentConfig(
-  agentType: AgentType,
-  projectPath?: string,
-): Promise<AgentConfig | null> {
-  return invoke<AgentConfig | null>("get_agent_config", {
-    agentType,
-    projectPath: projectPath ?? "",
-  });
+/** List all agent configurations (summary view grouped by agent type). */
+export async function listAgentConfigs(): Promise<AgentConfigSummary[]> {
+  return invoke<AgentConfigSummary[]>("list_agent_configs");
 }
 
 /** Run the four-layer environment check for an agent type. */
-export async function checkAgentEnv(
+export async function checkEnvironment(
   agentType: AgentType,
 ): Promise<EnvCheckResult> {
-  return invoke<EnvCheckResult>("check_agent_env", { agentType });
+  return invoke<EnvCheckResult>("check_environment", { agent: agentType });
 }
 
-/** Install hooks for an agent type in a project. */
-export async function installAgentHooks(
-  agentType: AgentType,
-  projectPath: string,
-  force: boolean = false,
+/** Install hooks for an agent in a project. */
+export async function installHooks(
+  agent: string,
+  projectPath?: string,
+  global?: boolean,
 ): Promise<InstallResult> {
-  return invoke<InstallResult>("install_agent_hooks", {
-    agentType,
-    projectPath,
-    force,
+  return invoke<InstallResult>("install_hooks", {
+    agent,
+    projectPath: projectPath ?? null,
+    global: global ?? false,
   });
-}
-
-/** Uninstall hooks for an agent type from a project. */
-export async function uninstallAgentHooks(
-  agentType: AgentType,
-  projectPath: string,
-): Promise<void> {
-  return invoke<void>("uninstall_agent_hooks", { agentType, projectPath });
 }
 
 // ── Session Commands ─────────────────────────────────────────────────────────
-
-/** List session metadata, optionally filtered by agent type. */
-export async function listSessions(
-  agentType?: AgentType,
-  limit?: number,
-  offset?: number,
-): Promise<SessionMeta[]> {
-  return invoke<SessionMeta[]>("list_sessions", {
-    agentType: agentType ?? null,
-    limit: limit ?? 50,
-    offset: offset ?? 0,
-  });
-}
 
 /** Full-text search across session titles. */
 export async function searchSessions(
@@ -546,14 +549,119 @@ export async function searchSessions(
   return invoke<SessionMeta[]>("search_sessions", { query });
 }
 
-/** Get a preview of a specific session by external ID. */
-export async function getSessionPreview(
-  externalId: string,
-): Promise<SessionPreview> {
-  return invoke<SessionPreview>("get_session_preview", { externalId });
+/** Get session messages by session ID. */
+export async function getSessionMessages(
+  sessionId: string,
+): Promise<SessionMessage[]> {
+  return invoke<SessionMessage[]>("get_session_messages", { sessionId });
 }
 
 /** Trigger a scan for new sessions on disk. */
-export async function scanSessions(): Promise<number> {
-  return invoke<number>("scan_sessions");
+export async function scanSessions(
+  agent?: string,
+): Promise<ScannedSession[]> {
+  return invoke<ScannedSession[]>("scan_sessions", { agent: agent ?? null });
+}
+
+// ── Channel Management (supplemental) ────────────────────────────────────────
+
+/** Reorder the channel priority chain for a model. */
+export async function reorderChannels(
+  modelId: string,
+  channelIds: string[],
+): Promise<boolean> {
+  return invoke<boolean>("reorder_channels", { modelId, channelIds });
+}
+
+/** Test connectivity to a channel's upstream API. */
+export async function testChannelConnection(
+  id: string,
+): Promise<ConnectionTestResult> {
+  return invoke<ConnectionTestResult>("test_channel_connection", { id });
+}
+
+// ── Claude Config Commands ───────────────────────────────────────────────────
+
+/** Response from reading or writing Claude settings. */
+export interface ClaudeConfigResponse {
+  mode: string; // "proxy" | "direct" | "none"
+  env: Record<string, string>;
+  proxyPort?: number;
+  rawContent: string; // Full file content (token redacted)
+}
+
+/** A model bound to a channel. */
+export interface ChannelModelInfo {
+  modelId: string;
+  clientName: string;
+  upstreamName: string;
+  protocols: string; // JSON array, e.g. `[{"protocol":"AnthropicMessages","path":"/an"}]`
+}
+
+/** An enabled channel with its bound models. */
+export interface AvailableChannel {
+  id: string;
+  name: string;
+  baseUrl: string;
+  healthStatus: string;
+  models: ChannelModelInfo[];
+}
+
+/** Reads the current Claude Code `~/.claude/settings.json` configuration. */
+export async function getClaudeCurrentSettings(): Promise<ClaudeConfigResponse> {
+  return invoke<ClaudeConfigResponse>("get_claude_current_settings");
+}
+
+/** Applies proxy mode configuration to `~/.claude/settings.json`. */
+export async function applyProxyConfig(
+  model: string,
+  defaultSonnetModel?: string,
+  defaultOpusModel?: string,
+  defaultHaikuModel?: string,
+): Promise<ClaudeConfigResponse> {
+  return invoke<ClaudeConfigResponse>("apply_proxy_config", {
+    model,
+    defaultSonnetModel: defaultSonnetModel ?? null,
+    defaultOpusModel: defaultOpusModel ?? null,
+    defaultHaikuModel: defaultHaikuModel ?? null,
+  });
+}
+
+/** Applies direct connect mode to `~/.claude/settings.json`. */
+export async function applyDirectConfig(
+  channelId: string,
+  model: string,
+  defaultSonnetModel?: string,
+  defaultOpusModel?: string,
+  defaultHaikuModel?: string,
+): Promise<ClaudeConfigResponse> {
+  return invoke<ClaudeConfigResponse>("apply_direct_config", {
+    channelId,
+    model,
+    defaultSonnetModel: defaultSonnetModel ?? null,
+    defaultOpusModel: defaultOpusModel ?? null,
+    defaultHaikuModel: defaultHaikuModel ?? null,
+  });
+}
+
+/** Lists all enabled channels with their bound models. */
+export async function listAvailableChannels(): Promise<AvailableChannel[]> {
+  return invoke<AvailableChannel[]>("list_available_channels");
+}
+
+// ── System Commands ──────────────────────────────────────────────────────────
+
+/** Get the status of CLI dependencies (tokenless, rtk, etc.). */
+export async function getCliDepsStatus(): Promise<CliDependency[]> {
+  return invoke<CliDependency[]>("get_cli_deps_status");
+}
+
+/** Check which agent CLI binaries are installed on PATH. */
+export async function checkAgentBinaries(): Promise<[string, boolean][]> {
+  return invoke<[string, boolean][]>("check_agent_binaries");
+}
+
+/** Attempt to download/install CLI dependencies (tokenless, rtk). */
+export async function downloadCliDeps(): Promise<string> {
+  return invoke<string>("download_cli_deps");
 }

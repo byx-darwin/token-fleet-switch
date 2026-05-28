@@ -125,7 +125,13 @@ impl AgentManager {
         for path in paths {
             match tokio::fs::read_to_string(&path).await {
                 Ok(content) => {
-                    let valid_json = serde_json::from_str::<serde_json::Value>(&content).is_ok();
+                    // Only validate JSON for `.json` files; other files (e.g. `.md`)
+                    // are checked for existence only.
+                    let valid_json = path
+                        .extension()
+                        .is_some_and(|ext| ext == "json")
+                        .then(|| serde_json::from_str::<serde_json::Value>(&content).is_ok())
+                        .unwrap_or(true);
                     results.push(ConfigCheck::existing(path, valid_json));
                 }
                 Err(_) => {
@@ -223,16 +229,10 @@ impl AgentManager {
         None
     }
 
-    /// Installs tokenless hooks for a given agent type at the specified path.
+    /// Installs tokenless hooks for a given agent type.
     ///
-    /// This is a **stub implementation** that validates inputs and checks
-    /// for the `tokenless` binary, but does not actually run the installation.
-    /// The full implementation requires the `tokenless` binary to be present
-    /// and will execute:
-    ///
-    /// ```text
-    /// tokenless init [--global] --agent <agent_arg>
-    /// ```
+    /// Builds and executes `tokenless init [--global] --agent <agent_arg>`
+    /// using the resolved project path as the current working directory.
     ///
     /// # Errors
     ///
@@ -241,7 +241,10 @@ impl AgentManager {
     ///
     /// Returns [`AgentConfigError::BinaryNotFound`] if `tokenless` is not
     /// installed.
-    #[allow(clippy::unused_async)]
+    ///
+    /// Returns [`AgentConfigError::HookInstallError`] if the command fails
+    /// with a non-zero exit status.
+    #[allow(clippy::unused_async, clippy::disallowed_types)]
     pub async fn install_hooks(
         &self,
         agent: AgentType,
@@ -257,43 +260,84 @@ impl AgentManager {
         }
 
         // Check that tokenless is available
-        if which::which("tokenless").is_err() {
-            return Err(AgentConfigError::BinaryNotFound(
-                "tokenless is not installed. Run download_cli_deps() first.".into(),
-            ));
+        let tokenless_path =
+            which::which("tokenless").map_err(|_| {
+                AgentConfigError::BinaryNotFound(
+                    "tokenless is not installed. Run download_cli_deps() first.".into(),
+                )
+            })?;
+
+        let agent_arg = agent.to_tokenless_arg();
+
+        let mut cmd = std::process::Command::new(&tokenless_path);
+        cmd.arg("init");
+
+        if config.global {
+            cmd.arg("--global");
         }
 
-        // Stub: the actual implementation would run
-        //   tokenless init [--global] --agent <agent_arg> --cwd <project_path>
-        let _ = agent;
-        let _ = config;
+        cmd.arg("--agent").arg(agent_arg);
+        cmd.current_dir(project_path);
+
+        let output = cmd
+            .output()
+            .map_err(|e| AgentConfigError::HookInstallError(format!(
+                "failed to execute tokenless: {e}"
+            )))?;
+
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            return Err(AgentConfigError::HookInstallError(format!(
+                "tokenless init failed with exit code {}: {stderr}",
+                output.status.code().map_or(-1, |c| c),
+            ).trim().to_owned()));
+        }
+
+        // Derive expected output paths from the project path
+        let hooks_path = project_path.join(".claude").join("hooks.json");
+        let rules_path = project_path.join(".claude").join("rules.json");
 
         Ok(InstallResult {
             agent,
-            success: false,
-            hooks_path: None,
-            rules_path: None,
+            success: true,
+            hooks_path: Some(hooks_path),
+            rules_path: Some(rules_path),
         })
     }
 
-    /// Downloads required CLI dependencies (`tokenless`, `rtk`).
+    /// Checks whether the required CLI dependencies (`tokenless`, `rtk`)
+    /// are present on `PATH`.
     ///
-    /// This is a **stub implementation**. The real implementation will:
-    /// 1. Check if `tokenless` exists and is up-to-date.
-    /// 2. Check if `rtk` exists and is up-to-date.
-    /// 3. Download missing or outdated binaries from release URLs.
-    /// 4. Set executable permissions (`chmod 755`).
-    /// 5. Ensure the binary directory is in `PATH`.
+    /// Uses `which` to locate each binary. Returns `Ok(())` when all
+    /// required binaries are found, or a detailed error listing which
+    /// ones are missing.
+    ///
+    /// Note: This is currently a version-check (not a download). The
+    /// download-from-release-URLs capability is deferred to a later
+    /// implementation phase.
     ///
     /// # Errors
     ///
-    /// Currently always returns [`AgentConfigError::DepDownloadError`] with
-    /// a "not yet implemented" message.
+    /// Returns [`AgentConfigError::BinaryNotFound`] if one or more
+    /// required binaries are not on `PATH`.
     #[allow(clippy::unused_async)]
     pub async fn download_cli_deps(&self) -> Result<()> {
-        Err(AgentConfigError::DepDownloadError(
-            "download_cli_deps is not yet implemented".into(),
-        ))
+        let mut missing = Vec::new();
+
+        for name in REQUIRED_BINARIES {
+            if which::which(name).is_err() {
+                missing.push(*name);
+            }
+        }
+
+        if missing.is_empty() {
+            Ok(())
+        } else {
+            Err(AgentConfigError::BinaryNotFound(format!(
+                "missing dependencies: {}",
+                missing.join(", "),
+            )))
+        }
     }
 
     /// Returns the default project root directory for a given agent type.
@@ -534,15 +578,17 @@ mod tests {
                 &InstallConfig { global: true },
             )
             .await;
-        // The result depends on whether tokenless is installed.
-        // If tokenless is on PATH, the stub returns success=false.
-        // If not, it returns BinaryNotFound error.
+        // If tokenless is on PATH, the command runs and may succeed or fail
+        // depending on the hook state. If tokenless is not on PATH, we get
+        // BinaryNotFound. Either outcome is acceptable.
         match result {
             Ok(install_result) => {
-                assert!(!install_result.success);
                 assert_eq!(install_result.agent, AgentType::Cursor);
-                assert!(install_result.hooks_path.is_none());
-                assert!(install_result.rules_path.is_none());
+                // If tokenless succeeded, hooks_path and rules_path should be set
+                if install_result.success {
+                    assert!(install_result.hooks_path.is_some());
+                    assert!(install_result.rules_path.is_some());
+                }
             }
             Err(e) => {
                 assert!(e.to_string().contains("tokenless"));
@@ -550,15 +596,24 @@ mod tests {
         }
     }
 
-    // ── download_cli_deps stub test ─────────────────────────────────────
+    // ── download_cli_deps test ───────────────────────────────────────────
 
     #[tokio::test]
-    async fn test_download_cli_deps_stub() {
+    async fn test_download_cli_deps_checks_binaries() {
         let mgr = AgentManager::new();
         let result = mgr.download_cli_deps().await;
-        assert!(result.is_err());
-        let err = result.unwrap_err().to_string();
-        assert!(err.contains("not yet implemented"));
+        // If both tokenless and rtk are on PATH, this succeeds.
+        // If either is missing, it returns BinaryNotFound.
+        // Either outcome is acceptable; we just verify it does not panic
+        // and the error message mentions the missing binary name (if any).
+        if let Err(e) = &result {
+            let msg = e.to_string();
+            assert!(
+                msg.contains("tokenless") || msg.contains("rtk") || msg.contains("missing"),
+                "unexpected error message: {msg}"
+            );
+        }
+        // No panic = test passes
     }
 
     // ── InstallConfig tests ─────────────────────────────────────────────

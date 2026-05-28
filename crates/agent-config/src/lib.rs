@@ -17,9 +17,14 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs, missing_debug_implementations)]
 
+mod claude_config;
 mod config_paths;
 mod manager;
 
+pub use claude_config::{
+    generate_auth_token, read_claude_settings, write_claude_settings, ClaudeConfigMode,
+    ClaudeConfigResponse, ClaudeSettingsError,
+};
 pub use config_paths::get_config_paths;
 pub use manager::{AgentManager, InstallConfig, InstallResult};
 

@@ -11,12 +11,11 @@ import {
   RefreshCw,
 } from "lucide-react";
 import {
-  listSessions,
   searchSessions,
-  getSessionPreview,
+  getSessionMessages,
   scanSessions,
 } from "../invoke";
-import type { SessionMeta, SessionPreview, AgentType } from "../invoke";
+import type { SessionMeta, SessionMessage } from "../invoke";
 
 const AGENT_LABELS: Record<string, string> = {
   ClaudeCode: "Claude Code",
@@ -49,16 +48,15 @@ export default function SessionPage() {
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [scanning, setScanning] = useState(false);
-  const [preview, setPreview] = useState<SessionPreview | null>(null);
+  const [messages, setMessages] = useState<SessionMessage[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [filterAgent, setFilterAgent] = useState<string>("");
+  const [selectedSession, setSelectedSession] = useState<SessionMeta | null>(null);
 
   const fetchSessions = useCallback(async () => {
     setLoading(true);
     try {
-      const s = await listSessions(
-        filterAgent ? (filterAgent as AgentType) : undefined,
-      );
+      const s = await searchSessions("");
       setSessions(s);
     } catch {
       // Backend not yet connected
@@ -101,24 +99,18 @@ export default function SessionPage() {
 
   const handleSelect = async (session: SessionMeta) => {
     setSelectedId(session.externalId);
+    setSelectedSession(session);
     try {
-      const p = await getSessionPreview(session.externalId);
-      setPreview(p);
+      const msgs = await getSessionMessages(session.externalId);
+      setMessages(msgs);
     } catch {
-      setPreview(null);
+      setMessages([]);
     }
   };
 
   return (
     <div className="space-y-6">
-      {/* Page Title */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-lg font-semibold">{t("sessions.title")}</h2>
-          <p className="text-sm text-slate-400">
-            {t("sessions.subtitle")}
-          </p>
-        </div>
+      <div className="flex items-center justify-end">
         <button
           onClick={handleScan}
           disabled={scanning}
@@ -225,7 +217,7 @@ export default function SessionPage() {
           )}
         </div>
 
-        {/* Preview Panel */}
+        {/* Conversation Panel */}
         <div className="lg:col-span-3 border border-slate-800 rounded-xl bg-slate-900/60 overflow-hidden lg:ml-[-1px] lg:rounded-l-none">
           <div className="border-b border-slate-800 px-4 py-3">
             <p className="text-xs font-medium text-slate-400">
@@ -238,39 +230,56 @@ export default function SessionPage() {
               <MessageSquareText className="mb-3 h-8 w-8" />
               <p className="text-sm">{t("sessions.selectToPreview")}</p>
             </div>
-          ) : preview ? (
-            <div className="p-4 space-y-4">
-              <div>
-                <h3 className="text-base font-semibold">{preview.title}</h3>
+          ) : messages.length > 0 ? (
+            <div className="flex flex-col h-[60vh]">
+              {/* Session Header */}
+              <div className="px-4 py-3 border-b border-slate-800/50 bg-slate-900/40 shrink-0">
+                <h3 className="text-base font-semibold">
+                  {selectedSession?.title || t("sessions.untitled")}
+                </h3>
                 <p className="text-xs text-slate-400">
-                  {t(`agents.types.${preview.agentType}`)} &middot;{" "}
-                  {preview.messageCount} {t("sessions.messages")} &middot;{" "}
-                  {(preview.totalTokens ?? 0).toLocaleString()} {t("sessions.tokens")}
+                  {selectedSession
+                    ? t(`agents.types.${selectedSession.agentType}`)
+                    : ""}{" "}
+                  &middot; {messages.length} {t("sessions.messages")}
                 </p>
               </div>
 
-              {/* First Message */}
-              <div>
-                <p className="mb-1 text-xs font-medium text-slate-400">
-                  {t("sessions.firstMessage")}
-                </p>
-                <div className="rounded-lg border border-slate-800 bg-slate-900/80 p-3">
-                  <p className="text-xs text-slate-300 whitespace-pre-wrap line-clamp-6">
-                    {preview.firstMessage}
-                  </p>
-                </div>
-              </div>
-
-              {/* Last Message */}
-              <div>
-                <p className="mb-1 text-xs font-medium text-slate-400">
-                  {t("sessions.lastMessage")}
-                </p>
-                <div className="rounded-lg border border-slate-800 bg-slate-900/80 p-3">
-                  <p className="text-xs text-slate-300 whitespace-pre-wrap line-clamp-6">
-                    {preview.lastMessage}
-                  </p>
-                </div>
+              {/* Messages List */}
+              <div className="overflow-y-auto flex-1 p-4 space-y-3">
+                {messages.map((msg, index) => {
+                  const isUser = msg.role === "user";
+                  return (
+                    <div
+                      key={index}
+                      className={`flex ${isUser ? "justify-end" : "justify-start"}`}
+                    >
+                      <div
+                        className={`max-w-[85%] rounded-lg border p-3 ${
+                          isUser
+                            ? "border-brand-800/50 bg-brand-950/30"
+                            : "border-slate-800 bg-slate-900/80"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 mb-1.5">
+                          <span
+                            className={`text-xs font-semibold ${
+                              isUser ? "text-brand-400" : "text-slate-400"
+                            }`}
+                          >
+                            {isUser ? t("sessions.you") : t("sessions.assistant")}
+                          </span>
+                          <span className="text-xs text-slate-500">
+                            {formatDate(msg.timestamp)}
+                          </span>
+                        </div>
+                        <p className="text-sm text-slate-200 whitespace-pre-wrap break-words">
+                          {msg.content}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           ) : (

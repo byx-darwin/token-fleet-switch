@@ -26,20 +26,31 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE TABLE IF NOT EXISTS models (
         id TEXT PRIMARY KEY, provider_id TEXT NOT NULL REFERENCES providers(id) ON DELETE CASCADE,
-        client_name TEXT NOT NULL UNIQUE, upstream_mappings TEXT NOT NULL DEFAULT '{}',
+        client_name TEXT NOT NULL UNIQUE,
         price_input REAL NOT NULL DEFAULT 0, price_output REAL NOT NULL DEFAULT 0,
-        context_window INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL
+        currency TEXT NOT NULL DEFAULT 'USD', context_window INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL
     );
     CREATE TABLE IF NOT EXISTS channels (
-        id TEXT PRIMARY KEY, model_id TEXT NOT NULL REFERENCES models(id) ON DELETE CASCADE,
-        name TEXT NOT NULL, upstream_name TEXT NOT NULL,
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
         api_key_ref TEXT NOT NULL DEFAULT '', base_url TEXT NOT NULL,
         protocol TEXT NOT NULL DEFAULT 'AnthropicMessages',
+        protocols TEXT NOT NULL DEFAULT '[]',
         billing_type TEXT NOT NULL DEFAULT 'Metered', priority INTEGER NOT NULL DEFAULT 0,
         enabled INTEGER NOT NULL DEFAULT 1, health_status TEXT NOT NULL DEFAULT 'Healthy',
         cooldown_until TEXT, consecutive_failures INTEGER NOT NULL DEFAULT 0,
         monthly_quota INTEGER, quota_policy TEXT NOT NULL DEFAULT 'FallbackToMetered',
         created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS channel_models (
+        channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+        model_id TEXT NOT NULL REFERENCES models(id) ON DELETE CASCADE,
+        upstream_name TEXT NOT NULL DEFAULT '',
+        protocols TEXT NOT NULL DEFAULT '[]',
+        price_input REAL NOT NULL DEFAULT 0,
+        price_output REAL NOT NULL DEFAULT 0,
+        currency TEXT NOT NULL DEFAULT 'USD',
+        PRIMARY KEY (channel_id, model_id)
     );
     CREATE TABLE IF NOT EXISTS cost_records (
         id TEXT PRIMARY KEY, channel_id TEXT NOT NULL REFERENCES channels(id),
@@ -66,7 +77,6 @@ const MIGRATIONS: &[&str] = &[
         file_path TEXT NOT NULL DEFAULT '', message_count INTEGER NOT NULL DEFAULT 0,
         last_active_at TEXT NOT NULL
     );
-    CREATE INDEX IF NOT EXISTS idx_channels_model ON channels(model_id, priority);
     CREATE INDEX IF NOT EXISTS idx_channels_health ON channels(enabled, health_status);
     CREATE INDEX IF NOT EXISTS idx_cost_project ON cost_records(project, timestamp);
     CREATE INDEX IF NOT EXISTS idx_cost_channel ON cost_records(channel_id, timestamp);

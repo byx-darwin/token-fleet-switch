@@ -196,7 +196,7 @@ impl token_fleet_switch_core::CostRecordRepo for SqliteCostRecordRepo {
              FROM cost_records \
              WHERE timestamp >= ?1 AND timestamp < ?2 \
              GROUP BY {col} \
-             ORDER BY total_cost DESC"
+             ORDER BY total_cost DESC, dim_val ASC"
         );
         let c = conn(&self.pool)?;
         let mut st = c

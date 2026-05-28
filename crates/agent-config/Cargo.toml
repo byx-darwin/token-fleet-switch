@@ -16,6 +16,9 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["fs", "process", "time", "net"] }
+getrandom = "0.2"
+hex = "0.4"
+tempfile = "3"
 which = "6"
 
 [lints]

@@ -1,18 +1,8 @@
-import { Component, type ReactNode, lazy, Suspense } from "react";
+import { lazy, Suspense } from "react";
 import { Routes, Route, NavLink, Navigate } from "react-router-dom";
 import { LayoutDashboard, Route as RouteIcon, DollarSign, Bot, MessageSquareText, Activity } from "lucide-react";
 import { useTranslation } from "react-i18next";
-
-class ErrorBoundary extends Component<{children:ReactNode},{hasError:boolean,error:Error|null}> {
-  constructor(props:{children:ReactNode}) { super(props); this.state={hasError:false,error:null}; }
-  static getDerivedStateFromError(error:Error) { return {hasError:true,error}; }
-  render() {
-    if(this.state.hasError) {
-      return <div style={{padding:24,color:"#f87171"}}><h2>Error</h2><pre style={{fontSize:12,color:"#94a3b8"}}>{this.state.error?.message}</pre></div>;
-    }
-    return this.props.children;
-  }
-}
+import { ErrorBoundary } from "./ErrorBoundary";
 
 const Dashboard = lazy(() => import("./pages/Dashboard"));
 const ChannelPage = lazy(() => import("./pages/ChannelPage"));

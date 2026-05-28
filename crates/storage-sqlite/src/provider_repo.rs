@@ -135,4 +135,22 @@ mod tests {
         assert_eq!(repo.find_by_name("AI").await.unwrap().len(), 1);
         assert_eq!(repo.find_by_name("DeepSeek").await.unwrap().len(), 0);
     }
+
+    #[tokio::test]
+    async fn test_seed_data_providers_exist() {
+        let (pool, _d) = setup();
+        crate::run_seed(&pool).unwrap();
+        let repo = SqliteProviderRepo::new(pool);
+        let all = repo.list_all().await.unwrap();
+        // Seed inserts at least Anthropic, OpenAI, DeepSeek
+        assert!(all.len() >= 3);
+        let names: Vec<&str> = all.iter().map(|p| p.name.as_str()).collect();
+        assert!(names.contains(&"Anthropic"));
+        assert!(names.contains(&"OpenAI"));
+        assert!(names.contains(&"DeepSeek"));
+        // Verify seed is idempotent: second run does not duplicate rows
+        crate::run_seed(&repo.pool).unwrap();
+        let after_rerun = repo.list_all().await.unwrap();
+        assert_eq!(all.len(), after_rerun.len());
+    }
 }

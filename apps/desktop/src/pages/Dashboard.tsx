@@ -10,8 +10,8 @@ import {
   Clock,
   XCircle,
 } from "lucide-react";
-import { getHealthOverview, getSystemInfo, getRealtimeCost } from "../invoke";
-import type { HealthOverview, SystemInfo, RealtimeCost } from "../invoke";
+import { getHealthStatus, getRealtimeCost } from "../invoke";
+import type { HealthOverview, RealtimeCost } from "../invoke";
 
 function StatCard({
   title,
@@ -95,17 +95,11 @@ function HealthCard({ status, count, label }: { status: string; count: number; l
 export default function Dashboard() {
   const { t } = useTranslation();
   const [health, setHealth] = useState<HealthOverview | null>(null);
-  const [sysInfo, setSysInfo] = useState<SystemInfo | null>(null);
   const [realtime, setRealtime] = useState<RealtimeCost | null>(null);
 
   useEffect(() => {
-    getHealthOverview()
+    getHealthStatus()
       .then(setHealth)
-      .catch(() => {
-        /* backend not connected yet */
-      });
-    getSystemInfo()
-      .then(setSysInfo)
       .catch(() => {
         /* backend not connected yet */
       });
@@ -124,14 +118,6 @@ export default function Dashboard() {
     total: 0,
   };
 
-  const info = sysInfo ?? {
-    version: "0.1.0",
-    platform: "loading...",
-    uptimeSecs: 0,
-    channelCount: 0,
-    agentCount: 0,
-  };
-
   const cost = realtime ?? {
     sessionCost: 0,
     todayCost: 0,
@@ -142,14 +128,6 @@ export default function Dashboard() {
 
   return (
     <div className="space-y-6">
-      {/* Page Title */}
-      <div>
-        <h2 className="text-lg font-semibold">{t("dashboard.title")}</h2>
-        <p className="text-sm text-slate-400">
-          {t("dashboard.subtitle")}
-        </p>
-      </div>
-
       {/* Health Overview */}
       <section>
         <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
@@ -190,31 +168,6 @@ export default function Dashboard() {
             icon={Server}
             trend="neutral"
           />
-        </div>
-      </section>
-
-      {/* System Info */}
-      <section>
-        <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
-          {t("dashboard.system")}
-        </h3>
-        <div className="grid grid-cols-2 gap-3">
-          <div className="rounded-lg border border-slate-800 bg-slate-900/50 p-4">
-            <p className="text-xs text-slate-400">{t("dashboard.version")}</p>
-            <p className="text-sm font-mono">{info.version}</p>
-          </div>
-          <div className="rounded-lg border border-slate-800 bg-slate-900/50 p-4">
-            <p className="text-xs text-slate-400">{t("dashboard.platform")}</p>
-            <p className="text-sm font-mono">{info.platform}</p>
-          </div>
-          <div className="rounded-lg border border-slate-800 bg-slate-900/50 p-4">
-            <p className="text-xs text-slate-400">{t("dashboard.channels")}</p>
-            <p className="text-sm font-mono">{info.channelCount}</p>
-          </div>
-          <div className="rounded-lg border border-slate-800 bg-slate-900/50 p-4">
-            <p className="text-xs text-slate-400">{t("dashboard.agentsConfigured")}</p>
-            <p className="text-sm font-mono">{info.agentCount}</p>
-          </div>
         </div>
       </section>
     </div>

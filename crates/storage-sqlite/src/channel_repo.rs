@@ -103,18 +103,17 @@ impl token_fleet_switch_core::Crud<Channel> for SqliteChannelRepo {
         conn(&self.pool)?
             .execute(
                 "INSERT INTO channels (\
-                id,model_id,name,upstream_name,api_key_ref,base_url,\
-                protocol,billing_type,priority,enabled,health_status,\
+                id,name,api_key_ref,base_url,\
+                protocol,protocols,billing_type,priority,enabled,health_status,\
                 cooldown_until,consecutive_failures,monthly_quota,quota_policy,created_at\
              ) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)",
                 rusqlite::params![
                     e.id.to_string(),
-                    e.model_id.to_string(),
-                    e.name,
-                    e.upstream_name,
+                                        e.name,
                     e.api_key_ref,
                     e.base_url,
                     protocol_to_str(e.protocol),
+                    e.protocols.clone(),
                     billing_type_to_str(e.billing_type),
                     i64::from(e.priority),
                     i32::from(e.enabled),
@@ -133,8 +132,8 @@ impl token_fleet_switch_core::Crud<Channel> for SqliteChannelRepo {
         let c = conn(&self.pool)?;
         let mut st = c
             .prepare(
-                "SELECT id,model_id,name,upstream_name,api_key_ref,base_url,\
-                    protocol,billing_type,priority,enabled,health_status,\
+                "SELECT id,name,api_key_ref,base_url,\
+                    protocol,protocols,billing_type,priority,enabled,health_status,\
                     cooldown_until,consecutive_failures,monthly_quota,quota_policy,created_at \
              FROM channels WHERE id=?1",
             )
@@ -151,17 +150,16 @@ impl token_fleet_switch_core::Crud<Channel> for SqliteChannelRepo {
         conn(&self.pool)?
             .execute(
                 "UPDATE channels SET \
-                model_id=?1,name=?2,upstream_name=?3,api_key_ref=?4,base_url=?5,\
-                protocol=?6,billing_type=?7,priority=?8,enabled=?9,health_status=?10,\
-                cooldown_until=?11,consecutive_failures=?12,monthly_quota=?13,quota_policy=?14 \
-             WHERE id=?15",
+                name=?1,api_key_ref=?2,base_url=?3,\
+                protocol=?4,protocols=?5,billing_type=?6,priority=?7,enabled=?8,health_status=?9,\
+                cooldown_until=?10,consecutive_failures=?11,monthly_quota=?12,quota_policy=?13 \
+             WHERE id=?14",
                 rusqlite::params![
-                    e.model_id.to_string(),
                     e.name,
-                    e.upstream_name,
                     e.api_key_ref,
                     e.base_url,
                     protocol_to_str(e.protocol),
+                    e.protocols.clone(),
                     billing_type_to_str(e.billing_type),
                     i64::from(e.priority),
                     i32::from(e.enabled),
@@ -189,8 +187,8 @@ impl token_fleet_switch_core::Crud<Channel> for SqliteChannelRepo {
         let c = conn(&self.pool)?;
         let mut st = c
             .prepare(
-                "SELECT id,model_id,name,upstream_name,api_key_ref,base_url,\
-                    protocol,billing_type,priority,enabled,health_status,\
+                "SELECT id,name,api_key_ref,base_url,\
+                    protocol,protocols,billing_type,priority,enabled,health_status,\
                     cooldown_until,consecutive_failures,monthly_quota,quota_policy,created_at \
              FROM channels ORDER BY name",
             )
@@ -208,10 +206,10 @@ impl token_fleet_switch_core::ChannelRepo for SqliteChannelRepo {
         let c = conn(&self.pool)?;
         let mut st = c
             .prepare(
-                "SELECT id,model_id,name,upstream_name,api_key_ref,base_url,\
-                    protocol,billing_type,priority,enabled,health_status,\
+                "SELECT id,name,api_key_ref,base_url,\
+                    protocol,protocols,billing_type,priority,enabled,health_status,\
                     cooldown_until,consecutive_failures,monthly_quota,quota_policy,created_at \
-             FROM channels WHERE model_id=?1 ORDER BY priority ASC",
+             FROM channels c JOIN channel_models cm ON c.id=cm.channel_id WHERE cm.model_id=?1 ORDER BY c.priority ASC",
             )
             .map_err(|e| CoreError::Storage(e.to_string()))?;
         st.query_map(rusqlite::params![model_id.to_string()], row_to_channel)
@@ -254,28 +252,27 @@ impl token_fleet_switch_core::ChannelRepo for SqliteChannelRepo {
 
 #[allow(clippy::cast_sign_loss, clippy::cast_possible_truncation)]
 fn row_to_channel(row: &rusqlite::Row) -> std::result::Result<Channel, rusqlite::Error> {
-    let cooldown: Option<String> = row.get(11)?;
-    let quota: Option<i64> = row.get(13)?;
-    let enabled: i32 = row.get(9)?;
-    let priority: i64 = row.get(8)?;
-    let failures: i64 = row.get(12)?;
+    let cooldown: Option<String> = row.get(10)?;
+    let quota: Option<i64> = row.get(12)?;
+    let enabled: i32 = row.get(8)?;
+    let priority: i64 = row.get(7)?;
+    let failures: i64 = row.get(11)?;
     Ok(Channel {
         id: crate::parse_uuid(&row.get::<_, String>(0)?),
-        model_id: crate::parse_uuid(&row.get::<_, String>(1)?),
-        name: row.get(2)?,
-        upstream_name: row.get(3)?,
-        api_key_ref: row.get(4)?,
-        base_url: row.get(5)?,
-        protocol: str_to_protocol(&row.get::<_, String>(6)?),
-        billing_type: str_to_billing_type(&row.get::<_, String>(7)?),
+        name: row.get(1)?,
+        api_key_ref: row.get(2)?,
+        base_url: row.get(3)?,
+        protocol: str_to_protocol(&row.get::<_, String>(4)?),
+        protocols: row.get::<_, String>(5)?,
+        billing_type: str_to_billing_type(&row.get::<_, String>(6)?),
         priority: priority as u32,
         enabled: enabled != 0,
-        health_status: str_to_health_status(&row.get::<_, String>(10)?),
+        health_status: str_to_health_status(&row.get::<_, String>(9)?),
         cooldown_until: parse_optional_ts(&cooldown),
         consecutive_failures: failures as u32,
         monthly_quota: quota.map(|q| q as u64),
-        quota_policy: str_to_quota_policy(&row.get::<_, String>(14)?),
-        created_at: parse_ts(&row.get::<_, String>(15)?),
+        quota_policy: str_to_quota_policy(&row.get::<_, String>(13)?),
+        created_at: parse_ts(&row.get::<_, String>(14)?),
     })
 }
 

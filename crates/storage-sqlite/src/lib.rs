@@ -52,6 +52,20 @@ pub fn run_migrations(pool: &Pool<SqliteConnectionManager>) -> Result<()> {
     migrations::run(&conn).map_err(|e| CoreError::Storage(e.to_string()))
 }
 
+/// Runs seed data (idempotent). Inserts default providers and models if tables are empty.
+///
+/// # Errors
+/// Returns `CoreError::Storage` on failure.
+pub fn run_seed(pool: &Pool<SqliteConnectionManager>) -> Result<()> {
+    let conn = pool.get().map_err(|e| CoreError::Storage(e.to_string()))?;
+    if let Err(e) = conn.execute_batch(include_str!("seed.sql")) {
+        eprintln!("[seed] FAILED: {e}");
+        return Err(CoreError::Storage(e.to_string()));
+    }
+    eprintln!("[seed] executed successfully");
+    Ok(())
+}
+
 /// Gets a connection from the pool.
 ///
 /// # Errors

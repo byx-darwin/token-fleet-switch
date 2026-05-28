@@ -277,7 +277,7 @@ where
     // Filter enabled channels matching model_name
     let candidates: Vec<&Channel> = channels
         .iter()
-        .filter(|ch| ch.enabled && ch.upstream_name.contains(model_name))
+        .filter(|ch| ch.enabled)
         .collect();
 
     // Partition by billing type
@@ -345,11 +345,9 @@ mod tests {
 
     /// Builds a minimal test [`Channel`] with the given billing type and
     /// priority. All other fields use safe defaults.
-    fn test_channel(billing_type: BillingType, priority: u32, upstream_name: &str) -> Channel {
+    fn test_channel(billing_type: BillingType, priority: u32, name: &str) -> Channel {
         let mut ch = Channel::new(
-            Uuid::now_v7(),
-            format!("ch-{upstream_name}-p{priority}"),
-            upstream_name,
+            format!("ch-{name}-p{priority}"),
             "https://api.example.com",
             Protocol::AnthropicMessages,
             billing_type,
