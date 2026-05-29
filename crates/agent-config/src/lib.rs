@@ -22,8 +22,8 @@ mod config_paths;
 mod manager;
 
 pub use claude_config::{
-    generate_auth_token, read_claude_settings, write_claude_settings, ClaudeConfigMode,
-    ClaudeConfigResponse, ClaudeSettingsError,
+    ClaudeConfigMode, ClaudeConfigResponse, ClaudeSettingsError, generate_auth_token,
+    read_claude_settings, write_claude_settings,
 };
 pub use config_paths::get_config_paths;
 pub use manager::{AgentManager, InstallConfig, InstallResult};

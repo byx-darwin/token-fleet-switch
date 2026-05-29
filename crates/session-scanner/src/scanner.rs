@@ -218,10 +218,12 @@ fn extract_meta(path: &Path) -> Result<ExtractedMeta> {
             }
         })?;
 
-        if session_id == "unknown"
-            && let Some(sid) = parsed.get("session_id").and_then(|v| v.as_str())
-        {
-            session_id = sid.to_string();
+        if session_id == "unknown" {
+            if let Some(sid) = parsed.get("sessionId").and_then(|v| v.as_str()) {
+                session_id = sid.to_string();
+            } else if let Some(sid) = parsed.get("session_id").and_then(|v| v.as_str()) {
+                session_id = sid.to_string();
+            }
         }
 
         if cwd == "unknown"

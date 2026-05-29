@@ -44,7 +44,18 @@ export type AgentType =
   | "Copilot"
   | "OpenCode"
   | "Hermes"
-  | "Pi";
+  | "Pi"
+  | "Codex"
+  | "Openclaw";
+
+/** Active agent list shown in UI tabs. Single source of truth. */
+export const ACTIVE_AGENTS: AgentType[] = [
+  "ClaudeCode",
+  "Codex",
+  "OpenCode",
+  "Openclaw",
+  "Hermes",
+];
 
 export type QuotaPolicy = "FallbackToMetered" | "Block";
 
@@ -145,6 +156,8 @@ export interface SessionMeta {
   filePath: string;
   messageCount: number;
   lastActiveAt: string;
+  summary?: string;
+  tags?: string;
 }
 
 export interface SwitchLog {
@@ -300,6 +313,8 @@ export interface ScannedSession {
   filePath: string;
   messageCount: number;
   lastActiveAt: string;
+  summary?: string;
+  tags?: string;
 }
 
 export interface ConnectionTestResult {
@@ -556,6 +571,16 @@ export async function getSessionMessages(
   return invoke<SessionMessage[]>("get_session_messages", { sessionId });
 }
 
+/** Delete session records by ID. */
+export async function deleteSessions(ids: string[]): Promise<boolean> {
+  return invoke<boolean>("delete_sessions", { ids });
+}
+
+/** Resume a session (opens terminal for Claude Code). */
+export async function resumeSession(sessionId: string): Promise<boolean> {
+  return invoke<boolean>("resume_session", { sessionId });
+}
+
 /** Trigger a scan for new sessions on disk. */
 export async function scanSessions(
   agent?: string,
@@ -664,4 +689,43 @@ export async function checkAgentBinaries(): Promise<[string, boolean][]> {
 /** Attempt to download/install CLI dependencies (tokenless, rtk). */
 export async function downloadCliDeps(): Promise<string> {
   return invoke<string>("download_cli_deps");
+}
+
+// ── Proxy Commands ───────────────────────────────────────────────────────────
+
+/** Proxy status response from backend. */
+export interface ProxyStatus {
+  running: boolean;
+  port?: number;
+  pid?: number;
+  uptime?: number;
+  healthyChannels?: number;
+  totalChannels?: number;
+}
+
+/** Start the agent-proxy-rust sidecar process. */
+export async function startProxy(dbPath?: string): Promise<ProxyStatus> {
+  return invoke<ProxyStatus>("start_proxy", { dbPath: dbPath ?? null });
+}
+
+/** Stop the agent-proxy-rust sidecar process. */
+export async function stopProxy(): Promise<boolean> {
+  return invoke<boolean>("stop_proxy");
+}
+
+/** Get the current proxy process status. */
+export async function getProxyStatus(): Promise<ProxyStatus> {
+  return invoke<ProxyStatus>("get_proxy_status");
+}
+
+// ── Settings Commands ──────────────────────────────────────────────────────────
+
+/** Get a persisted setting value by key. Returns the value string or null. */
+export async function getSetting(key: string): Promise<string | null> {
+  return invoke<string | null>("get_setting", { key });
+}
+
+/** Persist a key-value setting. */
+export async function setSetting(key: string, value: string): Promise<boolean> {
+  return invoke<boolean>("set_setting", { key, value });
 }

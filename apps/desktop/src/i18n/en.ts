@@ -11,6 +11,7 @@ export default {
     cost: "Cost",
     agents: "Agents",
     sessions: "Sessions",
+    settings: "Settings",
   },
   dashboard: {
     title: "Dashboard",
@@ -189,6 +190,8 @@ export default {
     // Claude config
     claudeConfig: "Claude Configuration",
     proxyMode: "Proxy Mode",
+        proxyRunning: "Proxy Running",
+        proxyStopped: "Proxy Stopped",
     directMode: "Direct Mode",
     applyConfig: "Apply Configuration",
     currentPort: "Port",
@@ -213,6 +216,8 @@ export default {
       OpenCode: "OpenCode",
       Hermes: "Hermes",
       Pi: "Pi",
+      Codex: "Codex",
+      Openclaw: "Openclaw",
     },
   },
   sessions: {
@@ -235,8 +240,22 @@ export default {
     tokens: "tokens",
     you: "You",
     assistant: "Assistant",
+    today: "Today",
+    yesterday: "Yesterday",
+    thisWeek: "This Week",
+    older: "Older",
     resume: "Resume",
     delete: "Delete",
+  },
+  settings: {
+    title: "Settings",
+    aiConfig: "AI Configuration",
+    baseUrl: "Base URL",
+    apiKey: "API Key",
+    defaultModel: "Default Model",
+    maxTokens: "Max Tokens",
+    saved: "Saved!",
+    save: "Save",
   },
   common: {
     loading: "Loading...",

@@ -42,6 +42,8 @@ fn agent_type_to_str(at: AgentType) -> &'static str {
         AgentType::OpenCode => "OpenCode",
         AgentType::Hermes => "Hermes",
         AgentType::Pi => "Pi",
+        AgentType::Codex => "Codex",
+        AgentType::Openclaw => "Openclaw",
     }
 }
 

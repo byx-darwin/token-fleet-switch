@@ -121,16 +121,25 @@ function tQuotaPolicy(s: string, t: (k: string) => string): string {
   return map[s] ?? s;
 }
 
+function cacheGet<T>(key: string, fallback: T): T {
+  const w = window as unknown as Record<string, unknown>;
+  return (w[key] as T) ?? fallback;
+}
+function cacheSet(key: string, val: unknown) {
+  (window as unknown as Record<string, unknown>)[key] = val;
+}
+
 export default function ChannelPage() {
   const { t } = useTranslation();
 
   // ---- data ----
-  const [providers, setProviders] = useState<Provider[]>([]);
-  const [models, setModels] = useState<Model[]>([]);
-  const [channels, setChannels] = useState<Channel[]>([]);
-  const [channelModels, setChannelModels] = useState<ChannelModelBinding[]>([]);
+  // Module-level cache: survive unmounts between page navigations
+  const [providers, setProviders] = useState<Provider[]>(() => cacheGet("tf_providers", [] as Provider[]));
+  const [models, setModels] = useState<Model[]>(() => cacheGet("tf_models", [] as Model[]));
+  const [channels, setChannels] = useState<Channel[]>(() => cacheGet("tf_channels", [] as Channel[]));
+  const [channelModels, setChannelModels] = useState<ChannelModelBinding[]>(() => cacheGet("tf_channelModels", [] as ChannelModelBinding[]));
   const [selectedProvider, setSelectedProvider] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
 
   // ---- detail panel selection ----
   const [selectedModelId, setSelectedModelId] = useState<string | null>(null);
@@ -156,8 +165,8 @@ export default function ChannelPage() {
 
 
   // ---- fetch ----
-  const fetchData = useCallback(async () => {
-    setLoading(true);
+  const fetchData = useCallback(async (showLoading: boolean) => {
+    if (showLoading) setLoading(true);
     try {
       const [p, m, c, cm] = await Promise.all([
         listProviders(),
@@ -165,6 +174,10 @@ export default function ChannelPage() {
         listChannels(),
         listChannelModels(),
       ]);
+      cacheSet("tf_providers", p);
+      cacheSet("tf_models", m);
+      cacheSet("tf_channels", c);
+      cacheSet("tf_channelModels", cm);
       setProviders(p);
       setModels(m);
       setChannels(c);
@@ -177,7 +190,8 @@ export default function ChannelPage() {
   }, []);
 
   useEffect(() => {
-    fetchData();
+    const hasCache = cacheGet("tf_providers", null) && cacheGet("tf_channels", null);
+    fetchData(!hasCache); // only show loading if no cached data
   }, [fetchData]);
 
   // ---- actions ----
@@ -219,7 +233,7 @@ export default function ChannelPage() {
       apiKeyRef: channelEditForm.apiKeyRef,
     });
     setEditingChannel(false);
-    await fetchData();
+    await fetchData(false);
   };
 
   // Filtered models
@@ -359,17 +373,22 @@ export default function ChannelPage() {
                     <div className="flex items-center justify-between">
                       <span className="text-sm font-medium">{ch.name}</span>
                       <div className="flex items-center gap-2">
-                        {ch.healthStatus === "Healthy" ? (
+                        {ch.healthStatus === "Healthy" && (
                           <Wifi className="h-3 w-3 text-emerald-400" />
-                        ) : ch.healthStatus === "Degraded" ? (
+                        )}
+                        {ch.healthStatus === "Degraded" && (
                           <Wifi className="h-3 w-3 text-amber-400" />
-                        ) : (
+                        )}
+                        {ch.healthStatus === "Cooldown" && (
+                          <Wifi className="h-3 w-3 text-orange-400" />
+                        )}
+                        {ch.healthStatus === "Unavailable" && (
                           <Wifi className="h-3 w-3 text-red-400" />
                         )}
                         {deletingBindingId === ch.id ? (
                           <span className="flex items-center gap-1">
                             <span className="text-[10px] text-red-400">{t("common.delete")}?</span>
-                            <span onClick={(e) => { e.stopPropagation(); deleteChannelModel(ch.id, selectedModel!.id).then(() => { setDeletingBindingId(null); fetchData(); }); }} className="cursor-pointer text-red-400 text-xs font-bold">&#10003;</span>
+                            <span onClick={(e) => { e.stopPropagation(); deleteChannelModel(ch.id, selectedModel!.id).then(() => { setDeletingBindingId(null); fetchData(false); }); }} className="cursor-pointer text-red-400 text-xs font-bold">&#10003;</span>
                             <span onClick={(e) => { e.stopPropagation(); setDeletingBindingId(null); }} className="cursor-pointer text-slate-500 text-xs">&#10007;</span>
                           </span>
                         ) : (
@@ -411,7 +430,7 @@ export default function ChannelPage() {
       upstreamName: bindingEditForm.upstreamName || focusModel?.clientName || "",
     });
     setEditingBinding(false);
-    await fetchData();
+    await fetchData(false);
   };
 
   const handleBindChannel = async () => {
@@ -427,7 +446,7 @@ export default function ChannelPage() {
       protocols,
     });
     setShowBindForm(false);
-    await fetchData();
+    await fetchData(false);
   };
 
   /** Render the channel-model binding detail (independent from channel detail, shown from model tab) */
@@ -690,11 +709,16 @@ export default function ChannelPage() {
 
         {/* Health status */}
         <div className="flex items-center gap-2">
-          {selectedChannel.healthStatus === "Healthy" ? (
+          {selectedChannel.healthStatus === "Healthy" && (
             <Wifi className="h-4 w-4 text-emerald-400" />
-          ) : selectedChannel.healthStatus === "Degraded" ? (
+          )}
+          {selectedChannel.healthStatus === "Degraded" && (
             <Wifi className="h-4 w-4 text-amber-400" />
-          ) : (
+          )}
+          {selectedChannel.healthStatus === "Cooldown" && (
+            <Wifi className="h-4 w-4 text-orange-400" />
+          )}
+          {selectedChannel.healthStatus === "Unavailable" && (
             <Wifi className="h-4 w-4 text-red-400" />
           )}
           <span className="text-sm font-medium">{tHealth(selectedChannel.healthStatus, t)}</span>
@@ -849,7 +873,7 @@ export default function ChannelPage() {
     <div className="space-y-6">
       <div className="flex items-center justify-end gap-2">
         <button
-          onClick={fetchData}
+          onClick={() => fetchData(false)}
           className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-400 transition-colors hover:text-slate-200"
         >
           <RefreshCw className="h-4 w-4" />
@@ -1061,11 +1085,16 @@ export default function ChannelPage() {
                       <div className="flex items-center justify-between">
                         <p className="text-sm font-medium">{c.name}</p>
                         <div className="flex items-center gap-2">
-                          {c.healthStatus === "Healthy" ? (
+                          {c.healthStatus === "Healthy" && (
                             <Wifi className="h-3.5 w-3.5 text-emerald-400" />
-                          ) : c.healthStatus === "Degraded" ? (
+                          )}
+                          {c.healthStatus === "Degraded" && (
                             <Wifi className="h-3.5 w-3.5 text-amber-400" />
-                          ) : (
+                          )}
+                          {c.healthStatus === "Cooldown" && (
+                            <Wifi className="h-3.5 w-3.5 text-orange-400" />
+                          )}
+                          {c.healthStatus === "Unavailable" && (
                             <Wifi className="h-3.5 w-3.5 text-red-400" />
                           )}
                           <ChevronRight className="h-3.5 w-3.5 text-slate-600" />

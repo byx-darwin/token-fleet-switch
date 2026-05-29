@@ -9,7 +9,10 @@
 //! Uses `std::fs` operations for atomic file writes (temp file + rename).
 //! These are intentionally synchronous and block-safe.
 
-#![allow(clippy::disallowed_methods, reason = "atomic file write requires std::fs")]
+#![allow(
+    clippy::disallowed_methods,
+    reason = "atomic file write requires std::fs"
+)]
 
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -106,18 +109,17 @@ pub struct ClaudeConfigResponse {
 /// or [`ClaudeSettingsError::InvalidJson`] if the file is not valid JSON.
 pub fn read_claude_settings() -> Result<ClaudeConfigResponse, ClaudeSettingsError> {
     let path = claude_settings_path();
-    let content = std::fs::read_to_string(&path)
-        .map_err(|e| {
-            if e.kind() == std::io::ErrorKind::NotFound {
-                ClaudeSettingsError::NotFound(path)
-            } else {
-                ClaudeSettingsError::Io(e)
-            }
-        })?;
-    let value: serde_json::Value =
-        serde_json::from_str(&content).map_err(|e| ClaudeSettingsError::InvalidJson(e.to_string()))?;
+    let content = std::fs::read_to_string(&path).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::NotFound {
+            ClaudeSettingsError::NotFound(path)
+        } else {
+            ClaudeSettingsError::Io(e)
+        }
+    })?;
+    let value: serde_json::Value = serde_json::from_str(&content)
+        .map_err(|e| ClaudeSettingsError::InvalidJson(e.to_string()))?;
 
-    let env = extract_env(&value);
+    let mut env = extract_env(&value);
     let base_url = env.get(KEY_BASE_URL).cloned().unwrap_or_default();
 
     let (mode, proxy_port) = if base_url.starts_with(PROXY_BASE_URL_PREFIX)
@@ -131,11 +133,19 @@ pub fn read_claude_settings() -> Result<ClaudeConfigResponse, ClaudeSettingsErro
         ("none".to_string(), None)
     };
 
+    // Redact auth token in env before returning to frontend
+    if let Some(token) = env.get(KEY_AUTH_TOKEN).cloned() {
+        env.insert(KEY_AUTH_TOKEN.to_string(), redact_token(&token));
+    }
+
+    // Redact auth token in raw content before returning to frontend
+    let raw_content = redact_auth_token_in_content(&content);
+
     Ok(ClaudeConfigResponse {
         mode,
         env,
         proxy_port,
-        raw_content: content,
+        raw_content,
     })
 }
 
@@ -154,8 +164,7 @@ pub fn write_claude_settings(mode: &ClaudeConfigMode) -> Result<(), ClaudeSettin
     // Read existing settings (preserve non-env fields)
     let mut existing = if path.exists() {
         let content = std::fs::read_to_string(&path)?;
-        serde_json::from_str(&content)
-            .unwrap_or(serde_json::Value::Object(serde_json::Map::new()))
+        serde_json::from_str(&content).unwrap_or(serde_json::Value::Object(serde_json::Map::new()))
     } else {
         // Ensure parent directory exists
         if let Some(parent) = path.parent() {
@@ -198,6 +207,48 @@ pub fn generate_auth_token() -> String {
     let mut buf = [0u8; 32];
     getrandom::getrandom(&mut buf).expect("OS random source unavailable");
     hex::encode(buf)
+}
+
+/// Redacts an auth token value, keeping only the first 8 characters followed by `***`.
+///
+/// Returns the original value unmodified if it is 8 characters or shorter.
+#[must_use]
+pub fn redact_token(value: &str) -> String {
+    if value.len() <= 8 {
+        value.to_string()
+    } else {
+        format!("{}***", &value[..8])
+    }
+}
+
+/// Redacts `ANTHROPIC_AUTH_TOKEN` values in raw JSON content by replacing
+/// the token value with `[REDACTED]`.
+///
+/// This uses plain string scanning to avoid adding a regex dependency.
+#[must_use]
+fn redact_auth_token_in_content(content: &str) -> String {
+    let prefix = "\"ANTHROPIC_AUTH_TOKEN\":\"";
+    let mut result = String::with_capacity(content.len());
+    let mut remaining = content;
+
+    while let Some(idx) = remaining.find(prefix) {
+        // Copy everything up to and including the key prefix
+        result.push_str(&remaining[..idx + prefix.len()]);
+        remaining = &remaining[idx + prefix.len()..];
+
+        // Find the closing quote that ends the token value
+        if let Some(end) = remaining.find('"') {
+            result.push_str("[REDACTED]");
+            remaining = &remaining[end..];
+        } else {
+            // Malformed JSON: no closing quote; keep the rest as-is
+            result.push_str(remaining);
+            remaining = "";
+            break;
+        }
+    }
+    result.push_str(remaining);
+    result
 }
 
 // ── Internals ────────────────────────────────────────────────────────────────
@@ -247,10 +298,7 @@ fn mode_to_env(mode: &ClaudeConfigMode) -> BTreeMap<String, String> {
             default_sonnet_model,
             default_opus_model,
         } => {
-            env.insert(
-                KEY_BASE_URL.to_string(),
-                format!("http://127.0.0.1:{port}"),
-            );
+            env.insert(KEY_BASE_URL.to_string(), format!("http://127.0.0.1:{port}"));
             env.insert(KEY_AUTH_TOKEN.to_string(), auth_token.clone());
             env.insert(KEY_MODEL.to_string(), model.clone());
             if let Some(m) = default_haiku_model {
@@ -289,7 +337,13 @@ fn mode_to_env(mode: &ClaudeConfigMode) -> BTreeMap<String, String> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::unwrap_in_result, clippy::panic, clippy::pedantic, clippy::disallowed_methods)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::unwrap_in_result,
+    clippy::panic,
+    clippy::pedantic,
+    clippy::disallowed_methods
+)]
 mod tests {
     use super::*;
     use std::io::Write;
@@ -337,7 +391,10 @@ mod tests {
     #[test]
     fn test_extract_port_from_url() {
         assert_eq!(extract_port_from_url("http://127.0.0.1:11837"), Some(11837));
-        assert_eq!(extract_port_from_url("http://127.0.0.1:11837/v1"), Some(11837));
+        assert_eq!(
+            extract_port_from_url("http://127.0.0.1:11837/v1"),
+            Some(11837)
+        );
         assert_eq!(extract_port_from_url("http://localhost:3000"), Some(3000));
         assert_eq!(extract_port_from_url("https://api.example.com"), None);
     }
@@ -405,9 +462,10 @@ mod tests {
         // Write to a temp file for testing
         let tmp = NamedTempFile::new().unwrap();
         let json = serde_json::json!({ "env": env });
-        tmp.reopen().unwrap().write_all(
-            serde_json::to_string_pretty(&json).unwrap().as_bytes(),
-        ).unwrap();
+        tmp.reopen()
+            .unwrap()
+            .write_all(serde_json::to_string_pretty(&json).unwrap().as_bytes())
+            .unwrap();
 
         let content = std::fs::read_to_string(tmp.path()).unwrap();
         let value: serde_json::Value = serde_json::from_str(&content).unwrap();
@@ -435,5 +493,83 @@ mod tests {
         let env = extract_env(&value);
         let base_url = env.get("ANTHROPIC_BASE_URL").cloned().unwrap_or_default();
         assert!(base_url.starts_with(PROXY_BASE_URL_PREFIX));
+    }
+
+    #[test]
+    fn test_should_redact_auth_token_in_response() {
+        // ── redact_token helper ──────────────────────────────────────
+        // Shorter than 8 characters: returned as-is
+        assert_eq!(redact_token("abc"), "abc");
+        assert_eq!(redact_token("sk-short"), "sk-short");
+        // Exactly 8 characters: returned as-is
+        assert_eq!(redact_token("12345678"), "12345678");
+        // Longer than 8 characters: first 8 + "***"
+        assert_eq!(redact_token("sk-1234567890abcdef"), "sk-12345***");
+        assert_eq!(
+            redact_token("sk-or-v1-this-is-a-very-long-token-with-many-chars"),
+            "sk-or-v1***"
+        );
+
+        // ── raw_content redaction ────────────────────────────────────
+        let raw = concat!(
+            r#"{"env":{"ANTHROPIC_AUTH_TOKEN":"sk-secret-token-value","#,
+            r#""ANTHROPIC_BASE_URL":"http://127.0.0.1:11837"}}"#
+        );
+        let redacted = redact_auth_token_in_content(raw);
+        assert!(
+            !redacted.contains("sk-secret-token-value"),
+            "raw token value should be removed from content"
+        );
+        assert!(
+            redacted.contains("[REDACTED]"),
+            "content should contain [REDACTED] placeholder"
+        );
+
+        // ── full pipeline simulation ─────────────────────────────────
+        // Simulate what read_claude_settings does internally:
+        // extract env, redact the token in env, redact raw_content.
+        let content = concat!(
+            r#"{"env":{"ANTHROPIC_AUTH_TOKEN":"sk-9876543210fedcba","#,
+            r#""ANTHROPIC_MODEL":"claude-sonnet","#,
+            r#""ANTHROPIC_BASE_URL":"https://api.openai.com"}}"#
+        );
+        let value: serde_json::Value = serde_json::from_str(content).unwrap();
+        let mut env = extract_env(&value);
+
+        if let Some(token) = env.get(KEY_AUTH_TOKEN).cloned() {
+            env.insert(KEY_AUTH_TOKEN.to_string(), redact_token(&token));
+        }
+
+        let raw_content = redact_auth_token_in_content(content);
+
+        // env token should be redacted (first 8 chars + ***)
+        assert_eq!(
+            env.get(KEY_AUTH_TOKEN).unwrap(),
+            "sk-98765***",
+            "env ANTHROPIC_AUTH_TOKEN should be first 8 chars + ***"
+        );
+
+        // raw_content should NOT contain the plain token
+        assert!(
+            !raw_content.contains("sk-9876543210fedcba"),
+            "raw_content must not leak the plain token"
+        );
+
+        // raw_content should contain [REDACTED]
+        assert!(
+            raw_content.contains("[REDACTED]"),
+            "raw_content should have [REDACTED] in place of the token value"
+        );
+
+        // Non-sensitive fields must remain intact
+        assert!(
+            raw_content.contains("https://api.openai.com"),
+            "non-sensitive fields should be preserved in raw_content"
+        );
+        assert_eq!(
+            env.get(KEY_MODEL).unwrap(),
+            "claude-sonnet",
+            "non-sensitive env keys should be preserved"
+        );
     }
 }

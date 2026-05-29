@@ -7,8 +7,15 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs, missing_debug_implementations)]
 
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(windows)]
+mod windows;
+#[cfg(target_os = "linux")]
+mod linux;
+
 use async_trait::async_trait;
-use secrecy::{ExposeSecret, SecretString};
+use secrecy::SecretString;
 use thiserror::Error;
 use token_fleet_switch_core::{CoreError, Result};
 
@@ -32,35 +39,15 @@ impl From<KeychainError> for CoreError {
 /// Platform-adaptive keychain implementation using the `KeychainRepo` trait.
 #[derive(Debug)]
 pub struct PlatformKeychain {
-    #[cfg(target_os = "macos")]
     service_name: String,
-    #[cfg(target_os = "windows")]
-    _placeholder: (),
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    _fallback: std::collections::HashMap<String, SecretString>,
 }
 
 impl PlatformKeychain {
     /// Creates a new [`PlatformKeychain`] with the given service name.
     #[must_use]
     pub fn new(service_name: impl Into<String>) -> Self {
-        #[cfg(target_os = "macos")]
-        {
-            Self {
-                service_name: service_name.into(),
-            }
-        }
-        #[cfg(windows)]
-        {
-            let _ = service_name;
-            Self { _placeholder: () }
-        }
-        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-        {
-            let _ = service_name;
-            Self {
-                _fallback: std::collections::HashMap::new(),
-            }
+        Self {
+            service_name: service_name.into(),
         }
     }
 }
@@ -70,73 +57,58 @@ impl token_fleet_switch_core::KeychainRepo for PlatformKeychain {
     async fn store(&self, key_ref: &str, secret: SecretString) -> Result<()> {
         #[cfg(target_os = "macos")]
         {
-            use security_framework::passwords::set_generic_password;
-            set_generic_password(&self.service_name, key_ref, secret.expose_secret().as_bytes())
-                .map_err(|e| {
-                    CoreError::Storage(format!("macOS keychain store failed: {e}"))
-                })?;
+            macos::store(&self.service_name, key_ref, secret).await
         }
         #[cfg(windows)]
         {
-            // Stub: Windows DPAPI not yet implemented
-            let _ = (key_ref, secret);
-            return Err(CoreError::Storage(
-                "Windows DPAPI not yet implemented".into(),
-            ));
+            windows::store(&self.service_name, key_ref, secret).await
         }
-        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        #[cfg(target_os = "linux")]
         {
-            // Fallback: in-memory (not persistent — for dev/testing only)
-            let _ = (key_ref, secret);
-            return Err(CoreError::Storage(
-                "keychain not supported on this platform".into(),
-            ));
+            linux::store(&self.service_name, key_ref, secret).await
         }
-        Ok(())
+        #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
+        {
+            Err(CoreError::Storage("unsupported platform".into()))
+        }
     }
 
     async fn resolve(&self, key_ref: &str) -> Result<SecretString> {
         #[cfg(target_os = "macos")]
         {
-            use security_framework::passwords::get_generic_password;
-            let bytes = get_generic_password(&self.service_name, key_ref).map_err(|e| {
-                CoreError::Storage(format!("macOS keychain resolve failed: {e}"))
-            })?;
-            let s = String::from_utf8(bytes)
-                .map_err(|e| CoreError::Storage(format!("keychain value not valid UTF-8: {e}")))?;
-            Ok(SecretString::new(s.into_boxed_str()))
+            macos::resolve(&self.service_name, key_ref).await
         }
         #[cfg(windows)]
         {
-            let _ = key_ref;
-            Err(CoreError::Storage(
-                "Windows DPAPI not yet implemented".into(),
-            ))
+            windows::resolve(&self.service_name, key_ref).await
         }
-        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        #[cfg(target_os = "linux")]
         {
-            let _ = key_ref;
-            Err(CoreError::Storage(
-                "keychain not supported on this platform".into(),
-            ))
+            linux::resolve(&self.service_name, key_ref).await
+        }
+        #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
+        {
+            Err(CoreError::Storage("unsupported platform".into()))
         }
     }
 
     async fn delete(&self, key_ref: &str) -> Result<()> {
         #[cfg(target_os = "macos")]
         {
-            use security_framework::passwords::delete_generic_password;
-            let _ = delete_generic_password(&self.service_name, key_ref);
+            macos::delete(&self.service_name, key_ref).await
         }
         #[cfg(windows)]
         {
-            let _ = key_ref;
+            windows::delete(&self.service_name, key_ref).await
         }
-        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        #[cfg(target_os = "linux")]
         {
-            let _ = key_ref;
+            linux::delete(&self.service_name, key_ref).await
         }
-        Ok(())
+        #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
+        {
+            Ok(())
+        }
     }
 }
 
@@ -144,6 +116,7 @@ impl token_fleet_switch_core::KeychainRepo for PlatformKeychain {
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
+    use secrecy::ExposeSecret;
     use token_fleet_switch_core::KeychainRepo;
 
     #[cfg(target_os = "macos")]
@@ -153,15 +126,10 @@ mod tests {
         let secret = SecretString::new("sk-test-12345".into());
 
         // Store
-        kc.store("test-key", secret.clone())
-            .await
-            .unwrap();
+        kc.store("test-key", secret.clone()).await.unwrap();
 
         // Resolve
-        let resolved = kc
-            .resolve("test-key")
-            .await
-            .unwrap();
+        let resolved = kc.resolve("test-key").await.unwrap();
         assert_eq!(resolved.expose_secret(), secret.expose_secret());
 
         // Cleanup

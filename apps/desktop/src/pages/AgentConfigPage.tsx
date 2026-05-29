@@ -13,8 +13,18 @@ import {
   ArrowRightLeft,
   Code2,
 } from "lucide-react";
-import { listAgentConfigs, checkEnvironment, checkAgentBinaries, downloadCliDeps, installHooks, getClaudeCurrentSettings, applyProxyConfig, applyDirectConfig, listAvailableChannels } from "../invoke";
+import { ACTIVE_AGENTS, listAgentConfigs, checkEnvironment, checkAgentBinaries, downloadCliDeps, installHooks, getClaudeCurrentSettings, applyProxyConfig, applyDirectConfig, listAvailableChannels } from "../invoke";
 import type { AgentConfigSummary, EnvCheckResult, AgentType, InstallResult, ClaudeConfigResponse, AvailableChannel } from "../invoke";
+
+function maskToken(token: string | undefined): string {
+  if (!token) return "--";
+  if (token.length <= 8) return token;
+  return token.slice(0, 8) + "***";
+}
+
+function maskJsonContent(json: string): string {
+  return json.replace(/"ANTHROPIC_AUTH_TOKEN"\s*:\s*"[^"]*"/g, '"ANTHROPIC_AUTH_TOKEN": "[REDACTED]"');
+}
 
 function StatusBadge({ status }: { status: string }) {
   const config = {
@@ -166,10 +176,7 @@ export default function AgentConfigPage() {
     return "";
   }, [claudeMode, selectedDirectChannel, claudeChannels, claudeConfig, getChannelFullUrl, modelMappings]);
 
-  const ALL_AGENTS: AgentType[] = [
-    "ClaudeCode", "Cursor", "Windsurf", "Cline", "KiloCode",
-    "Antigravity", "Augment", "GeminiCli", "Copilot", "OpenCode", "Hermes", "Pi",
-  ];
+  const ALL_AGENTS = ACTIVE_AGENTS;
 
   // Initialize: only check the initial agent, then background-check the rest
   useEffect(() => {
@@ -258,10 +265,7 @@ export default function AgentConfigPage() {
   const handleCheckAll = useCallback(async () => {
     setChecking(true);
     const results: Record<string, EnvCheckResult> = { ...envChecks };
-    const types: AgentType[] = [
-      "ClaudeCode", "Cursor", "Windsurf", "Cline", "KiloCode",
-      "Antigravity", "Augment", "GeminiCli", "Copilot", "OpenCode", "Hermes", "Pi",
-    ];
+    const types = [...ACTIVE_AGENTS];
     for (const agent of types) {
       if (results[agent]) continue; // skip already-checked agents
       try {
@@ -466,7 +470,7 @@ export default function AgentConfigPage() {
                           </div>
                           <div className="flex items-center gap-1">
                             <span className="text-slate-600">{t("agents.currentToken")}:</span>
-                            <span className="font-mono text-slate-400 truncate">{claudeConfig.env["ANTHROPIC_AUTH_TOKEN"] ?? "--"}</span>
+                            <span className="font-mono text-slate-400 truncate">{maskToken(claudeConfig.env["ANTHROPIC_AUTH_TOKEN"])}</span>
                           </div>
                         </div>
                       )}
@@ -546,7 +550,7 @@ export default function AgentConfigPage() {
                   配置 JSON
                 </p>
                 <pre className="rounded-lg border border-slate-700 bg-slate-950 p-3 text-xs font-mono text-slate-400 overflow-x-auto max-h-96 overflow-y-auto whitespace-pre-wrap break-all">
-{displayContent}
+{maskJsonContent(displayContent)}
                 </pre>
               </div>
             )}

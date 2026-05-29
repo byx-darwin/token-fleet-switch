@@ -11,6 +11,7 @@ export default {
     cost: "成本分析",
     agents: "Agent 配置",
     sessions: "会话管理",
+    settings: "设置",
   },
   dashboard: {
     title: "仪表盘",
@@ -189,6 +190,8 @@ export default {
     // Claude config
     claudeConfig: "Claude 配置",
     proxyMode: "代理模式",
+        proxyRunning: "代理运行中",
+        proxyStopped: "代理已停止",
     directMode: "直连模式",
     applyConfig: "应用配置",
     currentPort: "端口",
@@ -213,6 +216,8 @@ export default {
       OpenCode: "OpenCode",
       Hermes: "Hermes",
       Pi: "Pi",
+      Codex: "Codex",
+      Openclaw: "Openclaw",
     },
   },
   sessions: {
@@ -235,8 +240,22 @@ export default {
     tokens: "Token",
     you: "你",
     assistant: "助手",
+    today: "今天",
+    yesterday: "昨天",
+    thisWeek: "本周",
+    older: "更早",
     resume: "恢复",
     delete: "删除",
+  },
+  settings: {
+    title: "设置",
+    aiConfig: "AI 配置",
+    baseUrl: "Base URL",
+    apiKey: "API Key",
+    defaultModel: "默认模型",
+    maxTokens: "最大 Token",
+    saved: "已保存！",
+    save: "保存",
   },
   common: {
     loading: "加载中...",

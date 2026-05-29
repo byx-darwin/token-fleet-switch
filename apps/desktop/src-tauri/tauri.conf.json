@@ -8,6 +8,22 @@
     "beforeDevCommand": "pnpm dev",
     "beforeBuildCommand": "pnpm build"
   },
+  "bundle": {
+    "externalBin": [
+      "../../../target/debug/agent-proxy-rust-server"
+    ]
+  },
+  "plugins": {
+    "shell": {
+      "scope": [
+        {
+          "name": "agent-proxy-rust-server",
+          "cmd": "agent-proxy-rust-server",
+          "args": true
+        }
+      ]
+    }
+  },
   "app": {
     "withGlobalTauri": true,
     "windows": [

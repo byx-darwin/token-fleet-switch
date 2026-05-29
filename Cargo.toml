@@ -31,10 +31,12 @@ uuid = { version = "1", features = ["v4", "v7", "serde"] }
 token-fleet-switch-core = { path = "crates/core" }
 token-fleet-switch-keychain = { path = "crates/keychain" }
 token-fleet-switch-storage-sqlite = { path = "crates/storage-sqlite" }
-token-fleet-switch-channel-engine = { path = "crates/channel-engine" }
 token-fleet-switch-cost-analyzer = { path = "crates/cost-analyzer" }
 token-fleet-switch-session-scanner = { path = "crates/session-scanner" }
 token-fleet-switch-agent-config = { path = "crates/agent-config" }
+
+# agent-proxy-rust integration (external workspace)
+agent-proxy-rust-storage = { path = "../agent-proxy-rust/crates/storage" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

@@ -111,6 +111,10 @@ pub enum AgentType {
     Hermes,
     /// Pi agent.
     Pi,
+    /// OpenAI Codex CLI.
+    Codex,
+    /// OpenClaw agent.
+    Openclaw,
 }
 
 impl AgentType {
@@ -130,6 +134,8 @@ impl AgentType {
             Self::OpenCode => "opencode",
             Self::Hermes => "hermes",
             Self::Pi => "pi",
+            Self::Codex => "codex",
+            Self::Openclaw => "openclaw",
         }
     }
 
@@ -149,6 +155,8 @@ impl AgentType {
             Self::OpenCode => "opencode",
             Self::Hermes => "hermes",
             Self::Pi => "pi",
+            Self::Codex => "codex",
+            Self::Openclaw => "openclaw",
         }
     }
 }
@@ -407,8 +415,9 @@ pub struct AgentConfig {
 
 /// Metadata for a local agent session file.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SessionMeta {
-    /// Unique identifier in our database.
+    /// Unique identifier (agent-native session UUID).
     pub id: Uuid,
     /// Which agent type.
     pub agent_type: AgentType,
@@ -416,14 +425,22 @@ pub struct SessionMeta {
     pub external_id: String,
     /// Session title (first user message, truncated).
     pub title: String,
+    /// Brief summary generated from the conversation.
+    pub summary: String,
     /// Project directory path.
     pub project_path: String,
     /// Filesystem path to the session file.
     pub file_path: String,
     /// Approximate message count.
     pub message_count: u64,
+    /// Total tokens consumed in this session.
+    pub total_tokens: u64,
+    /// JSON array of tags (e.g. `["debug","refactor"]`).
+    pub tags: String,
     /// Timestamp of the last message.
     pub last_active_at: DateTime<Utc>,
+    /// When this session record was first created in the database.
+    pub created_at: DateTime<Utc>,
 }
 
 // ── Aggregation Types ─────────────────────────────────────────────────────
@@ -589,8 +606,8 @@ pub trait AgentConfigRepo: Crud<AgentConfig> {
 /// Session metadata repository.
 #[async_trait]
 pub trait SessionMetaRepo: Crud<SessionMeta> {
-    /// Full-text search by title keyword (requires FTS5 index).
-    async fn search(&self, query: &str) -> Result<Vec<SessionMeta>>;
+    /// Full-text search by title and summary (requires FTS5 index).
+    async fn search(&self, query: &str, limit: u32) -> Result<Vec<SessionMeta>>;
     /// Lists sessions for an agent, paginated.
     async fn list_by_agent(
         &self,

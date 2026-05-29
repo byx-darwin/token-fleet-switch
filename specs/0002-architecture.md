@@ -16,22 +16,28 @@
 │  └──────────┘ └──────────┘ └──────────┘ └───────────────┘  │
 │  ┌──────────┐ ┌──────────┐ ┌──────────┐ ┌───────────────┐  │
 │  │ channel  │ │ cost     │ │ agent_cfg│ │ proxy_bridge  │  │
-│  └──────────┘ └──────────┘ └──────────┘ └───────────────┘  │
+│  │(AdminAPI)│ │(AdminAPI)│ └──────────┘ └───────────────┘  │
+│  └──────────┘ └──────────┘                                  │
 │  ┌──────────────────────────────────────────────────────┐   │
-│  │              SQLite (单一配置事实源)                    │   │
+│  │  SQLite (providers/models/agent_configs/sessions)    │   │
+│  │  channel/cost 数据通过 agent-proxy-rust Admin API     │   │
 │  └──────────────────────────────────────────────────────┘   │
 │  ┌──────────────────────────────────────────────────────┐   │
 │  │              keychain (macOS Keychain / DPAPI)        │   │
 │  └──────────────────────────────────────────────────────┘   │
-└──────────┬─────────────────────────────────┬────────────────┘
-           │ Sidecar (子进程)                │ 外部工具调用
-┌──────────▼────────────────┐    ┌───────────▼───────────────┐
-│   agent-proxy-rust (bin)  │    │   tokenless CLI + rtk     │
-│   localhost:PORT          │    │   一次性执行，不常驻        │
-│   • model-router          │    │   • Hook 安装              │
-│   • bridge (协议转换)      │    │   • 命令重写               │
-│   • compress (压缩)        │    │   • 环境就绪检测           │
-│   • cost (成本记录)        │    └───────────────────────────┘
+└──────┬──────────────────┬────────────────────┬──────────────┘
+       │ HTTP Admin API   │ Sidecar (子进程)    │ 外部工具调用
+       │ (渠道/成本 CRUD)  │                    │
+┌──────▼──────────────────▼────────┐  ┌─────────▼─────────────┐
+│   agent-proxy-rust (bin)         │  │ tokenless CLI + rtk    │
+│   localhost:PORT                 │  │ 一次性执行，不常驻      │
+│   • Admin API (渠道/成本/健康)    │  │ • Hook 安装            │
+│   • model-router (渠道选择+切换)  │  │ • 命令重写             │
+│   • bridge (协议转换)            │  │ • 环境就绪检测         │
+│   • compress (压缩)              │  └───────────────────────┘
+│   • cost (成本记录)              │
+│   • SQLite (channels/            │
+│     cost_records/switch_logs)    │
 └──────────┬────────────────┘
            │ HTTPS only
 ┌──────────▼────────────────────────────────────────────────┐
@@ -86,13 +92,24 @@ token-fleet-switch/
 | Crate | 职责 | 依赖 |
 |-------|------|------|
 | `core` | Domain 实体、Repository Trait，零 IO | 无 |
-| `keychain` | 平台密钥存储（macOS Keychain / Windows DPAPI） | core |
-| `storage-sqlite` | SQLite 仓库实现，migrations | core + keychain |
-| `channel-engine` | 健康探测、故障转移、策略链状态机 | core + storage + agent-proxy-rust |
-| `cost-analyzer` | 多维消费聚合、压缩节省量化 | core + storage + agent-proxy-rust |
+| `keychain` | 平台密钥存储（macOS Keychain / Windows DPAPI / Linux libsecret） | core |
+| `storage-sqlite` | SQLite 仓库实现，migrations（仅 providers/models/agent_configs/sessions） | core + keychain |
+| `channel-engine` | **[废弃]** 健康探测、故障转移 — 已迁移至 agent-proxy-rust model-router | — |
+| `cost-analyzer` | 多维消费聚合、压缩节省量化 — 数据来源改为 Admin API | core |
 | `session-scanner` | Agent 会话文件扫描、元数据提取、全文搜索 | core + storage |
 | `agent-config` | tokenless/rtk sidecar 管理、Hook 安装、环境检测 | core + storage + tokenless |
-| `apps/desktop` | Tauri 2 后端 + IPC Commands + 托盘 + 通知 | 以上全部 |
+| `apps/desktop` | Tauri 2 后端 + IPC Commands + 托盘 + 通知 | 以上全部 + agent-proxy-rust Admin API |
+
+**agent-proxy-rust workspace crates (外部依赖):**
+
+| Crate | 职责 |
+|-------|------|
+| `agent-proxy-rust-core` | Proxy 引擎、ProxyMiddleware trait、认证层、Axum server builder |
+| `agent-proxy-rust-model-router` | 渠道选择中间件 (FlatFee→Metered) |
+| `agent-proxy-rust-bridge` | 协议转换 (Anthropic ↔ OpenAI) |
+| `agent-proxy-rust-compress` | Token 压缩 |
+| `agent-proxy-rust-cost` | 请求级成本记录 |
+| `agent-proxy-rust-storage-sqlite` | Proxy 侧 SQLite (channels/cost_records/switch_logs) |
 
 ### 构建顺序
 
@@ -100,11 +117,10 @@ token-fleet-switch/
 1. core             ← 零依赖
 2. keychain         ← core
 3. storage-sqlite   ← core + keychain
-4. channel-engine   ← core + storage + agent-proxy-rust
-5. cost-analyzer    ← core + storage + agent-proxy-rust
-6. session-scanner  ← core + storage
-7. agent-config     ← core + storage + tokenless
-8. apps/desktop     ← 全部 + React 前端
+4. agent-proxy-rust ← 外部 workspace (独立构建，提供 Admin API)
+5. session-scanner  ← core + storage
+6. agent-config     ← core + storage + tokenless
+7. apps/desktop     ← 全部 + React 前端 + agent-proxy-rust Admin API
 ```
 
 ## 4. SQLite 数据模型

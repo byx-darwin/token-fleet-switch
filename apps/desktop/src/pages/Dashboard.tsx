@@ -96,6 +96,8 @@ export default function Dashboard() {
   const { t } = useTranslation();
   const [health, setHealth] = useState<HealthOverview | null>(null);
   const [realtime, setRealtime] = useState<RealtimeCost | null>(null);
+  const [proxyRunning, setProxyRunning] = useState(true);
+  const [_costLoading, setCostLoading] = useState(false);
 
   useEffect(() => {
     getHealthStatus()
@@ -103,11 +105,36 @@ export default function Dashboard() {
       .catch(() => {
         /* backend not connected yet */
       });
-    getRealtimeCost("")
-      .then(setRealtime)
-      .catch(() => {
-        /* backend not connected yet */
-      });
+  }, []);
+
+  useEffect(() => {
+    const check = async () => {
+      try {
+        await getHealthStatus();
+        setProxyRunning(true);
+      } catch {
+        setProxyRunning(false);
+      }
+    };
+    check();
+    const interval = setInterval(check, 5000);
+    return () => clearInterval(interval);
+  }, []);
+
+  useEffect(() => {
+    const fetch = async () => {
+      try {
+        const cost = await getRealtimeCost("");
+        setRealtime(cost);
+        setCostLoading(false);
+      } catch {
+        /* backend not connected yet — keep previous data */
+      }
+    };
+    setCostLoading(true);
+    fetch();
+    const interval = setInterval(fetch, 5000);
+    return () => clearInterval(interval);
   }, []);
 
   const healths = health ?? {
@@ -128,6 +155,16 @@ export default function Dashboard() {
 
   return (
     <div className="space-y-6">
+      {/* Proxy Status */}
+      <div className="flex items-center gap-2 rounded-lg border border-slate-800 bg-slate-900/80 px-4 py-3">
+        <span
+          className={`inline-block h-2 w-2 rounded-full ${proxyRunning ? "bg-emerald-500" : "bg-red-500"}`}
+        />
+        <span className="text-sm text-slate-300">
+          {proxyRunning ? t("agents.proxyRunning") : t("agents.proxyStopped")}
+        </span>
+      </div>
+
       {/* Health Overview */}
       <section>
         <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">

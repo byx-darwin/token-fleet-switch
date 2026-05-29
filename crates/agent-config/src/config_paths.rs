@@ -47,6 +47,8 @@ pub fn get_config_paths(agent: AgentType) -> Vec<PathBuf> {
         AgentType::OpenCode => vec![home.join(".opencode").join("config.json")],
         AgentType::Hermes => vec![home.join(".hermes").join("config.json")],
         AgentType::Pi => vec![home.join(".pi").join("config.json")],
+        AgentType::Codex => vec![home.join(".codex").join("config.json")],
+        AgentType::Openclaw => vec![home.join(".openclaw").join("config.json")],
     }
 }
 

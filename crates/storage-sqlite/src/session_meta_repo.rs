@@ -38,6 +38,8 @@ fn agent_type_str(t: AgentType) -> &'static str {
         AgentType::OpenCode => "OpenCode",
         AgentType::Hermes => "Hermes",
         AgentType::Pi => "Pi",
+        AgentType::Codex => "Codex",
+        AgentType::Openclaw => "Openclaw",
     }
 }
 
@@ -64,8 +66,8 @@ fn parse_agent_type(s: &str) -> AgentType {
 impl Crud<SessionMeta> for SqliteSessionMetaRepo {
     async fn create(&self, e: SessionMeta) -> Result<SessionMeta> {
         conn(&self.pool)?.execute(
-            "INSERT INTO sessions (id,agent_type,external_id,title,project_path,file_path,message_count,last_active_at) \
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
+            "INSERT INTO sessions (id,agent_type,external_id,title,project_path,file_path,message_count,last_active_at,summary,total_tokens,tags,created_at) \
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
             rusqlite::params![
                 e.id.to_string(),
                 agent_type_str(e.agent_type),
@@ -75,6 +77,10 @@ impl Crud<SessionMeta> for SqliteSessionMetaRepo {
                 e.file_path,
                 e.message_count as i64,
                 e.last_active_at.to_rfc3339(),
+                e.summary,
+                e.total_tokens as i64,
+                e.tags,
+                e.created_at.to_rfc3339(),
             ],
         ).map_err(|e| CoreError::Storage(e.to_string()))?;
         Ok(e)
@@ -83,7 +89,7 @@ impl Crud<SessionMeta> for SqliteSessionMetaRepo {
     async fn find_by_id(&self, id: uuid::Uuid) -> Result<Option<SessionMeta>> {
         let c = conn(&self.pool)?;
         let mut st = c.prepare(
-            "SELECT id,agent_type,external_id,title,project_path,file_path,message_count,last_active_at \
+            "SELECT id,agent_type,external_id,title,project_path,file_path,message_count,last_active_at,summary,total_tokens,tags,created_at \
              FROM sessions WHERE id=?1"
         ).map_err(|e| CoreError::Storage(e.to_string()))?;
         let mut rows = st
@@ -97,11 +103,14 @@ impl Crud<SessionMeta> for SqliteSessionMetaRepo {
     async fn update(&self, e: SessionMeta) -> Result<SessionMeta> {
         conn(&self.pool)?
             .execute(
-                "UPDATE sessions SET title=?1, message_count=?2, last_active_at=?3 WHERE id=?4",
+                "UPDATE sessions SET title=?1, message_count=?2, last_active_at=?3, summary=?4, total_tokens=?5, tags=?6 WHERE id=?7",
                 rusqlite::params![
                     e.title,
                     e.message_count as i64,
                     e.last_active_at.to_rfc3339(),
+                    e.summary,
+                    e.total_tokens as i64,
+                    e.tags,
                     e.id.to_string(),
                 ],
             )
@@ -122,7 +131,7 @@ impl Crud<SessionMeta> for SqliteSessionMetaRepo {
     async fn list_all(&self) -> Result<Vec<SessionMeta>> {
         let c = conn(&self.pool)?;
         let mut st = c.prepare(
-            "SELECT id,agent_type,external_id,title,project_path,file_path,message_count,last_active_at \
+            "SELECT id,agent_type,external_id,title,project_path,file_path,message_count,last_active_at,summary,total_tokens,tags,created_at \
              FROM sessions ORDER BY last_active_at DESC"
         ).map_err(|e| CoreError::Storage(e.to_string()))?;
         st.query_map([], row_to_session_meta)
@@ -134,14 +143,28 @@ impl Crud<SessionMeta> for SqliteSessionMetaRepo {
 
 #[async_trait]
 impl SessionMetaRepo for SqliteSessionMetaRepo {
-    async fn search(&self, query: &str) -> Result<Vec<SessionMeta>> {
+    async fn search(&self, query: &str, limit: u32) -> Result<Vec<SessionMeta>> {
         let c = conn(&self.pool)?;
+        // FTS5 MATCH doesn't accept empty strings — fall back to list_all
+        if query.trim().is_empty() {
+            let mut st = c.prepare(
+                "SELECT id,agent_type,external_id,title,project_path,file_path,message_count,last_active_at,summary,total_tokens,tags,created_at \
+                 FROM sessions WHERE message_count > 0 ORDER BY last_active_at DESC LIMIT ?1"
+            ).map_err(|e| CoreError::Storage(e.to_string()))?;
+            return st.query_map(rusqlite::params![limit], row_to_session_meta)
+                .map_err(|e| CoreError::Storage(e.to_string()))?
+                .collect::<std::result::Result<Vec<_>, _>>()
+                .map_err(|e| CoreError::Storage(e.to_string()));
+        }
         let mut st = c.prepare(
-            "SELECT id,agent_type,external_id,title,project_path,file_path,message_count,last_active_at \
-             FROM sessions WHERE title LIKE ?1 ORDER BY last_active_at DESC"
+            "SELECT s.id,s.agent_type,s.external_id,s.title,s.project_path,s.file_path,s.message_count,s.last_active_at,s.summary,s.total_tokens,s.tags,s.created_at \
+             FROM sessions_fts fts \
+             JOIN sessions s ON s.rowid = fts.rowid \
+             WHERE sessions_fts MATCH ?1 \
+             ORDER BY s.last_active_at DESC \
+             LIMIT ?2"
         ).map_err(|e| CoreError::Storage(e.to_string()))?;
-        let pattern = format!("%{query}%");
-        st.query_map(rusqlite::params![pattern], row_to_session_meta)
+        st.query_map(rusqlite::params![query, limit], row_to_session_meta)
             .map_err(|e| CoreError::Storage(e.to_string()))?
             .collect::<std::result::Result<Vec<_>, _>>()
             .map_err(|e| CoreError::Storage(e.to_string()))
@@ -155,7 +178,7 @@ impl SessionMetaRepo for SqliteSessionMetaRepo {
     ) -> Result<Vec<SessionMeta>> {
         let c = conn(&self.pool)?;
         let mut st = c.prepare(
-            "SELECT id,agent_type,external_id,title,project_path,file_path,message_count,last_active_at \
+            "SELECT id,agent_type,external_id,title,project_path,file_path,message_count,last_active_at,summary,total_tokens,tags,created_at \
              FROM sessions WHERE agent_type=?1 ORDER BY last_active_at DESC LIMIT ?2 OFFSET ?3"
         ).map_err(|e| CoreError::Storage(e.to_string()))?;
         st.query_map(
@@ -204,6 +227,7 @@ impl SessionMetaRepo for SqliteSessionMetaRepo {
 
 fn row_to_session_meta(row: &rusqlite::Row) -> std::result::Result<SessionMeta, rusqlite::Error> {
     let mc: i64 = row.get(6)?;
+    let tt: i64 = row.get(9)?;
     Ok(SessionMeta {
         id: parse_uuid(&row.get::<_, String>(0)?),
         agent_type: parse_agent_type(&row.get::<_, String>(1)?),
@@ -213,6 +237,10 @@ fn row_to_session_meta(row: &rusqlite::Row) -> std::result::Result<SessionMeta, 
         file_path: row.get(5)?,
         message_count: mc as u64,
         last_active_at: parse_ts(&row.get::<_, String>(7)?),
+        summary: row.get(8)?,
+        total_tokens: tt as u64,
+        tags: row.get(10)?,
+        created_at: parse_ts(&row.get::<_, String>(11)?),
     })
 }
 
@@ -238,15 +266,20 @@ mod tests {
         project_path: &str,
         file_path: &str,
     ) -> SessionMeta {
+        let now = chrono::Utc::now();
         SessionMeta {
             id: Uuid::now_v7(),
             agent_type,
             external_id: Uuid::now_v7().to_string(),
             title: title.into(),
+            summary: String::new(),
             project_path: project_path.into(),
             file_path: file_path.into(),
             message_count: 42,
-            last_active_at: chrono::Utc::now(),
+            total_tokens: 0,
+            tags: "[]".to_string(),
+            last_active_at: now,
+            created_at: now,
         }
     }
 
@@ -323,13 +356,13 @@ mod tests {
         .await
         .unwrap();
 
-        let results = repo.search("debug").await.unwrap();
+        let results = repo.search("debug", 50).await.unwrap();
         assert_eq!(results.len(), 2);
         for r in &results {
             assert!(r.title.to_lowercase().contains("debug"));
         }
 
-        let results = repo.search("payment").await.unwrap();
+        let results = repo.search("payment", 50).await.unwrap();
         assert_eq!(results.len(), 1);
         assert_eq!(results[0].title, "fix payment bug");
     }
@@ -347,7 +380,7 @@ mod tests {
         .await
         .unwrap();
 
-        let results = repo.search("nonexistent").await.unwrap();
+        let results = repo.search("nonexistent", 50).await.unwrap();
         assert!(results.is_empty());
     }
 

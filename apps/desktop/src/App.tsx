@@ -1,6 +1,6 @@
 import { lazy, Suspense } from "react";
 import { Routes, Route, NavLink, Navigate } from "react-router-dom";
-import { LayoutDashboard, Route as RouteIcon, DollarSign, Bot, MessageSquareText, Activity } from "lucide-react";
+import { LayoutDashboard, Route as RouteIcon, DollarSign, Bot, MessageSquareText, Activity, Settings } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { ErrorBoundary } from "./ErrorBoundary";
 
@@ -9,6 +9,7 @@ const ChannelPage = lazy(() => import("./pages/ChannelPage"));
 const CostPage = lazy(() => import("./pages/CostPage"));
 const AgentConfigPage = lazy(() => import("./pages/AgentConfigPage"));
 const SessionPage = lazy(() => import("./pages/SessionPage"));
+const SettingsPage = lazy(() => import("./pages/SettingsPage"));
 
 function Loading() { return <div style={{padding:24,color:"#94a3b8"}}>Loading...</div>; }
 
@@ -22,7 +23,7 @@ function Sidebar() {
     { to: "/sessions", icon: MessageSquareText, label: t("nav.sessions") },
   ];
   return (
-    <aside style={{width:224,borderRight:"1px solid #1e293b",background:"#0f172a"}}>
+    <aside style={{width:224,borderRight:"1px solid #1e293b",background:"#0f172a",display:"flex",flexDirection:"column"}}>
       <div style={{padding:"12px 16px",borderBottom:"1px solid #1e293b",display:"flex",alignItems:"center",gap:8}}>
         <Activity size={20} color="#38bdf8" />
         <span style={{color:"white",fontWeight:600}}>{t("app.title")}</span>
@@ -39,8 +40,16 @@ function Sidebar() {
           </NavLink>
         ))}
       </nav>
-      <div style={{borderTop:"1px solid #1e293b",padding:"12px 16px"}}>
+      <div style={{marginTop:"auto",borderTop:"1px solid #1e293b",padding:"8px 16px",display:"flex",alignItems:"center",justifyContent:"space-between"}}>
         <p style={{fontSize:12,color:"#64748b"}}>{t("app.version")}</p>
+        <NavLink to="/settings" style={({isActive}) => ({
+          display:"flex",alignItems:"center",justifyContent:"center",
+          width:32,height:32,borderRadius:8,
+          background:isActive?"rgba(56,189,248,0.1)":"transparent",
+          color:isActive?"#38bdf8":"#64748b"
+        })} title={t("nav.settings")}>
+          <Settings size={16} />
+        </NavLink>
       </div>
     </aside>
   );
@@ -87,6 +96,7 @@ export default function App() {
                 <Route path="/cost" element={<CostPage />} />
                 <Route path="/agents" element={<AgentConfigPage />} />
                 <Route path="/sessions" element={<SessionPage />} />
+                <Route path="/settings" element={<SettingsPage />} />
               </Routes>
             </Suspense>
           </ErrorBoundary>

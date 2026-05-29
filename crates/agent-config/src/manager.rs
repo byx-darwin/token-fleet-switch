@@ -260,12 +260,11 @@ impl AgentManager {
         }
 
         // Check that tokenless is available
-        let tokenless_path =
-            which::which("tokenless").map_err(|_| {
-                AgentConfigError::BinaryNotFound(
-                    "tokenless is not installed. Run download_cli_deps() first.".into(),
-                )
-            })?;
+        let tokenless_path = which::which("tokenless").map_err(|_| {
+            AgentConfigError::BinaryNotFound(
+                "tokenless is not installed. Run download_cli_deps() first.".into(),
+            )
+        })?;
 
         let agent_arg = agent.to_tokenless_arg();
 
@@ -279,18 +278,20 @@ impl AgentManager {
         cmd.arg("--agent").arg(agent_arg);
         cmd.current_dir(project_path);
 
-        let output = cmd
-            .output()
-            .map_err(|e| AgentConfigError::HookInstallError(format!(
-                "failed to execute tokenless: {e}"
-            )))?;
+        let output = cmd.output().map_err(|e| {
+            AgentConfigError::HookInstallError(format!("failed to execute tokenless: {e}"))
+        })?;
 
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr);
-            return Err(AgentConfigError::HookInstallError(format!(
-                "tokenless init failed with exit code {}: {stderr}",
-                output.status.code().map_or(-1, |c| c),
-            ).trim().to_owned()));
+            return Err(AgentConfigError::HookInstallError(
+                format!(
+                    "tokenless init failed with exit code {}: {stderr}",
+                    output.status.code().map_or(-1, |c| c),
+                )
+                .trim()
+                .to_owned(),
+            ));
         }
 
         // Derive expected output paths from the project path
@@ -361,6 +362,8 @@ impl AgentManager {
             AgentType::OpenCode => Some(home.join(".opencode")),
             AgentType::Hermes => Some(home.join(".hermes")),
             AgentType::Pi => Some(home.join(".pi")),
+            AgentType::Codex => Some(home.join(".codex")),
+            AgentType::Openclaw => Some(home.join(".openclaw")),
         }
     }
 }
