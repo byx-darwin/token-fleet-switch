@@ -9,19 +9,11 @@
     "beforeBuildCommand": "pnpm build"
   },
   "bundle": {
-    "externalBin": [
-      "../../../target/debug/agent-proxy-rust-server"
-    ]
+    "externalBin": []
   },
   "plugins": {
     "shell": {
-      "scope": [
-        {
-          "name": "agent-proxy-rust-server",
-          "cmd": "agent-proxy-rust-server",
-          "args": true
-        }
-      ]
+      "scope": []
     }
   },
   "app": {
