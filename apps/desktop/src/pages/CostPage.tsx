@@ -26,7 +26,7 @@ function formatTokens(n: unknown): string {
   return v.toString();
 }
 
-export default function CostPage() {
+export default function CostPage(): React.JSX.Element {
   const { t } = useTranslation();
   const [selectedProject, setSelectedProject] = useState<string>("");
   const [report, setReport] = useState<ProjectReport | null>(null);
@@ -64,7 +64,7 @@ export default function CostPage() {
       .finally(() => setLoading(false));
   }, [selectedProject]);
 
-  function handleSelectModel(modelName: string) {
+  function handleSelectModel(modelName: string): void {
     if (selectedModel === modelName) {
       setSelectedModel(null);
       setModelRecords([]);

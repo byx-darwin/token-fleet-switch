@@ -1,6 +1,6 @@
 [package]
 name = "token-fleet-switch-core"
-description = "Domain entities, enums, error types, and Repository traits for TokenFleet Switch"
+description = "Domain entities, enums, error types, Repository traits, cost analysis, and session scanning for TokenFleet Switch"
 categories = ["development-tools"]
 version.workspace = true
 authors.workspace = true
@@ -20,6 +20,7 @@ chrono.workspace = true
 rust_decimal.workspace = true
 secrecy.workspace = true
 uuid.workspace = true
+walkdir = "2"
 
 [lints]
 workspace = true

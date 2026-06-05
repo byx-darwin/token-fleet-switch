@@ -254,6 +254,8 @@ export default {
     apiKey: "API Key",
     defaultModel: "Default Model",
     maxTokens: "Max Tokens",
+    autoSummary: "Auto-generate summaries on scan",
+    summaryLang: "Summary Language",
     saved: "Saved!",
     save: "Save",
   },

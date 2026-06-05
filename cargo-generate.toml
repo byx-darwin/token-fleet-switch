@@ -1,0 +1,20 @@
+[template]
+exclude = [
+    "cliff.toml",
+    ".cursor/*",
+    ".claude/*",
+    ".idea/*",
+    ".pre-commit-config.yaml",
+    "_typos.toml",
+    ".tokeignore",
+    "scripts/*",
+    ".env*",
+    "*.pem",
+    "*.key",
+    "secrets/",
+]
+
+[placeholders]
+project-name = { prompt = "Project name (kebab-case)", type = "string", default = "token-fleet-switch" }
+authors = { prompt = "Author name <email>", type = "string", default = "TokenFleet AI <dev@tokenfleet.ai>" }
+description = { prompt = "Short description", type = "string", default = "AI gateway desktop app with channel failover and cost governance" }

@@ -14,13 +14,13 @@
     reason = "atomic file write requires std::fs"
 )]
 
+use std::{collections::BTreeMap, path::PathBuf};
+
 use serde::Serialize;
-use std::collections::BTreeMap;
-use std::path::PathBuf;
 use thiserror::Error;
+use token_fleet_switch_core::AgentType;
 
 use crate::get_config_paths;
-use token_fleet_switch_core::AgentType;
 
 /// Proxy base URL prefix used for mode detection.
 const PROXY_BASE_URL_PREFIX: &str = "http://127.0.0.1:";
@@ -345,9 +345,11 @@ fn mode_to_env(mode: &ClaudeConfigMode) -> BTreeMap<String, String> {
     clippy::disallowed_methods
 )]
 mod tests {
-    use super::*;
     use std::io::Write;
+
     use tempfile::NamedTempFile;
+
+    use super::*;
 
     #[test]
     fn test_generate_auth_token_is_hex_64_chars() {

@@ -3,10 +3,10 @@
   "version": "0.1.0",
   "identifier": "com.tokenfleet.switch",
   "build": {
-    "frontendDist": "/Users/byx/Documents/workspace/github.com/TokenFleet-AI/token-fleet-switch/apps/desktop/dist",
-    "devUrl": "http://127.0.0.1:5173",
-    "beforeDevCommand": "pnpm dev",
-    "beforeBuildCommand": "pnpm build"
+    "frontendDist": "../dist",
+    "devUrl": "http://127.0.0.1:1420",
+    "beforeDevCommand": "bun dev",
+    "beforeBuildCommand": "bun run build"
   },
   "bundle": {
     "externalBin": []

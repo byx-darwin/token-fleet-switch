@@ -1,0 +1,31 @@
+[package]
+name = "token-fleet-switch-storage"
+description = "SQLite-backed repository implementations for TokenFleet Switch"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+documentation.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[dependencies]
+token-fleet-switch-core = { workspace = true }
+token-fleet-switch-keychain = { workspace = true }
+async-trait.workspace = true
+chrono.workspace = true
+rusqlite = { version = "0.32", features = ["bundled"] }
+rust_decimal.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+uuid.workspace = true
+r2d2 = "0.8"
+r2d2_sqlite = "0.25"
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+tempfile = "3"

@@ -25,7 +25,7 @@ function StatCard({
   subtitle: string;
   icon: React.ComponentType<{ className?: string }>;
   trend?: "up" | "down" | "neutral";
-}) {
+}): React.JSX.Element {
   const trendColor =
     trend === "up"
       ? "text-emerald-400"
@@ -49,7 +49,7 @@ function StatCard({
   );
 }
 
-function HealthCard({ status, count, label }: { status: string; count: number; label: string }) {
+function HealthCard({ status, count, label }: { status: string; count: number; label: string }): React.JSX.Element {
   const config = {
     Healthy: {
       icon: CheckCircle2,
@@ -92,7 +92,7 @@ function HealthCard({ status, count, label }: { status: string; count: number; l
   );
 }
 
-export default function Dashboard() {
+export default function Dashboard(): React.JSX.Element {
   const { t } = useTranslation();
   const [health, setHealth] = useState<HealthOverview | null>(null);
   const [realtime, setRealtime] = useState<RealtimeCost | null>(null);
@@ -108,7 +108,7 @@ export default function Dashboard() {
   }, []);
 
   useEffect(() => {
-    const check = async () => {
+    const check = async (): Promise<void> => {
       try {
         await getHealthStatus();
         setProxyRunning(true);
@@ -116,13 +116,13 @@ export default function Dashboard() {
         setProxyRunning(false);
       }
     };
-    check();
+    void check();
     const interval = setInterval(check, 5000);
     return () => clearInterval(interval);
   }, []);
 
   useEffect(() => {
-    const fetch = async () => {
+    const fetch = async (): Promise<void> => {
       try {
         const cost = await getRealtimeCost("");
         setRealtime(cost);
@@ -132,7 +132,7 @@ export default function Dashboard() {
       }
     };
     setCostLoading(true);
-    fetch();
+    void fetch();
     const interval = setInterval(fetch, 5000);
     return () => clearInterval(interval);
   }, []);
@@ -151,7 +151,7 @@ export default function Dashboard() {
     monthCost: 0,
   };
 
-  const formatCost = (c: unknown) => `$${Number(c ?? 0).toFixed(2)}`;
+  const formatCost = (c: unknown): string => `$${Number(c ?? 0).toFixed(2)}`;
 
   return (
     <div className="space-y-6">

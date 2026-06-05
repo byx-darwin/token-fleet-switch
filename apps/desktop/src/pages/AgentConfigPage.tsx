@@ -26,7 +26,7 @@ function maskJsonContent(json: string): string {
   return json.replace(/"ANTHROPIC_AUTH_TOKEN"\s*:\s*"[^"]*"/g, '"ANTHROPIC_AUTH_TOKEN": "[REDACTED]"');
 }
 
-function StatusBadge({ status }: { status: string }) {
+function StatusBadge({ status }: { status: string }): React.JSX.Element {
   const config = {
     Ready: {
       icon: CheckCircle2,
@@ -65,7 +65,7 @@ function StatusBadge({ status }: { status: string }) {
   );
 }
 
-export default function AgentConfigPage() {
+export default function AgentConfigPage(): React.JSX.Element {
   const { t } = useTranslation();
   const [configs, setConfigs] = useState<AgentConfigSummary[]>([]);
   const [envChecks, setEnvChecks] = useState<Record<string, EnvCheckResult>>({});
@@ -140,7 +140,7 @@ export default function AgentConfigPage() {
         // For proxy mode, keep the existing proxy URL (or default)
         if (claudeMode === "proxy") {
           const existingUrl = parsed.env["ANTHROPIC_BASE_URL"];
-          if (!existingUrl || !existingUrl.startsWith("http://127.0.0.1:")) {
+          if (!existingUrl?.startsWith("http://127.0.0.1:")) {
             parsed.env["ANTHROPIC_BASE_URL"] = "http://127.0.0.1:11837";
           }
           const existingToken = parsed.env["ANTHROPIC_AUTH_TOKEN"];
@@ -180,7 +180,7 @@ export default function AgentConfigPage() {
 
   // Initialize: only check the initial agent, then background-check the rest
   useEffect(() => {
-    const init = async () => {
+    const init = async (): Promise<void> => {
       setLoading(true);
       let cfgList: AgentConfigSummary[] = [];
       try {
@@ -197,7 +197,7 @@ export default function AgentConfigPage() {
       loadClaudeConfig(first);
 
       // Check the initial agent
-      const results: Record<string, EnvCheckResult> = { ...envChecks };
+      const results: Record<string, EnvCheckResult> = {};
       try {
         results[first] = await checkEnvironment(first);
       } catch (e: unknown) {
@@ -208,7 +208,7 @@ export default function AgentConfigPage() {
       setLoading(false);
 
       // Background-check remaining agents (non-blocking)
-      const bgTypes: AgentType[] = ALL_AGENTS.filter((a) => a !== first);
+      const bgTypes: AgentType[] = ACTIVE_AGENTS.filter((a) => a !== first);
       for (const agent of bgTypes) {
         checkEnvironment(agent)
           .then((r) => setEnvChecks((prev) => ({ ...prev, [agent]: r })))
@@ -231,10 +231,10 @@ export default function AgentConfigPage() {
           console.warn("[AgentConfig] check_agent_binaries failed:", msg);
         });
     };
-    init();
+    void init();
   }, []);
 
-  const loadClaudeConfig = (agent: AgentType) => {
+  const loadClaudeConfig = (agent: AgentType): void => {
     if (agent === "ClaudeCode") {
       getClaudeCurrentSettings()
         .then((cfg) => {
@@ -279,7 +279,7 @@ export default function AgentConfigPage() {
     setChecking(false);
   }, [envChecks]);
 
-  const handleInstallCliDeps = async () => {
+  const handleInstallCliDeps = async (): Promise<void> => {
     setCliDepsInstalling(true);
     setCliDepsError(null);
     try {
@@ -292,7 +292,7 @@ export default function AgentConfigPage() {
     }
   };
 
-  const handleSelectAgent = (agent: AgentType) => {
+  const handleSelectAgent = (agent: AgentType): void => {
     setSelectedAgent(agent);
     setInstallResult(null);
     setInstallError(null);
@@ -301,7 +301,7 @@ export default function AgentConfigPage() {
     loadClaudeConfig(agent);
   };
 
-  const handleInstallHooks = async () => {
+  const handleInstallHooks = async (): Promise<void> => {
     if (!selectedAgent) return;
     setInstalling(true);
     setInstallResult(null);
@@ -320,7 +320,7 @@ export default function AgentConfigPage() {
     }
   };
 
-  const handleApplyProxyConfig = async () => {
+  const handleApplyProxyConfig = async (): Promise<void> => {
     setApplyStatus({ type: null, message: "" });
     try {
       const result = await applyProxyConfig(
@@ -337,7 +337,7 @@ export default function AgentConfigPage() {
     }
   };
 
-  const handleApplyDirectConfig = async () => {
+  const handleApplyDirectConfig = async (): Promise<void> => {
     if (!selectedDirectChannel) return;
     setApplyStatus({ type: null, message: "" });
     try {
@@ -462,7 +462,7 @@ export default function AgentConfigPage() {
                   {/* Proxy Form */}
                   {claudeMode === "proxy" && (
                     <div className="space-y-2 pt-1 border-t border-slate-700/50">
-                      {claudeConfig && claudeConfig.mode === "proxy" && (
+                      {claudeConfig?.mode === "proxy" && (
                         <div className="grid grid-cols-2 gap-2 text-xs text-slate-500">
                           <div className="flex items-center gap-1">
                             <span className="text-slate-600">{t("agents.currentPort")}:</span>
@@ -543,7 +543,7 @@ export default function AgentConfigPage() {
             )}
 
             {/* JSON Config Section */}
-            {selectedAgent === "ClaudeCode" && (claudeConfig || displayContent) && (
+            {selectedAgent === "ClaudeCode" && (claudeConfig ?? displayContent) && (
               <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
                 <p className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
                   <Code2 className="h-3.5 w-3.5" />
@@ -731,7 +731,7 @@ function DetailsSection({
   icon: React.ComponentType<{ className?: string }>;
   title: string;
   children: React.ReactNode;
-}) {
+}): React.JSX.Element {
   const [open, setOpen] = useState(false);
   return (
     <div>

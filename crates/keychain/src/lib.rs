@@ -1,18 +1,20 @@
 //! Platform-adaptive keychain abstraction.
 //!
 //! Uses macOS Keychain via `security-framework` on macOS,
-//! Windows DPAPI via `windows` crate on Windows.
-//! Falls back to encrypted local file on unsupported platforms.
+//! Windows DPAPI via `windows` crate on Windows,
+//! AES-256-GCM encrypted file store as Linux fallback.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs, missing_debug_implementations)]
 
+pub mod crypto_store;
+
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(windows)]
 mod windows;
-#[cfg(target_os = "linux")]
-mod linux;
 
 use async_trait::async_trait;
 use secrecy::SecretString;
@@ -115,9 +117,10 @@ impl token_fleet_switch_core::KeychainRepo for PlatformKeychain {
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
-    use super::*;
     use secrecy::ExposeSecret;
     use token_fleet_switch_core::KeychainRepo;
+
+    use super::*;
 
     #[cfg(target_os = "macos")]
     #[tokio::test]

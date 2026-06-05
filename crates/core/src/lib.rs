@@ -1,15 +1,20 @@
 //! `TokenFleet` Switch core library.
 //!
-//! Provides domain types, error handling, and Repository traits.
+//! Provides domain types, error handling, Repository traits,
+//! cost analysis, and session scanning.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs, missing_debug_implementations)]
+
+pub mod cost_analyzer;
+pub mod session_scanner;
+
+use std::path::PathBuf;
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 use secrecy::SecretString;
-use std::path::PathBuf;
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -111,9 +116,9 @@ pub enum AgentType {
     Hermes,
     /// Pi agent.
     Pi,
-    /// OpenAI Codex CLI.
+    /// `OpenAI` Codex CLI.
     Codex,
-    /// OpenClaw agent.
+    /// `OpenClaw` agent.
     Openclaw,
 }
 
@@ -300,7 +305,10 @@ impl Channel {
     /// # Errors
     ///
     /// Returns [`CoreError::InvalidInput`] if validation fails.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "builder pattern with required fields"
+    )]
     pub fn new(
         name: impl Into<String>,
         base_url: impl Into<String>,
@@ -626,7 +634,9 @@ pub trait SessionMetaRepo: Crud<SessionMeta> {
     clippy::unwrap_used,
     clippy::unwrap_in_result,
     clippy::panic,
-    clippy::pedantic
+    clippy::pedantic,
+    clippy::allow_attributes_without_reason,
+    clippy::indexing_slicing
 )]
 mod tests {
     use super::*;
@@ -661,7 +671,7 @@ mod tests {
         let m = Model::new("claude-sonnet", pid)?;
         assert_eq!(m.client_name, "claude-sonnet");
         assert_eq!(m.provider_id, pid);
-        assert!(m.upstream_mappings.is_empty());
+        assert_eq!(m.price_input, Decimal::ZERO);
         Ok(())
     }
 
@@ -676,9 +686,7 @@ mod tests {
     #[test]
     fn test_channel_new_valid() -> Result<()> {
         let ch = Channel::new(
-            Uuid::now_v7(),
             "Anthropic Direct",
-            "claude-sonnet-4-7",
             "https://api.anthropic.com",
             Protocol::AnthropicMessages,
             BillingType::Metered,
@@ -694,9 +702,7 @@ mod tests {
     #[test]
     fn test_channel_new_empty_name_fails() {
         let result = Channel::new(
-            Uuid::now_v7(),
             "",
-            "claude-sonnet-4-7",
             "https://api.anthropic.com",
             Protocol::AnthropicMessages,
             BillingType::Metered,
@@ -708,9 +714,7 @@ mod tests {
     #[test]
     fn test_channel_new_empty_url_fails() {
         let result = Channel::new(
-            Uuid::now_v7(),
             "test",
-            "claude-sonnet-4-7",
             "",
             Protocol::AnthropicMessages,
             BillingType::Metered,
@@ -722,9 +726,7 @@ mod tests {
     #[test]
     fn test_channel_is_flat_fee() -> Result<()> {
         let ch = Channel::new(
-            Uuid::now_v7(),
             "Copilot",
-            "claude-sonnet-4-7",
             "https://api.github.com",
             Protocol::AnthropicMessages,
             BillingType::FlatFee,
@@ -738,9 +740,7 @@ mod tests {
     #[test]
     fn test_channel_is_metered() -> Result<()> {
         let ch = Channel::new(
-            Uuid::now_v7(),
             "OpenRouter",
-            "anthropic/claude-sonnet-4-7",
             "https://openrouter.ai/api",
             Protocol::AnthropicMessages,
             BillingType::Metered,

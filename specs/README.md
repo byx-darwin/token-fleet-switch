@@ -16,3 +16,4 @@ All specs for AI to generate code.
 | 0008 | [cross-platform-keychain](0008-cross-platform-keychain.md) | Windows DPAPI, Linux libsecret/encrypted-file, fallback strategy |
 | 0009 | [session-storage-design](0009-session-storage-design.md) | SQLite + 会话压缩 + 恢复/删除 + 项目筛选 + V3 摘要 + AiClient |
 | 0010 | [settings-page](0010-settings-page.md) | 全局设置页 (AI配置 / 扫描 / 显示), 导航结构, AiClient 设计 |
+| 0011 | [migration-to-rust-gui-template](0011-migration-to-rust-gui-template.md) | 迁移至 rust-gui-template 脚手架：crate 合并、前端升级、构建系统、CI/CD 整合 |

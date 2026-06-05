@@ -21,15 +21,15 @@ mod claude_config;
 mod config_paths;
 mod manager;
 
+use std::path::PathBuf;
+
 pub use claude_config::{
     ClaudeConfigMode, ClaudeConfigResponse, ClaudeSettingsError, generate_auth_token,
     read_claude_settings, write_claude_settings,
 };
 pub use config_paths::get_config_paths;
 pub use manager::{AgentManager, InstallConfig, InstallResult};
-
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
 use thiserror::Error;
 use token_fleet_switch_core::AgentType;
 
@@ -258,9 +258,8 @@ impl EnvCheckResult {
 ///
 /// # Rules
 ///
-/// - [`CheckStatus::Ready`]: all four layers pass (all binaries installed,
-///   all configs exist and valid, all permissions granted, at least one network
-///   target reachable).
+/// - [`CheckStatus::Ready`]: all four layers pass (all binaries installed, all configs exist and
+///   valid, all permissions granted, at least one network target reachable).
 /// - [`CheckStatus::Partial`]: at least one layer passes, but not all four.
 /// - [`CheckStatus::NotReady`]: zero layers pass.
 ///

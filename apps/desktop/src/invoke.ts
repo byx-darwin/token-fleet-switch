@@ -11,7 +11,7 @@ import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   const result = await tauriInvoke<T>(cmd, args);
   if (cmd === "list_providers" || cmd === "list_models" || cmd === "list_channel_models") {
-    console.log(`[invoke] ${cmd}:`, Array.isArray(result) ? result.length : typeof result);
+    console.warn(`[invoke] ${cmd}:`, Array.isArray(result) ? result.length : typeof result);
   }
   return result;
 }
@@ -80,6 +80,7 @@ export interface Model {
   currency: string;
   contextWindow: number;
   createdAt: string;
+  channelCount: number;
 }
 
 export interface Channel {

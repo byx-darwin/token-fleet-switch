@@ -29,5 +29,8 @@ Thumbs.db
 ruvector.db
 .codegraph/
 
+# ── Dev database ────────────────────────────────
+*.db
+
 # ── Logs ─────────────────────────────────────────
 *.log

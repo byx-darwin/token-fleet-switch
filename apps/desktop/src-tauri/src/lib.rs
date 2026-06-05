@@ -6,34 +6,39 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs, missing_debug_implementations)]
 
-use std::collections::HashMap;
-use std::io::Write;
-use std::sync::{Arc, Mutex};
+pub mod admin_client;
+pub mod sidecar;
+
+use std::{
+    collections::HashMap,
+    io::Write,
+    sync::{Arc, Mutex},
+};
 
 use chrono::Utc;
 use r2d2::Pool;
 use r2d2_sqlite::SqliteConnectionManager;
-use secrecy::{ExposeSecret, SecretString};
+use secrecy::SecretString;
 use serde::{Deserialize, Serialize};
 use tauri::{Manager, State};
-use uuid::Uuid;
-
 use token_fleet_switch_agent_config::{
-    generate_auth_token, read_claude_settings, write_claude_settings, AgentManager, ClaudeConfigMode,
-    ClaudeConfigResponse, ClaudeSettingsError, EnvCheckResult, InstallConfig, InstallResult,
+    AgentManager, ClaudeConfigMode, ClaudeConfigResponse, ClaudeSettingsError, EnvCheckResult,
+    InstallConfig, InstallResult, generate_auth_token, read_claude_settings, write_claude_settings,
 };
 use token_fleet_switch_core::{
-    AgentConfig, AgentType, BillingType, Channel, ChannelRepo, CostRecordRepo, Crud,
-    HealthStatus, KeychainRepo, Model, ModelRepo, Protocol, Provider, QuotaPolicy, SessionMeta, SessionMetaRepo,
-    SwitchLog, SwitchLogRepo, TimeRange,
+    AgentConfig, AgentType, BillingType, Channel, CostRecordRepo, Crud, HealthStatus, KeychainRepo,
+    Model, Protocol, Provider, QuotaPolicy, SessionMeta, SessionMetaRepo, SwitchLog, SwitchLogRepo,
+    TimeRange,
+    cost_analyzer::{CostAnalyzer, ProjectReport, RealtimeCost, TrendPoint},
+    session_scanner::{AgentRoot, ScannedSession, SessionScanner},
 };
-use token_fleet_switch_cost_analyzer::{CostAnalyzer, ProjectReport, RealtimeCost, TrendPoint};
 use token_fleet_switch_keychain::PlatformKeychain;
-use token_fleet_switch_session_scanner::{AgentRoot, ScannedSession, SessionScanner};
-use token_fleet_switch_storage_sqlite::{
+use token_fleet_switch_storage::{
     SqliteAgentConfigRepo, SqliteChannelRepo, SqliteCostRecordRepo, SqliteModelRepo,
     SqliteProviderRepo, SqliteSessionMetaRepo, SqliteSwitchLogRepo,
 };
+use tokio;
+use uuid::Uuid;
 // ── App State ────────────────────────────────────────────────────────────────
 
 /// Shared application state managed by Tauri.
@@ -52,6 +57,10 @@ pub struct AppState {
     pub proxy_port: Arc<Mutex<Option<u16>>>,
     /// Base URL for agent-proxy-rust Admin API.
     pub admin_base_url: String,
+    /// Admin API key for authenticating with the proxy sidecar.
+    pub admin_key: String,
+    /// HTTP client for calling the proxy Admin API.
+    pub http: reqwest::Client,
     /// In-memory cache for frequent queries (reduces DB load on page navigation).
     pub data_cache: Arc<DataCache>,
 }
@@ -59,46 +68,36 @@ pub struct AppState {
 /// Lightweight cache with 30-second TTL for listing queries.
 #[derive(Debug, Default)]
 pub struct DataCache {
-    providers: std::sync::Mutex<Option<(Vec<Provider>, std::time::Instant)>>,
-    models: std::sync::Mutex<std::collections::HashMap<String, (Vec<Model>, std::time::Instant)>>,
-    channels: std::sync::Mutex<Option<(Vec<Channel>, std::time::Instant)>>,
-    channel_models: std::sync::Mutex<Option<(Vec<ChannelModelBinding>, std::time::Instant)>>,
+    providers_json: std::sync::Mutex<Option<(serde_json::Value, std::time::Instant)>>,
+    channels_json: std::sync::Mutex<Option<(serde_json::Value, std::time::Instant)>>,
 }
 
 impl DataCache {
     const TTL: std::time::Duration = std::time::Duration::from_secs(30);
 
-    fn get_providers(&self) -> Option<Vec<Provider>> {
-        self.providers.lock().unwrap().as_ref().and_then(|e| {
-            if e.1.elapsed() < Self::TTL { Some(e.0.clone()) } else { None }
+    fn get_providers_json(&self) -> Option<serde_json::Value> {
+        self.providers_json.lock().unwrap().as_ref().and_then(|e| {
+            if e.1.elapsed() < Self::TTL {
+                Some(e.0.clone())
+            } else {
+                None
+            }
         })
     }
-    fn set_providers(&self, v: Vec<Provider>) {
-        *self.providers.lock().unwrap() = Some((v, std::time::Instant::now()));
+    fn set_providers_json(&self, v: serde_json::Value) {
+        *self.providers_json.lock().unwrap() = Some((v, std::time::Instant::now()));
     }
-    fn get_models(&self, key: &str) -> Option<Vec<Model>> {
-        self.models.lock().unwrap().get(key).and_then(|e| {
-            if e.1.elapsed() < Self::TTL { Some(e.0.clone()) } else { None }
+    fn get_channels_json(&self) -> Option<serde_json::Value> {
+        self.channels_json.lock().unwrap().as_ref().and_then(|e| {
+            if e.1.elapsed() < Self::TTL {
+                Some(e.0.clone())
+            } else {
+                None
+            }
         })
     }
-    fn set_models(&self, key: &str, v: Vec<Model>) {
-        self.models.lock().unwrap().insert(key.into(), (v, std::time::Instant::now()));
-    }
-    fn get_channels(&self) -> Option<Vec<Channel>> {
-        self.channels.lock().unwrap().as_ref().and_then(|e| {
-            if e.1.elapsed() < Self::TTL { Some(e.0.clone()) } else { None }
-        })
-    }
-    fn set_channels(&self, v: Vec<Channel>) {
-        *self.channels.lock().unwrap() = Some((v, std::time::Instant::now()));
-    }
-    fn get_channel_models(&self) -> Option<Vec<ChannelModelBinding>> {
-        self.channel_models.lock().unwrap().as_ref().and_then(|e| {
-            if e.1.elapsed() < Self::TTL { Some(e.0.clone()) } else { None }
-        })
-    }
-    fn set_channel_models(&self, v: Vec<ChannelModelBinding>) {
-        *self.channel_models.lock().unwrap() = Some((v, std::time::Instant::now()));
+    fn set_channels_json(&self, v: serde_json::Value) {
+        *self.channels_json.lock().unwrap() = Some((v, std::time::Instant::now()));
     }
 }
 
@@ -229,6 +228,7 @@ fn agent_type_display_name(at: AgentType) -> &'static str {
 }
 
 /// Helper: fetches JSON from the Admin API.
+#[allow(dead_code)]
 async fn admin_get<T: serde::de::DeserializeOwned>(
     state: &AppState,
     path: &str,
@@ -260,7 +260,10 @@ async fn get_health_status(state: State<'_, AppState>) -> Result<ProxyStatus, St
         match repo.list_all().await {
             Ok(channels) => {
                 let t = channels.len() as u32;
-                let h = channels.iter().filter(|c| c.enabled && c.health_status == HealthStatus::Healthy).count() as u32;
+                let h = channels
+                    .iter()
+                    .filter(|c| c.enabled && c.health_status == HealthStatus::Healthy)
+                    .count() as u32;
                 (t, h)
             }
             Err(_) => (0, 0),
@@ -327,22 +330,38 @@ async fn get_switch_logs_legacy(
 
 /// Lists all AI model providers.
 #[tauri::command]
-async fn list_providers(state: State<'_, AppState>) -> Result<Vec<Provider>, String> {
-    if let Some(cached) = state.data_cache.get_providers() {
+async fn list_providers(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    if let Some(cached) = state.data_cache.get_providers_json() {
+        println!("[list_providers] cache hit");
         return Ok(cached);
     }
-    let repo = SqliteProviderRepo::new(state.db.clone());
-    let providers = repo.list_all().await.map_err(|e| e.to_string())?;
-    state.data_cache.set_providers(providers.clone());
-    Ok(providers)
+    let url = format!("{}/admin/providers", state.admin_base_url);
+    println!(
+        "[list_providers] GET {} (key={})",
+        url,
+        &state.admin_key[..8.min(state.admin_key.len())]
+    );
+    let resp = state
+        .http
+        .get(&url)
+        .header("x-admin-key", &state.admin_key)
+        .send()
+        .await
+        .map_err(|e| format!("Proxy unreachable: {e}"))?;
+    println!("[list_providers] HTTP {}", resp.status());
+    let text = resp.text().await.map_err(|e| format!("body read: {e}"))?;
+    println!(
+        "[list_providers] body[..200]: {}",
+        &text[..200.min(text.len())]
+    );
+    let body: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("JSON: {e}"))?;
+    state.data_cache.set_providers_json(body.clone());
+    Ok(body)
 }
 
 /// Creates a new AI model provider.
 #[tauri::command]
-async fn create_provider(
-    name: String,
-    state: State<'_, AppState>,
-) -> Result<Provider, String> {
+async fn create_provider(name: String, state: State<'_, AppState>) -> Result<Provider, String> {
     let repo = SqliteProviderRepo::new(state.db.clone());
     let provider = Provider::new(&name).map_err(|e| e.to_string())?;
     repo.create(provider).await.map_err(|e| e.to_string())
@@ -350,10 +369,7 @@ async fn create_provider(
 
 /// Deletes a provider by ID.
 #[tauri::command]
-async fn delete_provider(
-    id: String,
-    state: State<'_, AppState>,
-) -> Result<bool, String> {
+async fn delete_provider(id: String, state: State<'_, AppState>) -> Result<bool, String> {
     let repo = SqliteProviderRepo::new(state.db.clone());
     let uid = Uuid::parse_str(&id).map_err(|e| format!("invalid UUID: {e}"))?;
     repo.delete(uid).await.map_err(|e| e.to_string())?;
@@ -365,20 +381,26 @@ async fn delete_provider(
 async fn list_models(
     provider_id: Option<String>,
     state: State<'_, AppState>,
-) -> Result<Vec<Model>, String> {
-    let cache_key: String = provider_id.clone().unwrap_or_else(|| "all".to_string());
-    if let Some(cached) = state.data_cache.get_models(&cache_key) {
-        return Ok(cached);
+) -> Result<serde_json::Value, String> {
+    let mut url = format!("{}/admin/models", state.admin_base_url);
+    if let Some(ref pid) = provider_id {
+        url.push_str(&format!("?provider_id={pid}"));
     }
-    let repo = SqliteModelRepo::new(state.db.clone());
-    let models = if let Some(pid) = provider_id {
-        let uid = Uuid::parse_str(&pid).map_err(|e| format!("invalid UUID: {e}"))?;
-        repo.list_by_provider(uid).await.map_err(|e| e.to_string())?
-    } else {
-        repo.list_all().await.map_err(|e| e.to_string())?
-    };
-    state.data_cache.set_models(&cache_key, models.clone());
-    Ok(models)
+    println!("[list_models] GET {}", url);
+    let resp = state
+        .http
+        .get(&url)
+        .header("x-admin-key", &state.admin_key)
+        .send()
+        .await
+        .map_err(|e| format!("Proxy unreachable: {e}"))?;
+    println!("[list_models] HTTP {}", resp.status());
+    let text = resp.text().await.map_err(|e| format!("body read: {e}"))?;
+    println!(
+        "[list_models] body[..150]: {}",
+        &text[..150.min(text.len())]
+    );
+    Ok(serde_json::from_str(&text).map_err(|e| format!("JSON: {e}"))?)
 }
 
 /// Creates a new AI model under a provider.
@@ -412,46 +434,50 @@ async fn create_model(
     repo.create(model).await.map_err(|e| e.to_string())
 }
 
-/// Lists channels, optionally filtered by model.
+/// Lists channels, optionally filtered by model (via Admin API).
 #[tauri::command]
 async fn list_channels(
     model_id: Option<String>,
     state: State<'_, AppState>,
-) -> Result<Vec<Channel>, String> {
-    // SQLite direct (Admin API fallback disabled until agent-proxy-rust sidecar is running)
-    // TODO: Re-enable Admin API when sidecar lifecycle is implemented (Step 12)
-    // match admin_get::<Vec<AdminChannel>>(&state, &path).await { ... }
-    list_channels_legacy(model_id, state).await
-}
-
-/// Legacy channel listing implementation — kept for reference during migration.
-#[allow(dead_code)]
-async fn list_channels_legacy(
-    model_id: Option<String>,
-    state: State<'_, AppState>,
-) -> Result<Vec<Channel>, String> {
-    let filter_model = model_id.is_some();
-    if !filter_model {
-        if let Some(cached) = state.data_cache.get_channels() {
+) -> Result<serde_json::Value, String> {
+    if model_id.is_none() {
+        if let Some(cached) = state.data_cache.get_channels_json() {
             return Ok(cached);
         }
     }
-    let repo = SqliteChannelRepo::new(state.db.clone());
-    let channels = if let Some(mid) = model_id {
-        let uid = Uuid::parse_str(&mid).map_err(|e| format!("invalid UUID: {e}"))?;
-        repo.list_chain(uid).await.map_err(|e| e.to_string())?
-    } else {
-        repo.list_all().await.map_err(|e| e.to_string())?
-    };
-    if !filter_model {
-        state.data_cache.set_channels(channels.clone());
+    let mut url = format!("{}/admin/channels", state.admin_base_url);
+    if let Some(ref mid) = model_id {
+        url.push_str(&format!("?model_id={mid}"));
     }
-    Ok(channels)
+    println!("[list_channels] GET {}", url);
+    let resp = state
+        .http
+        .get(&url)
+        .header("x-admin-key", &state.admin_key)
+        .send()
+        .await
+        .map_err(|e| format!("Proxy unreachable: {e}"))?;
+    let status = resp.status();
+    println!("[list_channels] HTTP {}", status);
+    let text = resp.text().await.map_err(|e| format!("body read: {e}"))?;
+    println!(
+        "[list_channels] body[..150]: {}",
+        &text[..150.min(text.len())]
+    );
+    let body: serde_json::Value = serde_json::from_str(&text).map_err(|e| {
+        format!(
+            "Invalid JSON from proxy (HTTP {status}): {e}. Is agent-proxy-rust running with the \
+             same AGENT_PROXY_ADMIN_KEY?"
+        )
+    })?;
+    if model_id.is_none() {
+        state.data_cache.set_channels_json(body.clone());
+    }
+    Ok(body)
 }
 
-/// Creates a new channel for a model.
-#[tauri::command(rename_all = "camelCase")]
-#[allow(clippy::too_many_arguments)]
+/// Creates a new channel.
+#[tauri::command]
 async fn create_channel(
     model_id: String,
     name: String,
@@ -465,7 +491,7 @@ async fn create_channel(
     state: State<'_, AppState>,
 ) -> Result<Channel, String> {
     let repo = SqliteChannelRepo::new(state.db.clone());
-    let mid = Uuid::parse_str(&model_id).map_err(|e| format!("invalid UUID: {e}"))?;
+    let _mid = Uuid::parse_str(&model_id).map_err(|e| format!("invalid UUID: {e}"))?;
 
     let proto = match protocol.to_lowercase().as_str() {
         "openai_chat" | "openaichat" => Protocol::OpenaiChat,
@@ -477,14 +503,8 @@ async fn create_channel(
         _ => BillingType::Metered,
     };
 
-    let mut channel = Channel::new(
-        name,
-        base_url,
-        proto,
-        bt,
-        priority,
-    )
-    .map_err(|e| e.to_string())?;
+    let mut channel =
+        Channel::new(name, base_url, proto, bt, priority).map_err(|e| e.to_string())?;
 
     // Store API key in keychain, save channel ID as reference
     let key_ref = channel.id.to_string();
@@ -521,53 +541,48 @@ async fn update_channel(
     quota_policy: Option<String>,
     api_key_ref: Option<String>,
     state: State<'_, AppState>,
-) -> Result<Channel, String> {
-    let repo = SqliteChannelRepo::new(state.db.clone());
-    let cid = Uuid::parse_str(&id).map_err(|e| format!("invalid UUID: {e}"))?;
-
-    let mut channel = repo
-        .find_by_id(cid)
+) -> Result<serde_json::Value, String> {
+    let url = format!("{}/admin/channels/{id}", state.admin_base_url);
+    let body = serde_json::json!({
+        "name": name,
+        "enabled": enabled,
+        "priority": priority,
+        "monthlyQuota": monthly_quota,
+        "quotaPolicy": quota_policy,
+    });
+    println!("[update_channel] PUT {} body={}", url, body);
+    let resp = state
+        .http
+        .put(&url)
+        .header("x-admin-key", &state.admin_key)
+        .header("Content-Type", "application/json")
+        .json(&body)
+        .send()
         .await
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| format!("channel not found: {id}"))?;
+        .map_err(|e| format!("HTTP: {e}"))?;
+    println!("[update_channel] HTTP {}", resp.status());
 
-    if let Some(n) = name {
-        channel.name = n;
-    }
-    if let Some(e) = enabled {
-        channel.enabled = e;
-    }
-    if let Some(p) = priority {
-        channel.priority = p;
-    }
-    if let Some(q) = monthly_quota {
-        channel.monthly_quota = Some(q);
-    }
-    if let Some(ref qp) = quota_policy {
-        channel.quota_policy = match qp.as_str() {
-            "Block" => QuotaPolicy::Block,
-            _ => QuotaPolicy::FallbackToMetered,
-        };
-    }
-    if let Some(ak) = api_key_ref {
-        let was_empty = channel.api_key_ref.is_empty();
-        channel.api_key_ref = ak;
-        // Auto-activate: AK filled → Healthy + Enabled
-        if was_empty && !channel.api_key_ref.is_empty() {
-            channel.health_status = HealthStatus::Healthy;
-            channel.enabled = true;
+    // If API key provided, update it and mark channel healthy
+    if let Some(ref ak) = api_key_ref {
+        if !ak.is_empty() {
+            let key_url = format!("{}/admin/channels/{id}/api-key", state.admin_base_url);
+            let _ = state
+                .http
+                .put(&key_url)
+                .header("x-admin-key", &state.admin_key)
+                .json(&serde_json::json!({"apiKey": ak}))
+                .send()
+                .await;
         }
     }
 
-    repo.update(channel).await.map_err(|e| e.to_string())
+    let result: serde_json::Value = resp.json().await.map_err(|e| format!("JSON: {e}"))?;
+    Ok(result)
 }
 
 /// Deletes a model by ID.
 #[tauri::command]
-async fn delete_model(
-    id: String,
-    state: State<'_, AppState>,
-) -> Result<bool, String> {
+async fn delete_model(id: String, state: State<'_, AppState>) -> Result<bool, String> {
     let repo = SqliteModelRepo::new(state.db.clone());
     let mid = Uuid::parse_str(&id).map_err(|e| format!("invalid UUID: {e}"))?;
     repo.delete(mid).await.map_err(|e| e.to_string())?;
@@ -576,10 +591,7 @@ async fn delete_model(
 
 /// Deletes a channel by ID.
 #[tauri::command]
-async fn delete_channel(
-    id: String,
-    state: State<'_, AppState>,
-) -> Result<bool, String> {
+async fn delete_channel(id: String, state: State<'_, AppState>) -> Result<bool, String> {
     let repo = SqliteChannelRepo::new(state.db.clone());
     let cid = Uuid::parse_str(&id).map_err(|e| format!("invalid UUID: {e}"))?;
 
@@ -629,62 +641,94 @@ struct ChannelModelBinding {
 }
 
 /// Lists all channel-model bindings, or filtered by channel.
-#[tauri::command(rename_all = "camelCase")]
+#[tauri::command]
 async fn list_channel_models(
     channel_id: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<Vec<ChannelModelBinding>, String> {
-    // Cache: only cache the unfiltered "all" query (filtered queries are rare)
-    let cache_key = channel_id.as_deref().unwrap_or("all");
-    if channel_id.is_none() {
-        if let Some(cached) = state.data_cache.get_channel_models() {
-            return Ok(cached);
+    // Fetch both model-mappings and models to build correct bindings.
+    let base = &state.admin_base_url;
+    let key = &state.admin_key;
+    println!("[list_channel_models] fetching mappings + models");
+
+    let mappings_resp = state
+        .http
+        .get(format!("{base}/admin/model-mappings"))
+        .header("x-admin-key", key)
+        .send()
+        .await;
+    let models_resp = state
+        .http
+        .get(format!("{base}/admin/models"))
+        .header("x-admin-key", key)
+        .send()
+        .await;
+
+    let (mappings, models) = match (mappings_resp, models_resp) {
+        (Ok(mr), Ok(mer)) => {
+            let m: Vec<serde_json::Value> = mr.json().await.unwrap_or_default();
+            let mo: Vec<serde_json::Value> = mer.json().await.unwrap_or_default();
+            (m, mo)
+        }
+        _ => return Ok(Vec::new()),
+    };
+
+    // Build clientName -> modelId map
+    let mut name_to_id: std::collections::HashMap<String, String> =
+        std::collections::HashMap::new();
+    for model in &models {
+        let id = model["id"].as_str().unwrap_or("").to_string();
+        let name = model["clientName"].as_str().unwrap_or("").to_string();
+        if !id.is_empty() && !name.is_empty() {
+            name_to_id.insert(name, id);
         }
     }
-    let conn = state.db.get().map_err(|e| e.to_string())?;
-    let mut stmt = if channel_id.is_some() {
-        conn.prepare(
-            "SELECT channel_id, model_id, upstream_name, protocols, price_input, price_output, currency \
-             FROM channel_models WHERE channel_id = ?1 ORDER BY model_id",
-        )
-    } else {
-        conn.prepare(
-            "SELECT channel_id, model_id, upstream_name, protocols, price_input, price_output, currency \
-             FROM channel_models ORDER BY channel_id, model_id",
-        )
-    }
-    .map_err(|e| e.to_string())?;
 
-    let is_all = channel_id.is_none();
-    let result = if let Some(cid) = channel_id {
-        stmt.query_map(r2d2_sqlite::rusqlite::params![cid], |row| {
-            Ok(ChannelModelBinding {
-                channel_id: row.get(0)?,
-                model_id: row.get(1)?,
-                upstream_name: row.get(2)?,
-                protocols: row.get(3)?,
-                price_input: row.get(4)?,
-                price_output: row.get(5)?,
-                currency: row.get(6)?,
+    let bindings: Vec<ChannelModelBinding> = mappings
+        .iter()
+        .filter_map(|m| {
+            let ch_id = m["channelId"].as_str().unwrap_or("");
+            let client_name = m["clientName"].as_str().unwrap_or("");
+            if ch_id.is_empty() || client_name.is_empty() {
+                return None;
+            }
+            if let Some(ref cid) = channel_id {
+                if ch_id != cid.as_str() {
+                    return None;
+                }
+            }
+            let model_id = name_to_id
+                .get(client_name)
+                .cloned()
+                .unwrap_or_else(|| format!("unknown:{client_name}"));
+            // Look up actual pricing from models
+            let model = models
+                .iter()
+                .find(|mo| mo["clientName"].as_str() == Some(client_name));
+            let price_input = model
+                .and_then(|mo| mo["priceInput"].as_f64())
+                .unwrap_or(0.0);
+            let price_output = model
+                .and_then(|mo| mo["priceOutput"].as_f64())
+                .unwrap_or(0.0);
+            let currency = model
+                .and_then(|mo| mo["currency"].as_str())
+                .unwrap_or("CNY")
+                .to_string();
+            Some(ChannelModelBinding {
+                channel_id: ch_id.to_string(),
+                model_id,
+                upstream_name: m["upstreamName"].as_str().unwrap_or("").to_string(),
+                protocols: String::new(),
+                price_input,
+                price_output,
+                currency,
             })
-        }).map_err(|e| e.to_string())?.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?
-    } else {
-        stmt.query_map([], |row| {
-            Ok(ChannelModelBinding {
-                channel_id: row.get(0)?,
-                model_id: row.get(1)?,
-                upstream_name: row.get(2)?,
-                protocols: row.get(3)?,
-                price_input: row.get(4)?,
-                price_output: row.get(5)?,
-                currency: row.get(6)?,
-            })
-        }).map_err(|e| e.to_string())?.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?
-    };
-    if is_all {
-        state.data_cache.set_channel_models(result.clone());
-    }
-    Ok(result)
+        })
+        .collect();
+
+    println!("[list_channel_models] {} bindings", bindings.len());
+    Ok(bindings)
 }
 
 /// Updates a channel-model binding (pricing, protocols).
@@ -704,35 +748,40 @@ async fn update_channel_model(
         conn.execute(
             "UPDATE channel_models SET upstream_name = ?1 WHERE channel_id = ?2 AND model_id = ?3",
             r2d2_sqlite::rusqlite::params![u, channel_id, model_id],
-        ).map_err(|e| e.to_string())?;
+        )
+        .map_err(|e| e.to_string())?;
     }
     if let Some(p) = price_input {
         conn.execute(
             "UPDATE channel_models SET price_input = ?1 WHERE channel_id = ?2 AND model_id = ?3",
             r2d2_sqlite::rusqlite::params![p, channel_id, model_id],
-        ).map_err(|e| e.to_string())?;
+        )
+        .map_err(|e| e.to_string())?;
     }
     if let Some(p) = price_output {
         conn.execute(
             "UPDATE channel_models SET price_output = ?1 WHERE channel_id = ?2 AND model_id = ?3",
             r2d2_sqlite::rusqlite::params![p, channel_id, model_id],
-        ).map_err(|e| e.to_string())?;
+        )
+        .map_err(|e| e.to_string())?;
     }
     if let Some(ref c) = currency {
         conn.execute(
             "UPDATE channel_models SET currency = ?1 WHERE channel_id = ?2 AND model_id = ?3",
             r2d2_sqlite::rusqlite::params![c, channel_id, model_id],
-        ).map_err(|e| e.to_string())?;
+        )
+        .map_err(|e| e.to_string())?;
     }
     if let Some(ref p) = protocols {
         conn.execute(
             "UPDATE channel_models SET protocols = ?1 WHERE channel_id = ?2 AND model_id = ?3",
             r2d2_sqlite::rusqlite::params![p, channel_id, model_id],
-        ).map_err(|e| e.to_string())?;
+        )
+        .map_err(|e| e.to_string())?;
     }
     conn.query_row(
-        "SELECT channel_id, model_id, upstream_name, protocols, price_input, price_output, currency \
-         FROM channel_models WHERE channel_id = ?1 AND model_id = ?2",
+        "SELECT channel_id, model_id, upstream_name, protocols, price_input, price_output, \
+         currency FROM channel_models WHERE channel_id = ?1 AND model_id = ?2",
         r2d2_sqlite::rusqlite::params![channel_id, model_id],
         |row| {
             Ok(ChannelModelBinding {
@@ -745,7 +794,8 @@ async fn update_channel_model(
                 currency: row.get(6)?,
             })
         },
-    ).map_err(|e| e.to_string())
+    )
+    .map_err(|e| e.to_string())
 }
 
 /// Deletes a channel-model binding.
@@ -759,7 +809,8 @@ async fn delete_channel_model(
     conn.execute(
         "DELETE FROM channel_models WHERE channel_id = ?1 AND model_id = ?2",
         r2d2_sqlite::rusqlite::params![channel_id, model_id],
-    ).map_err(|e| e.to_string())?;
+    )
+    .map_err(|e| e.to_string())?;
     Ok(true)
 }
 
@@ -777,11 +828,28 @@ async fn create_channel_model(
 ) -> Result<ChannelModelBinding, String> {
     let conn = state.db.get().map_err(|e| e.to_string())?;
     conn.execute(
-        "INSERT OR REPLACE INTO channel_models (channel_id, model_id, upstream_name, protocols, price_input, price_output, currency) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-        r2d2_sqlite::rusqlite::params![channel_id, model_id, upstream_name, protocols, price_input, price_output, currency],
-    ).map_err(|e| e.to_string())?;
-    Ok(ChannelModelBinding { channel_id, model_id, upstream_name, protocols, price_input, price_output, currency })
+        "INSERT OR REPLACE INTO channel_models (channel_id, model_id, upstream_name, protocols, \
+         price_input, price_output, currency) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        r2d2_sqlite::rusqlite::params![
+            channel_id,
+            model_id,
+            upstream_name,
+            protocols,
+            price_input,
+            price_output,
+            currency
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(ChannelModelBinding {
+        channel_id,
+        model_id,
+        upstream_name,
+        protocols,
+        price_input,
+        price_output,
+        currency,
+    })
 }
 
 /// Tests connectivity to a channel's upstream API (mock — needs HTTP client).
@@ -934,9 +1002,7 @@ async fn get_cost_trend(
 
 /// Lists all agent configurations.
 #[tauri::command]
-async fn list_agent_configs(
-    state: State<'_, AppState>,
-) -> Result<Vec<AgentConfigSummary>, String> {
+async fn list_agent_configs(state: State<'_, AppState>) -> Result<Vec<AgentConfigSummary>, String> {
     let repo = SqliteAgentConfigRepo::new(state.db.clone());
     let configs = repo.list_all().await.map_err(|e| e.to_string())?;
 
@@ -1000,9 +1066,7 @@ async fn install_hooks(
             model_mapping: vec![],
             created_at: Utc::now(),
         };
-        repo.create(agent_config)
-            .await
-            .map_err(|e| e.to_string())?;
+        repo.create(agent_config).await.map_err(|e| e.to_string())?;
     }
 
     Ok(result)
@@ -1051,9 +1115,7 @@ async fn check_environment(
 
 /// Returns the list of detected/installed agents and their status.
 #[tauri::command]
-async fn get_installed_agents(
-    state: State<'_, AppState>,
-) -> Result<Vec<AgentStatus>, String> {
+async fn get_installed_agents(state: State<'_, AppState>) -> Result<Vec<AgentStatus>, String> {
     let repo = SqliteAgentConfigRepo::new(state.db.clone());
     let configs = repo.list_all().await.map_err(|e| e.to_string())?;
 
@@ -1150,40 +1212,89 @@ async fn scan_sessions(
                     .take(10)
                     .chain(lines.iter().rev().take(5))
                     .filter_map(|l| {
-                        serde_json::from_str::<serde_json::Value>(l).ok().and_then(|v| {
-                            v.get("message")
-                                .and_then(|m| m.get("content"))
-                                .and_then(|c| {
-                                    c.as_str().or_else(|| {
-                                        c.get(0)
-                                            .and_then(|b| b.get("text").and_then(|t| t.as_str()))
+                        serde_json::from_str::<serde_json::Value>(l)
+                            .ok()
+                            .and_then(|v| {
+                                v.get("message")
+                                    .and_then(|m| m.get("content"))
+                                    .and_then(|c| {
+                                        c.as_str().or_else(|| {
+                                            c.get(0).and_then(|b| {
+                                                b.get("text").and_then(|t| t.as_str())
+                                            })
+                                        })
                                     })
-                                })
-                                .map(String::from)
-                        })
+                                    .map(String::from)
+                            })
                     })
                     .filter(|s| !s.is_empty())
                     .take(5)
                     .collect();
                 if !msg_sample.is_empty() {
                     if let Ok(conn) = state.db.get() {
-                        let auto: String = conn.query_row("SELECT value FROM settings WHERE key='ai.auto_summary'", [], |r| r.get(0)).unwrap_or_default();
-                        if auto != "true" { continue; }
+                        let auto: String = conn
+                            .query_row(
+                                "SELECT value FROM settings WHERE key='ai.auto_summary'",
+                                [],
+                                |r| r.get(0),
+                            )
+                            .unwrap_or_default();
+                        if auto != "true" {
+                            continue;
+                        }
                         let sample_text = msg_sample.join("\n");
-                        let lang: String = conn.query_row("SELECT value FROM settings WHERE key='ai.summary_lang'", [], |r| r.get(0)).unwrap_or_else(|_| "zh".into());
-                        let lang_hint = if lang == "en" { "(in English)" } else { "(用中文)" };
-                        let prompt = format!("Summarize this session in ONE short sentence {lang_hint}. State what was done, not the topic:\n{sample_text}");
-                        let base_url: String = conn.query_row("SELECT value FROM settings WHERE key='ai.base_url'", [], |r| r.get(0)).unwrap_or_else(|_| "https://api.deepseek.com/anthropic".into());
-                        let api_key: String = conn.query_row("SELECT value FROM settings WHERE key='ai.api_key'", [], |r| r.get(0)).unwrap_or_default();
-                        let model: String = conn.query_row("SELECT value FROM settings WHERE key='ai.default_model'", [], |r| r.get(0)).unwrap_or_else(|_| "deepseek-chat".into());
+                        let lang: String = conn
+                            .query_row(
+                                "SELECT value FROM settings WHERE key='ai.summary_lang'",
+                                [],
+                                |r| r.get(0),
+                            )
+                            .unwrap_or_else(|_| "zh".into());
+                        let lang_hint = if lang == "en" {
+                            "(in English)"
+                        } else {
+                            "(用中文)"
+                        };
+                        let prompt = format!(
+                            "Summarize this session in ONE short sentence {lang_hint}. State what \
+                             was done, not the topic:\n{sample_text}"
+                        );
+                        let base_url: String = conn
+                            .query_row(
+                                "SELECT value FROM settings WHERE key='ai.base_url'",
+                                [],
+                                |r| r.get(0),
+                            )
+                            .unwrap_or_else(|_| "https://api.deepseek.com/anthropic".into());
+                        let api_key: String = conn
+                            .query_row(
+                                "SELECT value FROM settings WHERE key='ai.api_key'",
+                                [],
+                                |r| r.get(0),
+                            )
+                            .unwrap_or_default();
+                        let model: String = conn
+                            .query_row(
+                                "SELECT value FROM settings WHERE key='ai.default_model'",
+                                [],
+                                |r| r.get(0),
+                            )
+                            .unwrap_or_else(|_| "deepseek-chat".into());
                         if !api_key.is_empty() {
                             let ai = AiClient::new();
-                            let summary_text = ai.chat(&base_url, &api_key, &model, &prompt).await.unwrap_or_default();
+                            let summary_text = ai
+                                .chat(&base_url, &api_key, &model, &prompt)
+                                .await
+                                .unwrap_or_default();
                             meta.summary = summary_text;
 
                             // Auto-tag from summary
-                            let tag = ai.classify(&base_url, &api_key, &model, &meta.summary).await.unwrap_or_default();
-                            meta.tags = serde_json::to_string(&[&tag]).unwrap_or_else(|_| "[]".to_string());
+                            let tag = ai
+                                .classify(&base_url, &api_key, &model, &meta.summary)
+                                .await
+                                .unwrap_or_default();
+                            meta.tags =
+                                serde_json::to_string(&[&tag]).unwrap_or_else(|_| "[]".to_string());
                         }
                     }
                 }
@@ -1263,7 +1374,10 @@ impl AiClient {
         model: &str,
         summary: &str,
     ) -> Result<String, String> {
-        let prompt = format!("Classify this coding session into ONE category. Reply with exactly ONE word: bug-fix, feature, refactor, discussion, or debug.\n\nSession: {summary}\n\nCategory:");
+        let prompt = format!(
+            "Classify this coding session into ONE category. Reply with exactly ONE word: \
+             bug-fix, feature, refactor, discussion, or debug.\n\nSession: {summary}\n\nCategory:"
+        );
         self.chat(base_url, api_key, model, &prompt)
             .await
             .map(|s| s.trim().to_lowercase())
@@ -1288,44 +1402,111 @@ async fn get_session_messages(
 ) -> Result<Vec<SessionMessage>, String> {
     let sid = uuid::Uuid::parse_str(&session_id).map_err(|e| format!("invalid id: {e}"))?;
     let repo = SqliteSessionMetaRepo::new(state.db.clone());
-    let mut meta = repo.find_by_id(sid).await.map_err(|e| e.to_string())?
+    let meta = repo
+        .find_by_id(sid)
+        .await
+        .map_err(|e| e.to_string())?
         .ok_or_else(|| "session not found".to_string())?;
 
     // Lazy summary: if empty and auto_summary is on, generate in background
     if meta.summary.is_empty() && meta.message_count > 1 {
-        let auto: String = state.db.get().ok().and_then(|c| c.query_row("SELECT value FROM settings WHERE key='ai.auto_summary'", [], |r| r.get(0)).ok()).unwrap_or_default();
+        let auto: String = state
+            .db
+            .get()
+            .ok()
+            .and_then(|c| {
+                c.query_row(
+                    "SELECT value FROM settings WHERE key='ai.auto_summary'",
+                    [],
+                    |r| r.get(0),
+                )
+                .ok()
+            })
+            .unwrap_or_default();
         if auto == "true" {
             let file_path = meta.file_path.clone();
             let sid2 = meta.id;
             let db2 = state.db.clone();
             tokio::spawn(async move {
                 if let Ok(content) = std::fs::read_to_string(&file_path) {
-                    let sample: String = content.lines().take(10).filter_map(|l| {
-                        serde_json::from_str::<serde_json::Value>(l).ok().and_then(|v| {
-                            let m = v.get("message")?;
-                            let c = m.get("content")?;
-                            c.as_str().map(String::from)
-                                .or_else(|| c.get(0)?.get("text")?.as_str().map(String::from))
+                    let sample: String = content
+                        .lines()
+                        .take(10)
+                        .filter_map(|l| {
+                            serde_json::from_str::<serde_json::Value>(l)
+                                .ok()
+                                .and_then(|v| {
+                                    let m = v.get("message")?;
+                                    let c = m.get("content")?;
+                                    c.as_str().map(String::from).or_else(|| {
+                                        c.get(0)?.get("text")?.as_str().map(String::from)
+                                    })
+                                })
                         })
-                    }).take(5).collect::<Vec<_>>().join("\n");
+                        .take(5)
+                        .collect::<Vec<_>>()
+                        .join("\n");
                     if !sample.is_empty() {
                         if let Ok(conn) = db2.get() {
-                            let lang: String = conn.query_row("SELECT value FROM settings WHERE key='ai.summary_lang'", [], |r| r.get(0)).unwrap_or_else(|_| "zh".into());
-                            let lang_hint = if lang == "en" { "(in English)" } else { "(用中文)" };
-                            let prompt = format!("Summarize this session in ONE short sentence {lang_hint}. State what was done, not the topic:\n{sample}");
-                            let base_url: String = conn.query_row("SELECT value FROM settings WHERE key='ai.base_url'", [], |r| r.get(0)).unwrap_or_else(|_| "https://api.deepseek.com/anthropic".into());
-                            let api_key: String = conn.query_row("SELECT value FROM settings WHERE key='ai.api_key'", [], |r| r.get(0)).unwrap_or_default();
-                            let model: String = conn.query_row("SELECT value FROM settings WHERE key='ai.default_model'", [], |r| r.get(0)).unwrap_or_else(|_| "deepseek-chat".into());
+                            let lang: String = conn
+                                .query_row(
+                                    "SELECT value FROM settings WHERE key='ai.summary_lang'",
+                                    [],
+                                    |r| r.get(0),
+                                )
+                                .unwrap_or_else(|_| "zh".into());
+                            let lang_hint = if lang == "en" {
+                                "(in English)"
+                            } else {
+                                "(用中文)"
+                            };
+                            let prompt = format!(
+                                "Summarize this session in ONE short sentence {lang_hint}. State \
+                                 what was done, not the topic:\n{sample}"
+                            );
+                            let base_url: String = conn
+                                .query_row(
+                                    "SELECT value FROM settings WHERE key='ai.base_url'",
+                                    [],
+                                    |r| r.get(0),
+                                )
+                                .unwrap_or_else(|_| "https://api.deepseek.com/anthropic".into());
+                            let api_key: String = conn
+                                .query_row(
+                                    "SELECT value FROM settings WHERE key='ai.api_key'",
+                                    [],
+                                    |r| r.get(0),
+                                )
+                                .unwrap_or_default();
+                            let model: String = conn
+                                .query_row(
+                                    "SELECT value FROM settings WHERE key='ai.default_model'",
+                                    [],
+                                    |r| r.get(0),
+                                )
+                                .unwrap_or_else(|_| "deepseek-chat".into());
                             if !api_key.is_empty() {
                                 let ai = AiClient::new();
                                 if let Ok(s) = ai.chat(&base_url, &api_key, &model, &prompt).await {
-                                    let _ = conn.execute("UPDATE sessions SET summary=?1 WHERE id=?2", r2d2_sqlite::rusqlite::params![s, sid2.to_string()]);
+                                    let _ = conn.execute(
+                                        "UPDATE sessions SET summary=?1 WHERE id=?2",
+                                        r2d2_sqlite::rusqlite::params![s, sid2.to_string()],
+                                    );
                                     tracing::info!("Lazy summary generated: {s}");
 
                                     // Also update tags
-                                    if let Ok(tag) = ai.classify(&base_url, &api_key, &model, &s).await {
-                                        let tags_json = serde_json::to_string(&[&tag]).unwrap_or_else(|_| "[]".to_string());
-                                        let _ = conn.execute("UPDATE sessions SET tags=?1 WHERE id=?2", r2d2_sqlite::rusqlite::params![tags_json, sid2.to_string()]);
+                                    if let Ok(tag) =
+                                        ai.classify(&base_url, &api_key, &model, &s).await
+                                    {
+                                        let tags_json = serde_json::to_string(&[&tag])
+                                            .unwrap_or_else(|_| "[]".to_string());
+                                        let _ = conn.execute(
+                                            "UPDATE sessions SET tags=?1 WHERE id=?2",
+                                            r2d2_sqlite::rusqlite::params![
+                                                tags_json,
+                                                sid2.to_string()
+                                            ],
+                                        );
                                     }
                                 }
                             }
@@ -1336,7 +1517,7 @@ async fn get_session_messages(
         }
     }
 
-    let db = state.db.clone();
+    let _db = state.db.clone();
     tokio::task::spawn_blocking(move || {
         let content = std::fs::read_to_string(&meta.file_path)
             .map_err(|e| format!("failed to read session file {}: {e}", meta.file_path))?;
@@ -1344,29 +1525,45 @@ async fn get_session_messages(
         for line in content.lines().take(500) {
             if let Ok(v) = serde_json::from_str::<serde_json::Value>(line) {
                 let msg = v.get("message");
-                let role = msg.and_then(|m| m.get("role").and_then(|r| r.as_str())).unwrap_or("");
-                if role.is_empty() { continue; }
+                let role = msg
+                    .and_then(|m| m.get("role").and_then(|r| r.as_str()))
+                    .unwrap_or("");
+                if role.is_empty() {
+                    continue;
+                }
                 let body = msg.and_then(|m| m.get("content"));
                 let text = if let Some(s) = body.and_then(|c| c.as_str()) {
                     s.to_string()
                 } else if let Some(arr) = body.and_then(|c| c.as_array()) {
-                    arr.iter().filter_map(|b| b.get("text").and_then(|t| t.as_str())).collect::<Vec<_>>().join("\n")
-                } else { String::new() };
-                if text.is_empty() { continue; }
-                let ts = msg.and_then(|m| m.get("timestamp").and_then(|t| t.as_str())).unwrap_or("");
-                messages.push(SessionMessage { role: role.to_string(), content: text, timestamp: ts.to_string() });
+                    arr.iter()
+                        .filter_map(|b| b.get("text").and_then(|t| t.as_str()))
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                } else {
+                    String::new()
+                };
+                if text.is_empty() {
+                    continue;
+                }
+                let ts = msg
+                    .and_then(|m| m.get("timestamp").and_then(|t| t.as_str()))
+                    .unwrap_or("");
+                messages.push(SessionMessage {
+                    role: role.to_string(),
+                    content: text,
+                    timestamp: ts.to_string(),
+                });
             }
         }
         Ok(messages)
-    }).await.map_err(|e| format!("task panicked: {e}"))?
+    })
+    .await
+    .map_err(|e| format!("task panicked: {e}"))?
 }
 
 /// Deletes session records by ID.
 #[tauri::command]
-async fn delete_sessions(
-    ids: Vec<String>,
-    state: State<'_, AppState>,
-) -> Result<bool, String> {
+async fn delete_sessions(ids: Vec<String>, state: State<'_, AppState>) -> Result<bool, String> {
     let repo = SqliteSessionMetaRepo::new(state.db.clone());
     for id in &ids {
         let uid = Uuid::parse_str(id).map_err(|e| format!("invalid id: {e}"))?;
@@ -1381,13 +1578,13 @@ async fn delete_sessions(
 
 /// Opens a terminal and resumes a Claude Code session.
 #[tauri::command]
-async fn resume_session(
-    session_id: String,
-    state: State<'_, AppState>,
-) -> Result<bool, String> {
+async fn resume_session(session_id: String, state: State<'_, AppState>) -> Result<bool, String> {
     let uid = Uuid::parse_str(&session_id).map_err(|e| format!("invalid id: {e}"))?;
     let repo = SqliteSessionMetaRepo::new(state.db.clone());
-    let meta = repo.find_by_id(uid).await.map_err(|e| e.to_string())?
+    let meta = repo
+        .find_by_id(uid)
+        .await
+        .map_err(|e| e.to_string())?
         .ok_or_else(|| "session not found".to_string())?;
 
     let agent_bin = match meta.agent_type {
@@ -1461,14 +1658,8 @@ async fn get_proxy_status(state: State<'_, AppState>) -> Result<ProxyStatus, Str
 
 /// Returns the status of CLI dependencies (tokenless, rtk).
 #[tauri::command]
-async fn get_cli_deps_status(
-    state: State<'_, AppState>,
-) -> Result<Vec<CliDependency>, String> {
-    let deps = [
-        ("tokenless", true),
-        ("rtk", true),
-        ("node", false),
-    ];
+async fn get_cli_deps_status(_state: State<'_, AppState>) -> Result<Vec<CliDependency>, String> {
+    let deps = [("tokenless", true), ("rtk", true), ("node", false)];
     Ok(deps
         .into_iter()
         .map(|(name, required)| {
@@ -1485,9 +1676,7 @@ async fn get_cli_deps_status(
 
 /// Checks and attempts to install CLI dependencies.
 #[tauri::command]
-async fn download_cli_deps(
-    state: State<'_, AppState>,
-) -> Result<String, String> {
+async fn download_cli_deps(state: State<'_, AppState>) -> Result<String, String> {
     state
         .agent_manager
         .download_cli_deps()
@@ -1534,7 +1723,9 @@ async fn get_claude_current_settings(
     _state: State<'_, AppState>,
 ) -> Result<ClaudeConfigResponse, String> {
     read_claude_settings().map_err(|e| match e {
-        ClaudeSettingsError::NotFound(_) => "Claude settings not found. Run Claude Code once to generate them.".to_string(),
+        ClaudeSettingsError::NotFound(_) => {
+            "Claude settings not found. Run Claude Code once to generate them.".to_string()
+        }
         ClaudeSettingsError::InvalidJson(msg) => format!("Invalid Claude settings: {msg}"),
         ClaudeSettingsError::Io(msg) => format!("IO error: {msg}"),
         ClaudeSettingsError::NoEnvVars => "No env variables found in Claude settings".to_string(),
@@ -1562,7 +1753,7 @@ async fn apply_proxy_config(
         .proxy_port
         .lock()
         .map_err(|e| format!("mutex poisoned: {e}"))?;
-    let port = port.unwrap_or(11837);
+    let port = port.unwrap_or(4000);
 
     let auth_token = generate_auth_token();
 
@@ -1603,7 +1794,7 @@ async fn apply_direct_config(
     let cid = Uuid::parse_str(&channel_id).map_err(|e| format!("invalid channel ID: {e}"))?;
 
     // Get channel from database
-    let channel_repo = token_fleet_switch_storage_sqlite::SqliteChannelRepo::new(state.db.clone());
+    let channel_repo = token_fleet_switch_storage::SqliteChannelRepo::new(state.db.clone());
     let channel = channel_repo
         .find_by_id(cid)
         .await
@@ -1614,23 +1805,8 @@ async fn apply_direct_config(
         return Err(format!("channel '{}' is disabled", channel.name));
     }
 
-    // Resolve API key: try keychain first, fall back to api_key_ref value itself
-    // (channels created via UI store the actual key in api_key_ref)
-    let api_key = match state.keychain.resolve(&channel.api_key_ref).await {
-        Ok(secret) => secret.expose_secret().to_string(),
-        Err(_) if !channel.api_key_ref.is_empty() => {
-            tracing::debug!(
-                "keychain resolve failed for ref={}, using api_key_ref value directly",
-                channel.api_key_ref.chars().take(8).collect::<String>()
-            );
-            channel.api_key_ref
-        }
-        Err(e) => {
-            return Err(format!(
-                "API key not found: keychain lookup failed and api_key_ref is empty ({e})"
-            ));
-        }
-    };
+    // Resolve API key from keychain — never falls back to plaintext api_key_ref
+    let api_key = resolve_channel_api_key(&*state.keychain, &channel.api_key_ref).await?;
 
     // Look up upstream model name from channel_models binding
     let conn = state.db.get().map_err(|e| e.to_string())?;
@@ -1647,7 +1823,8 @@ async fn apply_direct_config(
     // Extract path from protocols (e.g. `[{"protocol":"AnthropicMessages","path":"/v1/messages"}]`)
     let path: String = conn
         .query_row(
-            "SELECT protocols FROM channel_models WHERE channel_id = ?1 AND protocols LIKE '%AnthropicMessages%' LIMIT 1",
+            "SELECT protocols FROM channel_models WHERE channel_id = ?1 AND protocols LIKE \
+             '%AnthropicMessages%' LIMIT 1",
             r2d2_sqlite::rusqlite::params![channel_id],
             |row| row.get::<_, String>(0),
         )
@@ -1655,16 +1832,10 @@ async fn apply_direct_config(
         .and_then(|p| serde_json::from_str::<serde_json::Value>(&p).ok())
         .and_then(|v| v.as_array().cloned())
         .and_then(|arr| {
-            arr.into_iter().find(|v| {
-                v.get("protocol")
-                    .and_then(|p| p.as_str())
-                    == Some("AnthropicMessages")
-            })
+            arr.into_iter()
+                .find(|v| v.get("protocol").and_then(|p| p.as_str()) == Some("AnthropicMessages"))
         })
-        .and_then(|v| {
-            v.get("path")
-                .and_then(|p| p.as_str().map(String::from))
-        })
+        .and_then(|v| v.get("path").and_then(|p| p.as_str().map(String::from)))
         .unwrap_or_default();
 
     let full_base_url = format!("{}{}", channel.base_url, path);
@@ -1688,7 +1859,7 @@ async fn apply_direct_config(
 async fn list_available_channels(
     state: State<'_, AppState>,
 ) -> Result<Vec<AvailableChannel>, String> {
-    let channel_repo = token_fleet_switch_storage_sqlite::SqliteChannelRepo::new(state.db.clone());
+    let channel_repo = token_fleet_switch_storage::SqliteChannelRepo::new(state.db.clone());
 
     // Get all enabled channels
     let all_channels = channel_repo.list_all().await.map_err(|e| e.to_string())?;
@@ -1701,10 +1872,8 @@ async fn list_available_channels(
         // Get models bound to this channel
         let mut stmt = conn
             .prepare(
-                "SELECT cm.model_id, m.client_name, cm.upstream_name, cm.protocols \
-                 FROM channel_models cm \
-                 JOIN models m ON cm.model_id = m.id \
-                 WHERE cm.channel_id = ?1 \
+                "SELECT cm.model_id, m.client_name, cm.upstream_name, cm.protocols FROM \
+                 channel_models cm JOIN models m ON cm.model_id = m.id WHERE cm.channel_id = ?1 \
                  ORDER BY m.client_name",
             )
             .map_err(|e| e.to_string())?;
@@ -1723,7 +1892,9 @@ async fn list_available_channels(
             .map_err(|e| e.to_string())?;
 
         // Skip channels that don't support Claude protocol
-        let supports_claude = models.iter().any(|m| m.protocols.contains("AnthropicMessages"));
+        let supports_claude = models
+            .iter()
+            .any(|m| m.protocols.contains("AnthropicMessages"));
         if !supports_claude {
             continue;
         }
@@ -1750,10 +1921,7 @@ async fn list_available_channels(
 
 /// Gets a setting value by key.
 #[tauri::command]
-async fn get_setting(
-    key: String,
-    state: State<'_, AppState>,
-) -> Result<Option<String>, String> {
+async fn get_setting(key: String, state: State<'_, AppState>) -> Result<Option<String>, String> {
     let conn = state.db.get().map_err(|e| e.to_string())?;
     let mut stmt = conn
         .prepare("SELECT value FROM settings WHERE key = ?1")
@@ -1776,8 +1944,8 @@ async fn set_setting(
 ) -> Result<bool, String> {
     let conn = state.db.get().map_err(|e| e.to_string())?;
     conn.execute(
-        "INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, datetime('now')) \
-         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')",
+        "INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, datetime('now')) ON \
+         CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')",
         r2d2_sqlite::rusqlite::params![key, value],
     )
     .map_err(|e| e.to_string())?;
@@ -1925,16 +2093,12 @@ pub fn run() {
                 .app_data_dir()
                 .unwrap_or_else(|_| std::path::PathBuf::from("."));
             std::fs::create_dir_all(&db_dir).ok();
-            let pool = token_fleet_switch_storage_sqlite::open_pool(
-                db_dir.join("token-fleet-switch.db"),
-            )
-            .unwrap_or_else(|_| {
-                token_fleet_switch_storage_sqlite::open_pool(":memory:").unwrap()
-            });
-            if let Err(e) = token_fleet_switch_storage_sqlite::run_migrations(&pool) {
+            let pool = token_fleet_switch_storage::open_pool(db_dir.join("token-fleet-switch.db"))
+                .unwrap_or_else(|_| token_fleet_switch_storage::open_pool(":memory:").unwrap());
+            if let Err(e) = token_fleet_switch_storage::run_migrations(&pool) {
                 eprintln!("[migrations] FAILED: {e}");
             }
-            if let Err(e) = token_fleet_switch_storage_sqlite::run_seed(&pool) {
+            if let Err(e) = token_fleet_switch_storage::run_seed(&pool) {
                 eprintln!("[seed] FAILED: {e}");
             }
 
@@ -1944,14 +2108,16 @@ pub fn run() {
                 agent_manager: AgentManager::new(),
                 scanner: {
                     let home = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default());
-                    SessionScanner::new()
-                        .with_root(AgentType::ClaudeCode, AgentRoot::new(
-                            home.join(".claude/projects"),
-                            vec!["jsonl".to_string()],
-                        ))
+                    SessionScanner::new().with_root(
+                        AgentType::ClaudeCode,
+                        AgentRoot::new(home.join(".claude/projects"), vec!["jsonl".to_string()]),
+                    )
                 },
                 proxy_port: Arc::new(Mutex::new(None)),
                 admin_base_url: format!("http://127.0.0.1:{}", 11837),
+                admin_key: std::env::var("AGENT_PROXY_ADMIN_KEY")
+                    .unwrap_or_else(|_| "token-fleet-switch-dev-key".into()),
+                http: reqwest::Client::new(),
                 data_cache: Arc::new(DataCache::default()),
             });
             #[cfg(debug_assertions)]
@@ -2018,4 +2184,115 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("failed to start TokenFleet Switch");
+}
+
+// ── API Key Resolution (testable, no plaintext fallback) ──────────────
+
+/// Resolves an API key from the platform keychain.
+///
+/// Unlike the previous inline logic, this function **never** falls back
+/// to treating `api_key_ref` as the raw key value. If the keychain
+/// lookup fails, the caller receives an error and must prompt the user
+/// to re-enter the key.
+///
+/// # Errors
+///
+/// Returns a user-facing error string if `api_key_ref` is empty or the
+/// keychain lookup fails.
+async fn resolve_channel_api_key(
+    keychain: &dyn token_fleet_switch_core::KeychainRepo,
+    api_key_ref: &str,
+) -> std::result::Result<String, String> {
+    if api_key_ref.is_empty() {
+        return Err("API key reference is empty — channel has no stored key".to_string());
+    }
+    let secret = keychain.resolve(api_key_ref).await.map_err(|e| {
+        format!(
+            "Failed to resolve API key from keychain: {e}. Please re-enter the key in Channel \
+             settings."
+        )
+    })?;
+    Ok(secrecy::ExposeSecret::expose_secret(&secret).to_string())
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests {
+    use async_trait::async_trait;
+    use secrecy::SecretString;
+    use token_fleet_switch_core::{CoreError, KeychainRepo, Result as CoreResult};
+
+    use super::*;
+
+    struct FailingKeychain;
+    #[async_trait]
+    impl KeychainRepo for FailingKeychain {
+        async fn store(&self, _key_ref: &str, _secret: SecretString) -> CoreResult<()> {
+            Err(CoreError::Storage("stub".into()))
+        }
+        async fn resolve(&self, _key_ref: &str) -> CoreResult<SecretString> {
+            Err(CoreError::Storage("keychain unavailable".into()))
+        }
+        async fn delete(&self, _key_ref: &str) -> CoreResult<()> {
+            Ok(())
+        }
+    }
+
+    struct WorkingKeychain;
+    #[async_trait]
+    impl KeychainRepo for WorkingKeychain {
+        async fn store(&self, _key_ref: &str, _secret: SecretString) -> CoreResult<()> {
+            Ok(())
+        }
+        async fn resolve(&self, key_ref: &str) -> CoreResult<SecretString> {
+            Ok(SecretString::new(
+                format!("resolved-{key_ref}").into_boxed_str(),
+            ))
+        }
+        async fn delete(&self, _key_ref: &str) -> CoreResult<()> {
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn test_resolve_success() {
+        let kc = WorkingKeychain;
+        let result = resolve_channel_api_key(&kc, "ref-123").await;
+        assert!(result.is_ok());
+        assert_eq!(result.unwrap(), "resolved-ref-123");
+    }
+
+    #[tokio::test]
+    async fn test_rejects_plaintext_fallback() {
+        let kc = FailingKeychain;
+        // api_key_ref containing a real key MUST NOT be returned as plaintext
+        let result = resolve_channel_api_key(&kc, "sk-ant-api03-real-secret-key").await;
+        assert!(
+            result.is_err(),
+            "P0: must not fall back to using api_key_ref as plaintext API key"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_empty_ref_is_error() {
+        let kc = WorkingKeychain;
+        let result = resolve_channel_api_key(&kc, "").await;
+        assert!(result.is_err(), "empty api_key_ref must be rejected");
+    }
+
+    /// Verify the old plaintext fallback pattern is gone from production code.
+    #[test]
+    fn test_no_old_plaintext_fallback_in_source() {
+        // Read only the non-test portion (before #[cfg(test)])
+        let source = include_str!("lib.rs");
+        let prod_code = source.split("#[cfg(test)]").next().unwrap_or(source);
+        assert!(
+            !prod_code.contains("try keychain first, fall back to api_key_ref"),
+            "old plaintext fallback logic must be removed from production code"
+        );
+        assert!(
+            !prod_code.contains("using api_key_ref value directly"),
+            "old fallback log must be removed from production code"
+        );
+    }
 }

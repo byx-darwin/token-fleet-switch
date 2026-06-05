@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { getSetting, setSetting } from "../invoke";
 
-export default function SettingsPage() {
+export default function SettingsPage(): React.JSX.Element {
   const { t } = useTranslation();
   const [baseUrl, setBaseUrl] = useState("");
   const [apiKey, setApiKey] = useState("");
@@ -13,7 +13,7 @@ export default function SettingsPage() {
   const [saved, setSaved] = useState(false);
 
   useEffect(() => {
-    (async () => {
+    void (async () => {
       const url = await getSetting("ai.base_url");
       const key = await getSetting("ai.api_key");
       const mdl = await getSetting("ai.summary_model");
@@ -29,7 +29,7 @@ export default function SettingsPage() {
     })();
   }, []);
 
-  const handleSave = async () => {
+  const handleSave = async (): Promise<void> => {
     await setSetting("ai.base_url", baseUrl);
     await setSetting("ai.api_key", apiKey);
     await setSetting("ai.summary_model", model);
@@ -77,11 +77,11 @@ export default function SettingsPage() {
         <label className="flex items-center gap-2 text-xs text-slate-400 cursor-pointer">
           <input type="checkbox" checked={autoSummary} onChange={(e) => setAutoSummary(e.target.checked)}
             className="rounded border-slate-700 bg-slate-800 text-brand-500 focus:ring-brand-500" />
-          Auto-generate summaries on scan
+          {t("settings.autoSummary")}
         </label>
 
         <div>
-          <label className="text-xs text-slate-400 block mb-1">Summary Language</label>
+          <label className="text-xs text-slate-400 block mb-1">{t("settings.summaryLang")}</label>
           <select value={summaryLang} onChange={(e) => setSummaryLang(e.target.value)}
             className="w-32 rounded-md border border-slate-700 bg-slate-800 px-3 py-1.5 text-sm text-slate-200 focus:border-brand-500 focus:outline-none">
             <option value="zh">中文</option>

@@ -4,16 +4,16 @@ import tailwindcss from "@tailwindcss/vite";
 
 const host = process.env.TAURI_DEV_HOST;
 
-export default defineConfig(() => ({
+export default defineConfig({
   base: "./",
   plugins: [react(), tailwindcss()],
   clearScreen: false,
   server: {
-    port: 5173,
+    port: 1420,
     strictPort: true,
-    host: "127.0.0.1",
+    host: host || "127.0.0.1",
     hmr: host
-      ? { protocol: "ws", host, port: 5174 }
+      ? { protocol: "ws", host, port: 1421 }
       : undefined,
     watch: { ignored: ["**/src-tauri/**"] },
   },
@@ -24,4 +24,4 @@ export default defineConfig(() => ({
     sourcemap: !!process.env.TAURI_DEBUG,
     outDir: "dist",
   },
-}));
+});

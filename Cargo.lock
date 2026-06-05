@@ -4573,25 +4573,14 @@ dependencies = [
  "thiserror 2.0.18",
  "tokio",
  "uuid",
-]
-
-[[package]]
-name = "token-fleet-switch-cost-analyzer"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "rust_decimal",
- "serde",
- "serde_json",
- "thiserror 2.0.18",
- "token-fleet-switch-core",
- "uuid",
+ "walkdir",
 ]
 
 [[package]]
 name = "token-fleet-switch-desktop"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "chrono",
  "r2d2",
  "r2d2_sqlite",
@@ -4607,10 +4596,8 @@ dependencies = [
  "thiserror 2.0.18",
  "token-fleet-switch-agent-config",
  "token-fleet-switch-core",
- "token-fleet-switch-cost-analyzer",
  "token-fleet-switch-keychain",
- "token-fleet-switch-session-scanner",
- "token-fleet-switch-storage-sqlite",
+ "token-fleet-switch-storage",
  "tokio",
  "tracing",
  "tracing-subscriber",
@@ -4623,28 +4610,31 @@ name = "token-fleet-switch-keychain"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "dirs",
+ "rand 0.8.6",
+ "ring",
  "rstest",
  "secrecy",
  "security-framework",
+ "tempfile",
  "thiserror 2.0.18",
  "token-fleet-switch-core",
  "tokio",
 ]
 
 [[package]]
-name = "token-fleet-switch-session-scanner"
+name = "token-fleet-switch-server"
 version = "0.1.0"
 dependencies = [
- "chrono",
- "serde",
- "serde_json",
- "thiserror 2.0.18",
+ "anyhow",
  "token-fleet-switch-core",
- "walkdir",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
-name = "token-fleet-switch-storage-sqlite"
+name = "token-fleet-switch-storage"
 version = "0.1.0"
 dependencies = [
  "async-trait",

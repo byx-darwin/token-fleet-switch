@@ -28,7 +28,7 @@ type Tab = "models" | "channels";
 
 // ── Tiny helpers ──────────────────────────────────────────────────────────────
 
-function Spinner() {
+function Spinner(): React.JSX.Element {
   return <RefreshCw className="h-4 w-4 animate-spin text-slate-400" />;
 }
 
@@ -40,7 +40,7 @@ function formatContext(n: unknown): string {
   return v.toString();
 }
 
-function EmptyState({ message }: { message: string }) {
+function EmptyState({ message }: { message: string }): React.JSX.Element {
   return (
     <div className="flex flex-col items-center justify-center py-12 text-slate-500">
       <Shield className="mb-3 h-8 w-8" />
@@ -50,7 +50,7 @@ function EmptyState({ message }: { message: string }) {
 }
 
 /** A thin pill badge for read-only info */
-function Badge({ children }: { children: React.ReactNode }) {
+function Badge({ children }: { children: React.ReactNode }): React.JSX.Element {
   return (
     <span className="inline-flex items-center rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-xs text-slate-400">
       {children}
@@ -66,7 +66,7 @@ function Field({
 }: {
   label: string;
   children: React.ReactNode;
-}) {
+}): React.JSX.Element {
   return (
     <label className="flex flex-col gap-1">
       <span className="text-xs font-medium text-slate-500">{label}</span>
@@ -125,11 +125,11 @@ function cacheGet<T>(key: string, fallback: T): T {
   const w = window as unknown as Record<string, unknown>;
   return (w[key] as T) ?? fallback;
 }
-function cacheSet(key: string, val: unknown) {
+function cacheSet(key: string, val: unknown): void {
   (window as unknown as Record<string, unknown>)[key] = val;
 }
 
-export default function ChannelPage() {
+export default function ChannelPage(): React.JSX.Element {
   const { t } = useTranslation();
 
   // ---- data ----
@@ -166,14 +166,19 @@ export default function ChannelPage() {
 
   // ---- fetch ----
   const fetchData = useCallback(async (showLoading: boolean) => {
+    console.log("[ChannelPage] fetchData called, showLoading=", showLoading);
     if (showLoading) setLoading(true);
     try {
       const [p, m, c, cm] = await Promise.all([
-        listProviders(),
-        listModels(),
-        listChannels(),
-        listChannelModels(),
+        listProviders().catch(e => { console.error("[ChannelPage] listProviders failed:", e); return []; }),
+        listModels().catch(e => { console.error("[ChannelPage] listModels failed:", e); return []; }),
+        listChannels().catch(e => { console.error("[ChannelPage] listChannels failed:", e); return []; }),
+        listChannelModels().catch(e => { console.error("[ChannelPage] listChannelModels failed:", e); return []; }),
       ]);
+      console.log("[ChannelPage] providers:", Array.isArray(p) ? p.length : typeof p, p);
+      console.log("[ChannelPage] models:", Array.isArray(m) ? m.length : typeof m, m);
+      console.log("[ChannelPage] channels:", Array.isArray(c) ? c.length : typeof c, c);
+      console.log("[ChannelPage] channelModels:", Array.isArray(cm) ? cm.length : typeof cm, cm);
       cacheSet("tf_providers", p);
       cacheSet("tf_models", m);
       cacheSet("tf_channels", c);
@@ -191,20 +196,21 @@ export default function ChannelPage() {
 
   useEffect(() => {
     const hasCache = cacheGet("tf_providers", null) && cacheGet("tf_channels", null);
-    fetchData(!hasCache); // only show loading if no cached data
+    console.log("[ChannelPage] useEffect, hasCache=", hasCache);
+    void fetchData(!hasCache);
   }, [fetchData]);
 
   // ---- actions ----
-  const handleTestChannel = async (id: string) => {
+  const handleTestChannel = async (id: string): Promise<void> => {
     try {
       const result = await testChannelConnection(id);
-      console.log("Test result:", result);
+      console.warn("Test result:", result);
     } catch {
       // ignore
     }
   };
 
-  const handleStartEditChannel = () => {
+  const handleStartEditChannel = (): void => {
     if (!selectedChannel) return;
     setChannelEditForm({
       name: selectedChannel.name,
@@ -217,7 +223,7 @@ export default function ChannelPage() {
     setEditingChannel(true);
   };
 
-  const handleSaveChannel = async () => {
+  const handleSaveChannel = async (): Promise<void> => {
     if (!selectedChannel) return;
     const priority = parseInt(channelEditForm.priority, 10) || selectedChannel.priority;
     const monthlyQuota = channelEditForm.monthlyQuota
@@ -268,7 +274,7 @@ export default function ChannelPage() {
   // ── Detail panel content ─────────────────────────────────────────────────
 
   /** Render the model detail panel (model info + its channels) */
-  function renderModelDetail() {
+  function renderModelDetail(): React.JSX.Element | null {
     if (!selectedModel) return null;
     const provider = providers.find(
       (p) => p.id === selectedModel.providerId,
@@ -356,7 +362,7 @@ export default function ChannelPage() {
           ) : (
             <div className="space-y-1.5">
               {modelChannels
-                .sort((a, b) => a.priority - b.priority)
+                .sort((a, b) => { const o: Record<string,number> = {"Healthy":0,"Degraded":1,"Cooldown":2,"Unavailable":3}; return (o[a.healthStatus]??0) - (o[b.healthStatus]??0) || a.priority - b.priority; })
                 .map((ch) => (
                   <button
                     key={ch.id}
@@ -388,7 +394,7 @@ export default function ChannelPage() {
                         {deletingBindingId === ch.id ? (
                           <span className="flex items-center gap-1">
                             <span className="text-[10px] text-red-400">{t("common.delete")}?</span>
-                            <span onClick={(e) => { e.stopPropagation(); deleteChannelModel(ch.id, selectedModel!.id).then(() => { setDeletingBindingId(null); fetchData(false); }); }} className="cursor-pointer text-red-400 text-xs font-bold">&#10003;</span>
+                            <span onClick={(e) => { e.stopPropagation(); void deleteChannelModel(ch.id, selectedModel!.id).then(() => { setDeletingBindingId(null); void fetchData(false); }); }} className="cursor-pointer text-red-400 text-xs font-bold">&#10003;</span>
                             <span onClick={(e) => { e.stopPropagation(); setDeletingBindingId(null); }} className="cursor-pointer text-slate-500 text-xs">&#10007;</span>
                           </span>
                         ) : (
@@ -415,7 +421,7 @@ export default function ChannelPage() {
     );
   }
 
-  const handleSaveBinding = async () => {
+  const handleSaveBinding = async (): Promise<void> => {
     if (!selectedChannel || !focusModelBinding) return;
     const pi = parseFloat(bindingEditForm.priceInput);
     const po = parseFloat(bindingEditForm.priceOutput);
@@ -427,13 +433,13 @@ export default function ChannelPage() {
       ...(po && { priceOutput: po }),
       currency: bindingEditForm.currency,
       protocols: newProtocols,
-      upstreamName: bindingEditForm.upstreamName || focusModel?.clientName || "",
+      upstreamName: (bindingEditForm.upstreamName || focusModel?.clientName) ?? "",
     });
     setEditingBinding(false);
     await fetchData(false);
   };
 
-  const handleBindChannel = async () => {
+  const handleBindChannel = async (): Promise<void> => {
     if (!selectedModel || !bindForm.channelId) return;
     const protocols = JSON.stringify([{ protocol: bindForm.protocol, path: bindForm.path }]);
     await createChannelModel({
@@ -450,7 +456,7 @@ export default function ChannelPage() {
   };
 
   /** Render the channel-model binding detail (independent from channel detail, shown from model tab) */
-  function renderBindingDetail() {
+  function renderBindingDetail(): React.JSX.Element | null {
     if (!selectedChannel || !focusModelBinding || !focusModel) return null;
 
     const protocols: { protocol: string; path: string }[] = (() => {
@@ -569,7 +575,7 @@ export default function ChannelPage() {
   }
 
   /** Render the channel detail panel (full config) */
-  function renderChannelDetail() {
+  function renderChannelDetail(): React.JSX.Element | null {
     if (!selectedChannel) return null;
 
     if (editingChannel) {
@@ -841,7 +847,7 @@ export default function ChannelPage() {
           </button>
           <button
             onClick={() => {
-              navigator.clipboard?.writeText(selectedChannel.baseUrl);
+              void navigator.clipboard?.writeText(selectedChannel.baseUrl);
             }}
             className="inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs text-slate-400 transition-colors hover:bg-slate-800 hover:text-brand-400"
           >
@@ -860,7 +866,7 @@ export default function ChannelPage() {
   }: {
     label: string;
     children: React.ReactNode;
-  }) {
+  }): React.JSX.Element {
     return (
       <div className="flex items-start justify-between gap-4">
         <span className="text-xs text-slate-500 shrink-0">{label}</span>
@@ -1013,9 +1019,7 @@ export default function ChannelPage() {
                         {m.currency === "CNY" ? "¥" : "$"}{Number(m.priceInput).toFixed(2)}/M in &middot; {m.currency === "CNY" ? "¥" : "$"}{Number(m.priceOutput).toFixed(2)}/M out
                       </p>
                       <p className="text-xs text-slate-600">
-                        {t("channels.channels_count", {
-                          count: channelModels.filter((cm) => cm.modelId === m.id).map((cm) => cm.channelId).filter((v, i, a) => a.indexOf(v) === i).length,
-                        })}
+                        {t("channels.channels_count", { count: m.channelCount })}
                       </p>
                     </button>
                   ))}
@@ -1067,7 +1071,7 @@ export default function ChannelPage() {
             ) : (
               <div className="divide-y divide-slate-800/50 overflow-y-auto max-h-[60vh]">
                 {channels
-                  .sort((a, b) => a.priority - b.priority)
+                  .sort((a, b) => { const o: Record<string,number> = {"Healthy":0,"Degraded":1,"Cooldown":2,"Unavailable":3}; return (o[a.healthStatus]??0) - (o[b.healthStatus]??0) || a.priority - b.priority; })
                   .map((c) => (
                     <button
                       key={c.id}

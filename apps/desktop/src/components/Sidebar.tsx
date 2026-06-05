@@ -1,0 +1,60 @@
+import { NavLink } from "react-router-dom";
+import { LayoutDashboard, Route as RouteIcon, DollarSign, Bot, MessageSquareText, Activity, Settings } from "lucide-react";
+import { useTranslation } from "react-i18next";
+
+export function Sidebar(): React.JSX.Element {
+  const { t } = useTranslation();
+  const items = [
+    { to: "/dashboard", icon: LayoutDashboard, label: t("nav.dashboard") },
+    { to: "/channels", icon: RouteIcon, label: t("nav.channels") },
+    { to: "/cost", icon: DollarSign, label: t("nav.cost") },
+    { to: "/agents", icon: Bot, label: t("nav.agents") },
+    { to: "/sessions", icon: MessageSquareText, label: t("nav.sessions") },
+  ];
+
+  return (
+    <aside className="flex w-56 flex-col border-r border-slate-800 bg-slate-900">
+      {/* Brand */}
+      <div className="flex items-center gap-2 border-b border-slate-800 px-4 py-3">
+        <Activity size={20} color="#38bdf8" />
+        <span className="font-semibold text-white">{t("app.title")}</span>
+      </div>
+
+      {/* Navigation */}
+      <nav className="p-2">
+        {items.map(({ to, icon: Icon, label }) => (
+          <NavLink
+            key={to}
+            to={to}
+            className={({ isActive }) =>
+              `mb-0.5 flex items-center gap-3 rounded-lg px-3 py-2 text-sm no-underline transition-colors ${
+                isActive
+                  ? "bg-brand-400/10 text-brand-400"
+                  : "text-slate-400 hover:bg-slate-800/50 hover:text-slate-300"
+              }`
+            }
+          >
+            <Icon size={16} />
+            {label}
+          </NavLink>
+        ))}
+      </nav>
+
+      {/* Footer */}
+      <div className="mt-auto flex items-center justify-between border-t border-slate-800 px-4 py-2">
+        <p className="text-xs text-slate-500">{t("app.version")}</p>
+        <NavLink
+          to="/settings"
+          className={({ isActive }) =>
+            `flex items-center justify-center rounded-lg p-1.5 transition-colors ${
+              isActive ? "bg-brand-400/10 text-brand-400" : "text-slate-500 hover:text-slate-300"
+            }`
+          }
+          title={t("nav.settings")}
+        >
+          <Settings size={16} />
+        </NavLink>
+      </div>
+    </aside>
+  );
+}

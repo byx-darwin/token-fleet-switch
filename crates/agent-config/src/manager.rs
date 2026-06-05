@@ -3,12 +3,14 @@
 //! The [`AgentManager`] orchestrates environment checks, hook installation,
 //! and CLI dependency management.
 
+use std::path::{Path, PathBuf};
+
+use token_fleet_switch_core::AgentType;
+
 use crate::{
     AgentConfigError, BinaryCheck, ConfigCheck, EnvCheckResult, NetworkCheck, PermissionCheck,
     Result,
 };
-use std::path::{Path, PathBuf};
-use token_fleet_switch_core::AgentType;
 
 /// Configuration for hook installation.
 #[derive(Debug, Clone)]
@@ -127,11 +129,11 @@ impl AgentManager {
                 Ok(content) => {
                     // Only validate JSON for `.json` files; other files (e.g. `.md`)
                     // are checked for existence only.
-                    let valid_json = path
-                        .extension()
-                        .is_some_and(|ext| ext == "json")
-                        .then(|| serde_json::from_str::<serde_json::Value>(&content).is_ok())
-                        .unwrap_or(true);
+                    let valid_json = if path.extension().is_some_and(|ext| ext == "json") {
+                        serde_json::from_str::<serde_json::Value>(&content).is_ok()
+                    } else {
+                        true
+                    };
                     results.push(ConfigCheck::existing(path, valid_json));
                 }
                 Err(_) => {

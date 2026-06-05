@@ -4,6 +4,7 @@
 //! relative to the user's home directory.
 
 use std::path::PathBuf;
+
 use token_fleet_switch_core::AgentType;
 
 /// Returns the known configuration file paths for a given agent type.

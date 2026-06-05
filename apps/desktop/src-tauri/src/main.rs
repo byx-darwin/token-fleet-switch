@@ -1,3 +1,5 @@
+//! TokenFleet Switch Desktop — Tauri 2 application entry point.
+
 #![forbid(unsafe_code)]
 
 fn main() {

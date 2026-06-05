@@ -60,7 +60,7 @@ function formatDate(iso: string): string {
   });
 }
 
-export default function SessionPage() {
+export default function SessionPage(): React.JSX.Element {
   const { t } = useTranslation();
   const [sessions, setSessions] = useState<SessionMeta[]>([]);
   const [query, setQuery] = useState("");
@@ -87,14 +87,14 @@ export default function SessionPage() {
   }, []);
 
   useEffect(() => {
-    fetchSessions();
+    void fetchSessions();
     // Auto-scan on page mount (silent, no loading spinner)
-    scanSessions().catch(() => {}).then(() => fetchSessions());
+    void scanSessions().catch(() => {}).then(() => fetchSessions());
   }, [fetchSessions]);
 
-  const handleSearch = async () => {
+  const handleSearch = async (): Promise<void> => {
     if (!query.trim()) {
-      fetchSessions();
+      void fetchSessions();
       return;
     }
     setLoading(true);
@@ -108,7 +108,7 @@ export default function SessionPage() {
     }
   };
 
-  const handleScan = async () => {
+  const handleScan = async (): Promise<void> => {
     setScanning(true);
     try {
       await scanSessions();
@@ -120,7 +120,7 @@ export default function SessionPage() {
     }
   };
 
-  const handleSelect = async (session: SessionMeta) => {
+  const handleSelect = async (session: SessionMeta): Promise<void> => {
     setSelectedId(session.id);
     setSelectedSession(session);
     try {
@@ -133,7 +133,7 @@ export default function SessionPage() {
 
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  const handleResume = async (session: SessionMeta) => {
+  const handleResume = async (session: SessionMeta): Promise<void> => {
     try {
       await resumeSession(session.id);
       setCopiedId(session.id);
@@ -144,11 +144,11 @@ export default function SessionPage() {
     }
   };
 
-  const handleDelete = async (session: SessionMeta) => {
+  const handleDelete = async (session: SessionMeta): Promise<void> => {
     setDeleteConfirmId(session.id);
   };
 
-  const confirmDelete = async (session: SessionMeta) => {
+  const confirmDelete = async (session: SessionMeta): Promise<void> => {
     setDeleteConfirmId(null);
     try {
       await deleteSessions([session.id]);
@@ -163,7 +163,7 @@ export default function SessionPage() {
 
   // Extract all unique tags from sessions
   const allTags = [...new Set(sessions.flatMap(s => {
-    try { return JSON.parse(s.tags || "[]") as string[]; } catch { return []; }
+    try { return JSON.parse(s.tags ?? "[]") as string[]; } catch { return []; }
   }))].sort();
 
   // Filter & group sessions
@@ -173,12 +173,12 @@ export default function SessionPage() {
       : sessions.filter((s) => s.agentType === agentFilter);
   if (projectFilter) {
     filteredSessions = filteredSessions.filter((s) =>
-      (s.projectPath?.split("/").filter(Boolean).pop() || "(unknown)") === projectFilter
+      (s.projectPath?.split("/").filter(Boolean).pop() ?? "(unknown)") === projectFilter
     );
   }
   if (tagFilter) {
     filteredSessions = filteredSessions.filter(s => {
-      try { return (JSON.parse(s.tags || "[]") as string[]).includes(tagFilter); } catch { return false; }
+      try { return (JSON.parse(s.tags ?? "[]") as string[]).includes(tagFilter); } catch { return false; }
     });
   }
   const timeGroups = groupByTime(filteredSessions);
@@ -194,11 +194,11 @@ export default function SessionPage() {
   const agentStats = ALL_AGENTS.map((agent) => ({
     agent,
     count: sessions.filter((s) => s.agentType === agent).length,
-    messages: sessions.filter((s) => s.agentType === agent).reduce((sum, s) => sum + (s.messageCount || 0), 0),
+    messages: sessions.filter((s) => s.agentType === agent).reduce((sum, s) => sum + (s.messageCount ?? 0), 0),
   })).filter((a) => a.count > 0);
 
   // Project list for filter tabs (last folder name only)
-  const projectList = [...new Set(sessions.map((s) => s.projectPath?.split("/").filter(Boolean).pop() || "(unknown)"))].sort();
+  const projectList = [...new Set(sessions.map((s) => s.projectPath?.split("/").filter(Boolean).pop() ?? "(unknown)"))].sort();
 
   return (
     <div className="space-y-6">
@@ -287,7 +287,7 @@ export default function SessionPage() {
       >
         <option value="">All Projects ({sessions.length})</option>
         {projectList.map((p) => (
-          <option key={p} value={p}>{p} ({sessions.filter(s => (s.projectPath?.split("/").filter(Boolean).pop() || "(unknown)") === p).length})</option>
+          <option key={p} value={p}>{p} ({sessions.filter(s => (s.projectPath?.split("/").filter(Boolean).pop() ?? "(unknown)") === p).length})</option>
         ))}
       </select>
 
@@ -348,18 +348,18 @@ export default function SessionPage() {
                           </span>
                           <div className="flex items-center gap-1">
                             {s.agentType === "ClaudeCode" && (
-                              <span onClick={(e) => { e.stopPropagation(); handleResume(s); }} className="text-brand-400 hover:text-brand-300 cursor-pointer" title="Copy resume command">
+                              <span onClick={(e) => { e.stopPropagation(); void handleResume(s); }} className="text-brand-400 hover:text-brand-300 cursor-pointer" title="Copy resume command">
                                 {copiedId === s.id ? <span className="text-xs text-emerald-400">Copied!</span> : <Play size={14} />}
                               </span>
                             )}
                             {deleteConfirmId === s.id ? (
                               <span className="flex items-center gap-1">
                                 <span className="text-xs text-red-400">Delete?</span>
-                                <span onClick={(e) => { e.stopPropagation(); confirmDelete(s); }} className="text-emerald-400 hover:text-emerald-300 cursor-pointer text-xs font-bold">Yes</span>
+                                <span onClick={(e) => { e.stopPropagation(); void confirmDelete(s); }} className="text-emerald-400 hover:text-emerald-300 cursor-pointer text-xs font-bold">Yes</span>
                                 <span onClick={(e) => { e.stopPropagation(); setDeleteConfirmId(null); }} className="text-slate-400 hover:text-slate-300 cursor-pointer text-xs">No</span>
                               </span>
                             ) : (
-                              <span onClick={(e) => { e.stopPropagation(); handleDelete(s); }} className="text-red-400 hover:text-red-300 cursor-pointer" title="Delete">
+                              <span onClick={(e) => { e.stopPropagation(); void handleDelete(s); }} className="text-red-400 hover:text-red-300 cursor-pointer" title="Delete">
                                 <Trash2 size={14} />
                               </span>
                             )}
@@ -368,7 +368,7 @@ export default function SessionPage() {
                         </div>
                         <div onClick={() => handleSelect(s)}>
                         <p className="mt-1 text-sm leading-tight truncate">
-                          {s.summary || s.title || t("sessions.untitled")}
+                          {s.summary ?? s.title ?? t("sessions.untitled")}
                         </p>
                         <div className="mt-1.5 flex items-center gap-3 text-xs text-slate-500">
                           <span className="inline-flex items-center gap-1">
@@ -414,7 +414,7 @@ export default function SessionPage() {
               {/* Session Header */}
               <div className="px-4 py-3 border-b border-slate-800/50 bg-slate-900/40 shrink-0">
                 <h3 className="text-base font-semibold">
-                  {selectedSession?.summary || selectedSession?.title || t("sessions.untitled")}
+                  {selectedSession?.summary ?? selectedSession?.title ?? t("sessions.untitled")}
                 </h3>
                 <p className="text-xs text-slate-400">
                   {selectedSession

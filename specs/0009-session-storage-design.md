@@ -16,8 +16,8 @@ V1 (已完成)            V2 (已完成)              V3 (计划中)            
  Agent 筛选 Tab       ✅ 删除会话+源文件      压缩归档               自然语言查询
  时间线分组           ✅ 会话预览面板         JSONL → gzip           向量索引持久化
  项目筛选             ✅ Agent 统计卡片       500-token 摘要          FAQ / RAG 问答
- 自动扫描             ✅ 项目筛选下拉         
-                      ✅ 自动扫描(页面加载)    
+ 自动扫描             ✅ 项目筛选下拉
+                      ✅ 自动扫描(页面加载)
 ```
 
 | Phase | 核心能力 | 用户价值 |
@@ -150,7 +150,7 @@ The `SessionScanner` already supports all 12 types through `AgentType` and `Agen
 ```
 Claude   Codex   OpenCode   Openclaw   Hermes
  1200     300      250         150        119
- 50K msgs                                           
+ 50K msgs
 ```
 
 ### 6.4 项目筛选（已实现）
@@ -685,7 +685,7 @@ V1 (已完成)          V2 (进行中)            V3 (计划中)
  ★★★ Agent Tab       ★★★ 恢复对话         ★   归档 (gzip)
  ★★★ 时间线分组      ★★  预览面板          ★   会话备注
  ★★★ 基础列表 UI     ★★  删除会话
-                     
+
                                              V4 (远期)
                                              ─────────────────
                                               ★★★ 自建 HNSW
