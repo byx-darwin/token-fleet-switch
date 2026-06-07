@@ -13,8 +13,8 @@ import {
   ArrowRightLeft,
   Code2,
 } from "lucide-react";
-import { ACTIVE_AGENTS, listAgentConfigs, checkEnvironment, checkAgentBinaries, downloadCliDeps, installHooks, getClaudeCurrentSettings, applyProxyConfig, applyDirectConfig, listAvailableChannels } from "../invoke";
-import type { AgentConfigSummary, EnvCheckResult, AgentType, InstallResult, ClaudeConfigResponse, AvailableChannel } from "../invoke";
+import { ACTIVE_AGENTS, listAgentConfigs, checkEnvironment, checkAgentBinaries, downloadCliDeps, installHooks, getClaudeCurrentSettings, applyProxyConfig, applyDirectConfig, listChannels, listChannelModels, listModels } from "../invoke";
+import type { AgentConfigSummary, EnvCheckResult, AgentType, InstallResult, ClaudeConfigResponse, Channel, ChannelModelBinding } from "../invoke";
 
 function maskToken(token: string | undefined): string {
   if (!token) return "--";
@@ -82,13 +82,15 @@ export default function AgentConfigPage(): React.JSX.Element {
   // Claude config state
   const [claudeConfig, setClaudeConfig] = useState<ClaudeConfigResponse | null>(null);
   const [claudeMode, setClaudeMode] = useState<"proxy" | "direct">("proxy");
-  const [claudeChannels, setClaudeChannels] = useState<AvailableChannel[]>([]);
-  const [claudeChannelsLoading, setClaudeChannelsLoading] = useState(false);
-  const [selectedDirectChannel, setSelectedDirectChannel] = useState("");
   const [applyStatus, setApplyStatus] = useState<{ type: "success" | "error" | null; message: string }>({ type: null, message: "" });
 
+  // Channel & model state (from Admin API)
+  const [channels, setChannels] = useState<Channel[]>([]);
+  const [channelModels, setChannelModels] = useState<ChannelModelBinding[]>([]);
+  const [selectedChannelId, setSelectedChannelId] = useState("");
+  const [allModelNames, setAllModelNames] = useState<string[]>([]);
+
   // Model mapping state
-  const [allChannelModelNames, setAllChannelModelNames] = useState<string[]>([]);
   const [availableModels, setAvailableModels] = useState<string[]>([]);
   const [modelMappings, setModelMappings] = useState([
     { label: "主模型", value: "claude-sonnet-4-6" },
@@ -97,84 +99,26 @@ export default function AgentConfigPage(): React.JSX.Element {
     { label: "Opus", value: "claude-opus-4-7" },
   ]);
 
-  // Filter model mapping dropdowns to selected channel's models in direct mode
-  useEffect(() => {
-    if (claudeMode === "direct" && selectedDirectChannel) {
-      const ch = claudeChannels.find((c) => c.id === selectedDirectChannel);
-      if (ch) {
-        setAvailableModels(ch.models.map((m) => m.clientName).sort());
-        return;
-      }
-    }
-    setAvailableModels(allChannelModelNames);
-  }, [selectedDirectChannel, claudeMode, claudeChannels, allChannelModelNames]);
-
-  // For direct mode: preview JSON with the selected channel's ANTHROPIC_BASE_URL
-  const getChannelFullUrl = useCallback((ch: AvailableChannel): string => {
-    for (const model of ch.models) {
-      try {
-        const protocols: Array<{ protocol: string; path?: string }> = JSON.parse(model.protocols);
-        const claude = protocols.find((p) => p.protocol === "AnthropicMessages");
-        if (claude?.path) return ch.baseUrl + claude.path;
-      } catch { /* skip malformed protocols */ }
-    }
-    return ch.baseUrl;
-  }, []);
+  const selectedChannel = channels.find((c) => c.id === selectedChannelId);
+  const channelBaseUrl = selectedChannel?.baseUrl ?? "";
 
   const displayContent = useMemo(() => {
-    // Start from actual local file content, modify env fields only
-    if (claudeConfig?.rawContent) {
-      try {
-        const parsed = JSON.parse(claudeConfig.rawContent);
-        if (typeof parsed !== "object" || parsed === null) throw new Error("not object");
-        if (!parsed.env || typeof parsed.env !== "object") parsed.env = {};
+    const env: Record<string, string> = {};
 
-        // Override ANTHROPIC_BASE_URL based on selected mode
-        if (claudeMode === "direct" && selectedDirectChannel) {
-          const ch = claudeChannels.find((c) => c.id === selectedDirectChannel);
-          if (ch) {
-            parsed.env["ANTHROPIC_BASE_URL"] = getChannelFullUrl(ch);
-            parsed.env["ANTHROPIC_AUTH_TOKEN"] = `(渠道: ${ch.name})`;
-          }
-        }
-        // For proxy mode, keep the existing proxy URL (or default)
-        if (claudeMode === "proxy") {
-          const existingUrl = parsed.env["ANTHROPIC_BASE_URL"];
-          if (!existingUrl?.startsWith("http://127.0.0.1:")) {
-            parsed.env["ANTHROPIC_BASE_URL"] = "http://127.0.0.1:11837";
-          }
-          const existingToken = parsed.env["ANTHROPIC_AUTH_TOKEN"];
-          if (!existingToken || existingToken.startsWith("sk-") || existingToken.startsWith("(渠道")) {
-            parsed.env["ANTHROPIC_AUTH_TOKEN"] = "(点击应用后生成)";
-          }
-        }
-
-        // Override model mapping env vars from dropdowns
-        parsed.env["ANTHROPIC_MODEL"] = modelMappings[0]?.value ?? parsed.env["ANTHROPIC_MODEL"];
-        parsed.env["ANTHROPIC_DEFAULT_HAIKU_MODEL"] = modelMappings[1]?.value ?? parsed.env["ANTHROPIC_DEFAULT_HAIKU_MODEL"];
-        parsed.env["ANTHROPIC_DEFAULT_SONNET_MODEL"] = modelMappings[2]?.value ?? parsed.env["ANTHROPIC_DEFAULT_SONNET_MODEL"];
-        parsed.env["ANTHROPIC_DEFAULT_OPUS_MODEL"] = modelMappings[3]?.value ?? parsed.env["ANTHROPIC_DEFAULT_OPUS_MODEL"];
-
-        return JSON.stringify(parsed, null, 2);
-      } catch {
-        // If parsing fails, fall through to fallback
-      }
+    if (claudeMode === "proxy") {
+      env["ANTHROPIC_BASE_URL"] = "http://127.0.0.1:11837";
+      env["ANTHROPIC_AUTH_TOKEN"] = "(点击应用后生成)";
+    } else {
+      env["ANTHROPIC_BASE_URL"] = selectedChannel ? channelBaseUrl : "(请选择渠道)";
+      env["ANTHROPIC_AUTH_TOKEN"] = selectedChannel ? `(渠道: ${selectedChannel.name})` : "(请选择渠道)";
     }
+    env["ANTHROPIC_MODEL"] = modelMappings[0]?.value ?? "";
+    env["ANTHROPIC_DEFAULT_HAIKU_MODEL"] = modelMappings[1]?.value ?? "";
+    env["ANTHROPIC_DEFAULT_SONNET_MODEL"] = modelMappings[2]?.value ?? "";
+    env["ANTHROPIC_DEFAULT_OPUS_MODEL"] = modelMappings[3]?.value ?? "";
 
-    // No local file yet — build a minimal preview
-    if (claudeConfig) {
-      const fallbackEnv: Record<string, string> = {};
-      fallbackEnv["ANTHROPIC_BASE_URL"] = claudeConfig.env?.["ANTHROPIC_BASE_URL"] ?? "http://127.0.0.1:11837";
-      fallbackEnv["ANTHROPIC_AUTH_TOKEN"] = claudeConfig.env?.["ANTHROPIC_AUTH_TOKEN"] ?? "(点击应用后生成)";
-      fallbackEnv["ANTHROPIC_MODEL"] = modelMappings[0]?.value ?? "...";
-      fallbackEnv["ANTHROPIC_DEFAULT_HAIKU_MODEL"] = modelMappings[1]?.value ?? "...";
-      fallbackEnv["ANTHROPIC_DEFAULT_SONNET_MODEL"] = modelMappings[2]?.value ?? "...";
-      fallbackEnv["ANTHROPIC_DEFAULT_OPUS_MODEL"] = modelMappings[3]?.value ?? "...";
-      return JSON.stringify({ env: fallbackEnv }, null, 2);
-    }
-
-    return "";
-  }, [claudeMode, selectedDirectChannel, claudeChannels, claudeConfig, getChannelFullUrl, modelMappings]);
+    return JSON.stringify({ env }, null, 2);
+  }, [claudeMode, modelMappings, selectedChannel, channelBaseUrl]);
 
   const ALL_AGENTS = ACTIVE_AGENTS;
 
@@ -242,25 +186,31 @@ export default function AgentConfigPage(): React.JSX.Element {
           setClaudeMode(cfg.mode === "direct" ? "direct" : "proxy");
         })
         .catch(() => {});
-      setClaudeChannelsLoading(true);
-      listAvailableChannels()
-        .then((chs) => {
-          // Only show healthy channels with model bindings
-          const withModels = chs.filter((ch) => ch.models.length > 0 && ch.healthStatus === "Healthy");
-          setClaudeChannels(withModels);
-          // Init model names from all channels' bound models
-          const names = new Set<string>();
-          for (const ch of withModels) {
-            for (const m of ch.models) names.add(m.clientName);
-          }
-          const sorted = [...names].sort();
-          setAllChannelModelNames(sorted);
-          setAvailableModels(sorted);
-        })
-        .catch(() => setClaudeChannels([]))
-        .finally(() => setClaudeChannelsLoading(false));
+      // Fetch channels + available models + bindings
+      Promise.all([
+        listChannels().then((chs) => setChannels(chs.filter((c) => c.enabled && c.healthStatus === "Healthy"))),
+        listModels(undefined, true).then((models) => {
+          const names = models.map((m) => m.clientName).sort();
+          setAllModelNames(names);
+          setAvailableModels(names);
+        }),
+        listChannelModels().then((binds) => setChannelModels(binds)),
+      ]).catch(() => {});
     }
   };
+
+  // Filter available models when channel changes (direct mode only)
+  useEffect(() => {
+    if (claudeMode === "proxy" || !selectedChannelId) {
+      setAvailableModels(allModelNames);
+      return;
+    }
+    const channelModelNames = channelModels
+      .filter((b) => b.channelId === selectedChannelId)
+      .map((b) => (b as unknown as Record<string, string>).clientName || b.upstreamName)
+      .filter(Boolean);
+    setAvailableModels(channelModelNames.length > 0 ? channelModelNames.sort() : []);
+  }, [selectedChannelId, channelModels, allModelNames, claudeMode]);
 
   const handleCheckAll = useCallback(async () => {
     setChecking(true);
@@ -338,11 +288,11 @@ export default function AgentConfigPage(): React.JSX.Element {
   };
 
   const handleApplyDirectConfig = async (): Promise<void> => {
-    if (!selectedDirectChannel) return;
+    if (!selectedChannelId) return;
     setApplyStatus({ type: null, message: "" });
     try {
       const result = await applyDirectConfig(
-        selectedDirectChannel,
+        selectedChannelId,
         modelMappings[0].value,
         modelMappings[2]?.value,
         modelMappings[3]?.value,
@@ -444,7 +394,7 @@ export default function AgentConfigPage(): React.JSX.Element {
                     </div>
                     {/* Switch-style toggle */}
                     <button
-                      onClick={() => setClaudeMode(claudeMode === "proxy" ? "direct" : "proxy")}
+                      onClick={() => { setClaudeMode(claudeMode === "proxy" ? "direct" : "proxy"); setSelectedChannelId(""); }}
                       className={`relative inline-flex h-5 w-9 shrink-0 rounded-full border-2 transition-colors ${
                         claudeMode === "direct"
                           ? "border-brand-500 bg-brand-500/20"
@@ -486,28 +436,37 @@ export default function AgentConfigPage(): React.JSX.Element {
                   {/* Direct Form */}
                   {claudeMode === "direct" && (
                     <div className="space-y-2 pt-1 border-t border-slate-700/50">
+                      <label className="text-xs text-slate-400">{t("agents.selectChannel")}</label>
                       <select
-                        value={selectedDirectChannel}
-                        onChange={(e) => setSelectedDirectChannel(e.target.value)}
-                        disabled={claudeChannelsLoading}
-                        className="w-full rounded-md border border-slate-700 bg-slate-800 px-2 py-1.5 text-xs text-slate-300 focus:border-brand-500 focus:outline-none disabled:opacity-50"
+                        value={selectedChannelId}
+                        onChange={(e) => setSelectedChannelId(e.target.value)}
+                        className="w-full rounded-md border border-slate-700 bg-slate-800 px-2 py-1.5 text-xs text-slate-300 focus:border-brand-500 focus:outline-none"
                       >
-                        <option value="">{claudeChannelsLoading ? t("agents.loadingChannels") : t("agents.selectChannel")}</option>
-                        {claudeChannels.map((ch) => (
+                        <option value="">{t("agents.selectChannel")}</option>
+                        {channels.map((ch) => (
                           <option key={ch.id} value={ch.id}>
                             {ch.name} ({ch.healthStatus})
                           </option>
                         ))}
                       </select>
+                      {selectedChannel && (
+                        <div className="text-xs text-slate-500 space-y-1">
+                          <div className="flex items-center gap-1">
+                            <span className="text-slate-600">URL:</span>
+                            <span className="font-mono text-slate-400 truncate">{channelBaseUrl}</span>
+                          </div>
+                        </div>
+                      )}
                       <button
                         onClick={handleApplyDirectConfig}
-                        disabled={!selectedDirectChannel}
+                        disabled={!selectedChannelId}
                         className="w-full rounded-md bg-brand-600/90 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-brand-600 disabled:opacity-50"
                       >
                         {t("agents.applyConfig")}
                       </button>
                     </div>
                   )}
+
                 </div>
               </div>
             )}

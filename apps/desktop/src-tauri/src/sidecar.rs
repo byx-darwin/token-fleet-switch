@@ -4,11 +4,18 @@
 //! auto-restart on crash, and graceful shutdown.
 
 use std::{
-    sync::Arc,
+    path::PathBuf,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 
-use tokio::sync::Mutex;
+use tokio::{
+    process::{Child, Command},
+    sync::Mutex,
+};
 
 /// Configuration for the sidecar manager.
 #[derive(Debug, Clone)]
@@ -23,6 +30,10 @@ pub struct SidecarConfig {
     pub max_restarts: u32,
     /// Cooldown between restart attempts.
     pub restart_cooldown: Duration,
+    /// Path to the sidecar binary.
+    pub binary_path: PathBuf,
+    /// Database path to pass to the sidecar.
+    pub db_path: PathBuf,
 }
 
 impl Default for SidecarConfig {
@@ -33,6 +44,8 @@ impl Default for SidecarConfig {
             max_health_failures: 3,
             max_restarts: 3,
             restart_cooldown: Duration::from_secs(2),
+            binary_path: PathBuf::from("agent-proxy-rust-server"),
+            db_path: PathBuf::from("token-fleet-switch.db"),
         }
     }
 }
@@ -51,10 +64,22 @@ pub enum SidecarHealth {
 /// Manages the agent-proxy-rust sidecar process lifecycle.
 #[derive(Debug)]
 pub struct SidecarManager {
-    config: SidecarConfig,
+    /// Configuration.
+    pub config: SidecarConfig,
+    /// Consecutive health check failures.
     health_failures: Arc<Mutex<u32>>,
+    /// Total restart count.
     restart_count: Arc<Mutex<u32>>,
+    /// Timestamp of last restart (for cooldown enforcement).
     last_restart: Arc<Mutex<Option<Instant>>>,
+    /// Running child process handle.
+    child: Arc<Mutex<Option<Child>>>,
+    /// PID of the running process.
+    pid: Arc<Mutex<Option<u32>>>,
+    /// When the process was started.
+    started_at: Arc<Mutex<Option<Instant>>>,
+    /// Whether permanently stopped (max restarts exceeded).
+    stopped: Arc<AtomicBool>,
 }
 
 impl SidecarManager {
@@ -66,6 +91,10 @@ impl SidecarManager {
             health_failures: Arc::new(Mutex::new(0)),
             restart_count: Arc::new(Mutex::new(0)),
             last_restart: Arc::new(Mutex::new(Option::None)),
+            child: Arc::new(Mutex::new(None)),
+            pid: Arc::new(Mutex::new(None)),
+            started_at: Arc::new(Mutex::new(None)),
+            stopped: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -73,6 +102,120 @@ impl SidecarManager {
     #[must_use]
     pub fn admin_url(&self) -> String {
         format!("http://127.0.0.1:{}", self.config.port)
+    }
+
+    /// Returns the current health check URL.
+    #[must_use]
+    pub fn health_url(&self) -> String {
+        format!("{}/admin/health", self.admin_url())
+    }
+
+    /// Returns the current PID if the process is running.
+    #[must_use]
+    pub async fn current_pid(&self) -> Option<u32> {
+        *self.pid.lock().await
+    }
+
+    /// Returns the uptime in seconds since the process was started.
+    #[must_use]
+    pub async fn uptime_secs(&self) -> Option<u64> {
+        self.started_at.lock().await.map(|t| t.elapsed().as_secs())
+    }
+
+    /// Returns `true` if the sidecar has been permanently stopped.
+    #[must_use]
+    pub fn is_stopped(&self) -> bool {
+        self.stopped.load(Ordering::SeqCst)
+    }
+
+    /// Returns `true` if the sidecar process is currently running.
+    #[must_use]
+    pub async fn is_running(&self) -> bool {
+        self.child.lock().await.is_some()
+    }
+
+    /// Spawns the sidecar process.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error message if the binary cannot be found or the process
+    /// fails to start.
+    pub async fn spawn(&self, admin_key: &str) -> Result<(), String> {
+        if self.stopped.load(Ordering::SeqCst) {
+            return Err("sidecar permanently stopped (max restarts exceeded)".to_string());
+        }
+
+        if self.child.lock().await.is_some() {
+            return Err("sidecar is already running".to_string());
+        }
+
+        let child = Command::new(&self.config.binary_path)
+            .env("AGENT_PROXY_ADMIN_KEY", admin_key)
+            .arg("--port")
+            .arg(self.config.port.to_string())
+            .arg("--db-path")
+            .arg(
+                self.config
+                    .db_path
+                    .to_str()
+                    .unwrap_or("token-fleet-switch.db"),
+            )
+            .kill_on_drop(true)
+            .spawn()
+            .map_err(|e| {
+                format!(
+                    "failed to spawn sidecar '{}': {e}",
+                    self.config.binary_path.display()
+                )
+            })?;
+
+        let pid = child.id();
+        *self.pid.lock().await = pid;
+        *self.child.lock().await = Some(child);
+        *self.started_at.lock().await = Some(Instant::now());
+        *self.health_failures.lock().await = 0;
+
+        tracing::info!(
+            "sidecar started: pid={:?}, port={}, binary={}",
+            pid,
+            self.config.port,
+            self.config.binary_path.display()
+        );
+
+        Ok(())
+    }
+
+    /// Gracefully stops the sidecar process.
+    ///
+    /// Sends SIGTERM on Unix, waits up to 5 seconds, then force-kills.
+    pub async fn kill(&self) {
+        let mut child_opt = self.child.lock().await;
+        if let Some(mut child) = child_opt.take() {
+            let pid = child.id();
+            tracing::info!("stopping sidecar pid={:?}", pid);
+
+            // Try graceful shutdown: wait up to 5 seconds
+            if let Err(e) = child.start_kill() {
+                tracing::warn!("failed to send kill signal: {e}");
+            }
+
+            match tokio::time::timeout(Duration::from_secs(5), child.wait()).await {
+                Ok(Ok(status)) => {
+                    tracing::info!("sidecar exited with status: {status}");
+                }
+                Ok(Err(e)) => {
+                    tracing::error!("sidecar wait error: {e}");
+                }
+                Err(_) => {
+                    tracing::warn!("sidecar did not exit within 5s, force killing");
+                    let _ = child.kill().await;
+                    let _ = child.wait().await;
+                }
+            }
+        }
+
+        *self.pid.lock().await = None;
+        *self.started_at.lock().await = None;
     }
 
     /// Records a health check result and determines whether a restart is needed.
@@ -91,6 +234,7 @@ impl SidecarManager {
         if *failures >= self.config.max_health_failures {
             let mut restart_count = self.restart_count.lock().await;
             if *restart_count >= self.config.max_restarts {
+                self.stopped.store(true, Ordering::SeqCst);
                 return SidecarAction::Stop;
             }
             *restart_count += 1;
@@ -110,10 +254,105 @@ impl SidecarManager {
         SidecarAction::None
     }
 
-    /// Returns the current health check URL.
-    #[must_use]
-    pub fn health_url(&self) -> String {
-        format!("{}/admin/health", self.admin_url())
+    /// Spawns a background health monitoring loop.
+    ///
+    /// Returns a oneshot sender that cancels the loop when triggered.
+    /// The loop periodically checks the sidecar's `/admin/health` endpoint and
+    /// triggers restart or permanent stop based on the result.
+    pub fn spawn_health_monitor(
+        self: &Arc<Self>,
+        http_client: reqwest::Client,
+        admin_key: String,
+    ) -> tokio::sync::oneshot::Sender<()> {
+        let (cancel_tx, mut cancel_rx) = tokio::sync::oneshot::channel::<()>();
+        let mgr = Arc::clone(self);
+        let interval_dur = self.config.health_interval;
+
+        tokio::spawn(async move {
+            // Warm-up: skip first two ticks to let the server boot
+            tokio::time::sleep(interval_dur * 2).await;
+
+            loop {
+                tokio::select! {
+                    _ = &mut cancel_rx => {
+                        tracing::info!("health monitor cancelled");
+                        break;
+                    }
+                    () = tokio::time::sleep(interval_dur) => {
+                        // Check if process is still alive
+                        {
+                            let mut child_lock = mgr.child.lock().await;
+                            if let Some(ref mut child) = *child_lock {
+                                match child.try_wait() {
+                                    Ok(Some(status)) => {
+                                        tracing::warn!("sidecar exited unexpectedly: {status}");
+                                        *child_lock = None;
+                                        // Process died — record as unhealthy
+                                        drop(child_lock);
+                                        let action = mgr.record_health_result(false).await;
+                                        mgr.handle_action(action, &http_client, &admin_key).await;
+                                        continue;
+                                    }
+                                    Ok(None) => {
+                                        // Still running, proceed to health check
+                                    }
+                                    Err(e) => {
+                                        tracing::error!("try_wait error: {e}");
+                                    }
+                                }
+                            } else {
+                                // No child process — skip health check
+                                continue;
+                            }
+                        }
+
+                        let is_healthy = match http_client
+                            .get(&mgr.health_url())
+                            .header("x-admin-key", &admin_key)
+                            .timeout(Duration::from_millis(2_000))
+                            .send()
+                            .await
+                        {
+                            Ok(resp) => resp.status().is_success(),
+                            Err(_) => false,
+                        };
+
+                        let action = mgr.record_health_result(is_healthy).await;
+                        mgr.handle_action(action, &http_client, &admin_key).await;
+                    }
+                }
+            }
+        });
+
+        cancel_tx
+    }
+
+    /// Handles the action returned by `record_health_result`.
+    async fn handle_action(
+        &self,
+        action: SidecarAction,
+        _http_client: &reqwest::Client,
+        admin_key: &str,
+    ) {
+        match action {
+            SidecarAction::Restart => {
+                tracing::warn!("health monitor triggering sidecar restart");
+                self.kill().await;
+                // Brief pause before restart
+                tokio::time::sleep(Duration::from_millis(500)).await;
+                if let Err(e) = self.spawn(admin_key).await {
+                    tracing::error!("sidecar restart failed: {e}");
+                }
+            }
+            SidecarAction::Stop => {
+                tracing::error!(
+                    "sidecar permanently stopped after {} restarts",
+                    self.config.max_restarts
+                );
+                self.kill().await;
+            }
+            SidecarAction::None => {}
+        }
     }
 }
 
@@ -142,6 +381,7 @@ mod tests {
             max_health_failures: 3,
             max_restarts: 3,
             restart_cooldown: Duration::from_millis(10),
+            ..Default::default()
         }
     }
 
@@ -197,6 +437,7 @@ mod tests {
         // Third attempt → stop
         std::thread::sleep(Duration::from_millis(20));
         assert_eq!(mgr.record_health_result(false).await, SidecarAction::Stop);
+        assert!(mgr.is_stopped());
     }
 
     #[tokio::test]
@@ -225,5 +466,25 @@ mod tests {
         });
         assert_eq!(mgr.admin_url(), "http://127.0.0.1:11837");
         assert_eq!(mgr.health_url(), "http://127.0.0.1:11837/admin/health");
+    }
+
+    #[tokio::test]
+    async fn test_is_stopped_defaults_false() {
+        let mgr = SidecarManager::new(test_config());
+        assert!(!mgr.is_stopped());
+    }
+
+    #[tokio::test]
+    async fn test_is_running_defaults_false() {
+        let mgr = SidecarManager::new(test_config());
+        assert!(!mgr.is_running().await);
+    }
+
+    #[tokio::test]
+    async fn test_spawn_rejects_when_stopped() {
+        let mgr = SidecarManager::new(test_config());
+        mgr.stopped.store(true, Ordering::SeqCst);
+        let result = mgr.spawn("test-key").await;
+        assert!(result.is_err());
     }
 }

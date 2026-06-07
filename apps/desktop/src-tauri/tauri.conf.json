@@ -13,7 +13,12 @@
   },
   "plugins": {
     "shell": {
-      "scope": []
+      "scope": [
+        {
+          "name": "agent-proxy-rust-server",
+          "sidecar": true
+        }
+      ]
     }
   },
   "app": {

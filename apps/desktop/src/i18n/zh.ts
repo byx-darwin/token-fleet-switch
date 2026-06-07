@@ -199,6 +199,7 @@ export default {
     currentUrl: "基础 URL",
     selectModel: "选择模型",
     selectChannel: "选择渠道",
+		allChannels: "全部渠道",
     configApplied: "配置应用成功。",
     configFailed: "配置应用失败。",
     loadingChannels: "加载渠道中...",

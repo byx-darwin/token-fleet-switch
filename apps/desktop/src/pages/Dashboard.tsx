@@ -10,8 +10,8 @@ import {
   Clock,
   XCircle,
 } from "lucide-react";
-import { getHealthStatus, getRealtimeCost } from "../invoke";
-import type { HealthOverview, RealtimeCost } from "../invoke";
+import { getHealthStatus, getRealtimeCost, getProxyStatus } from "../invoke";
+import type { HealthOverview, RealtimeCost, ProxyStatus } from "../invoke";
 
 function StatCard({
   title,
@@ -96,31 +96,35 @@ export default function Dashboard(): React.JSX.Element {
   const { t } = useTranslation();
   const [health, setHealth] = useState<HealthOverview | null>(null);
   const [realtime, setRealtime] = useState<RealtimeCost | null>(null);
-  const [proxyRunning, setProxyRunning] = useState(true);
+  const [proxy, setProxy] = useState<ProxyStatus | null>(null);
   const [_costLoading, setCostLoading] = useState(false);
 
+  // Initial health + proxy fetch
   useEffect(() => {
     getHealthStatus()
       .then(setHealth)
-      .catch(() => {
-        /* backend not connected yet */
-      });
+      .catch(() => { /* backend not connected yet */ });
+    getProxyStatus()
+      .then(setProxy)
+      .catch(() => { /* backend not connected yet */ });
   }, []);
 
+  // Poll proxy status every 10s
   useEffect(() => {
     const check = async (): Promise<void> => {
       try {
-        await getHealthStatus();
-        setProxyRunning(true);
+        const status = await getProxyStatus();
+        setProxy(status);
       } catch {
-        setProxyRunning(false);
+        setProxy(null);
       }
     };
     void check();
-    const interval = setInterval(check, 5000);
+    const interval = setInterval(check, 10_000);
     return () => clearInterval(interval);
   }, []);
 
+  // Poll realtime cost every 30s
   useEffect(() => {
     const fetch = async (): Promise<void> => {
       try {
@@ -133,7 +137,7 @@ export default function Dashboard(): React.JSX.Element {
     };
     setCostLoading(true);
     void fetch();
-    const interval = setInterval(fetch, 5000);
+    const interval = setInterval(fetch, 30_000);
     return () => clearInterval(interval);
   }, []);
 
@@ -156,13 +160,42 @@ export default function Dashboard(): React.JSX.Element {
   return (
     <div className="space-y-6">
       {/* Proxy Status */}
-      <div className="flex items-center gap-2 rounded-lg border border-slate-800 bg-slate-900/80 px-4 py-3">
-        <span
-          className={`inline-block h-2 w-2 rounded-full ${proxyRunning ? "bg-emerald-500" : "bg-red-500"}`}
-        />
-        <span className="text-sm text-slate-300">
-          {proxyRunning ? t("agents.proxyRunning") : t("agents.proxyStopped")}
-        </span>
+      <div className="rounded-lg border border-slate-800 bg-slate-900/80 px-4 py-3">
+        <div className="flex items-center gap-2">
+          <span
+            className={`inline-block h-2 w-2 rounded-full ${
+              proxy === null
+                ? "bg-slate-500"
+                : proxy.running
+                  ? "bg-emerald-500"
+                  : "bg-red-500"
+            }`}
+          />
+          <span className="text-sm text-slate-300">
+            {proxy === null
+              ? t("agents.proxyUnknown")
+              : proxy.running
+                ? t("agents.proxyRunning")
+                : t("agents.proxyStopped")}
+          </span>
+          {proxy?.running && proxy.port && (
+            <span className="text-xs text-slate-500">
+              :{proxy.port}
+              {proxy.pid && <> · PID {proxy.pid}</>}
+              {proxy.uptimeSecs != null && <> · {Math.floor(proxy.uptimeSecs / 60)}m up</>}
+            </span>
+          )}
+        </div>
+        {proxy?.running && (
+          <div className="mt-2 flex gap-4 text-xs text-slate-500">
+            <span>
+              {t("dashboard.healthy")}: <span className="text-emerald-400">{proxy.healthyChannels ?? "--"}</span>
+            </span>
+            <span>
+              {t("dashboard.total")}: <span className="text-slate-300">{proxy.totalChannels ?? "--"}</span>
+            </span>
+          </div>
+        )}
       </div>
 
       {/* Health Overview */}

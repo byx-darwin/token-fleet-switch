@@ -331,13 +331,6 @@ export interface CliDependency {
   required: boolean;
 }
 
-export interface AgentConfigSummary {
-  agentType: string;
-  displayName: string;
-  hooksInstalled: boolean;
-  projectCount: number;
-}
-
 // ── TimeRange ────────────────────────────────────────────────────────────────
 
 export interface TimeRange {
@@ -377,8 +370,9 @@ export async function deleteModel(id: string): Promise<void> {
 }
 
 /** List all models, optionally filtered by provider. */
-export async function listModels(providerId?: string): Promise<Model[]> {
-  return invoke<Model[]>("list_models", { providerId: providerId ?? null });
+/** List models. When `availableOnly` is true, only returns models with channel bindings. */
+export async function listModels(providerId?: string, availableOnly?: boolean): Promise<Model[]> {
+  return invoke<Model[]>("list_models", { providerId: providerId ?? null, availableOnly: availableOnly ?? null });
 }
 
 /** Create a new model under a provider. */
@@ -616,23 +610,6 @@ export interface ClaudeConfigResponse {
   rawContent: string; // Full file content (token redacted)
 }
 
-/** A model bound to a channel. */
-export interface ChannelModelInfo {
-  modelId: string;
-  clientName: string;
-  upstreamName: string;
-  protocols: string; // JSON array, e.g. `[{"protocol":"AnthropicMessages","path":"/an"}]`
-}
-
-/** An enabled channel with its bound models. */
-export interface AvailableChannel {
-  id: string;
-  name: string;
-  baseUrl: string;
-  healthStatus: string;
-  models: ChannelModelInfo[];
-}
-
 /** Reads the current Claude Code `~/.claude/settings.json` configuration. */
 export async function getClaudeCurrentSettings(): Promise<ClaudeConfigResponse> {
   return invoke<ClaudeConfigResponse>("get_claude_current_settings");
@@ -670,10 +647,6 @@ export async function applyDirectConfig(
   });
 }
 
-/** Lists all enabled channels with their bound models. */
-export async function listAvailableChannels(): Promise<AvailableChannel[]> {
-  return invoke<AvailableChannel[]>("list_available_channels");
-}
 
 // ── System Commands ──────────────────────────────────────────────────────────
 
@@ -699,7 +672,7 @@ export interface ProxyStatus {
   running: boolean;
   port?: number;
   pid?: number;
-  uptime?: number;
+  uptimeSecs?: number;
   healthyChannels?: number;
   totalChannels?: number;
 }

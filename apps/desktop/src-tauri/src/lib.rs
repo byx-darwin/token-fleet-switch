@@ -15,6 +15,8 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+use crate::sidecar::{SidecarConfig, SidecarManager};
+
 use chrono::Utc;
 use r2d2::Pool;
 use r2d2_sqlite::SqliteConnectionManager;
@@ -23,19 +25,19 @@ use serde::{Deserialize, Serialize};
 use tauri::{Manager, State};
 use token_fleet_switch_agent_config::{
     AgentManager, ClaudeConfigMode, ClaudeConfigResponse, ClaudeSettingsError, EnvCheckResult,
-    InstallConfig, InstallResult, generate_auth_token, read_claude_settings, write_claude_settings,
+    InstallConfig, InstallResult, generate_auth_token, get_config_paths, read_claude_settings,
+    write_claude_settings,
 };
 use token_fleet_switch_core::{
     AgentConfig, AgentType, BillingType, Channel, CostRecordRepo, Crud, HealthStatus, KeychainRepo,
-    Model, Protocol, Provider, QuotaPolicy, SessionMeta, SessionMetaRepo, SwitchLog, SwitchLogRepo,
-    TimeRange,
+    Protocol, QuotaPolicy, SessionMeta, SessionMetaRepo, SwitchLog, SwitchLogRepo, TimeRange,
     cost_analyzer::{CostAnalyzer, ProjectReport, RealtimeCost, TrendPoint},
     session_scanner::{AgentRoot, ScannedSession, SessionScanner},
 };
 use token_fleet_switch_keychain::PlatformKeychain;
 use token_fleet_switch_storage::{
-    SqliteAgentConfigRepo, SqliteChannelRepo, SqliteCostRecordRepo, SqliteModelRepo,
-    SqliteProviderRepo, SqliteSessionMetaRepo, SqliteSwitchLogRepo,
+    SqliteAgentConfigRepo, SqliteChannelRepo, SqliteCostRecordRepo, SqliteSessionMetaRepo,
+    SqliteSwitchLogRepo,
 };
 use tokio;
 use uuid::Uuid;
@@ -53,9 +55,11 @@ pub struct AppState {
     pub agent_manager: AgentManager,
     /// Session file scanner.
     pub scanner: SessionScanner,
-    /// Proxy listen port when running.
-    pub proxy_port: Arc<Mutex<Option<u16>>>,
-    /// Base URL for agent-proxy-rust Admin API.
+    /// Sidecar lifecycle manager (health checks, restart, cooldown).
+    pub sidecar: Arc<SidecarManager>,
+    /// Cancel sender for the health monitoring loop.
+    pub health_monitor_cancel: Arc<Mutex<Option<tokio::sync::oneshot::Sender<()>>>>,
+    /// Base URL for agent-proxy-rust Admin API (derived from sidecar config).
     pub admin_base_url: String,
     /// Admin API key for authenticating with the proxy sidecar.
     pub admin_key: String,
@@ -273,9 +277,9 @@ async fn get_health_status(state: State<'_, AppState>) -> Result<ProxyStatus, St
     };
     Ok(ProxyStatus {
         running: db_ok,
-        port: state.proxy_port.lock().unwrap().clone(),
-        pid: None,
-        uptime_secs: None,
+        port: Some(state.sidecar.config.port),
+        pid: state.sidecar.current_pid().await,
+        uptime_secs: state.sidecar.uptime_secs().await,
         healthy_channels: healthy,
         total_channels: total,
     })
@@ -328,82 +332,60 @@ async fn get_switch_logs_legacy(
 
 // ── Channel Commands ─────────────────────────────────────────────────────────
 
-/// Lists all AI model providers.
+/// Lists all AI model providers via Admin API.
 #[tauri::command]
 async fn list_providers(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
     if let Some(cached) = state.data_cache.get_providers_json() {
-        println!("[list_providers] cache hit");
         return Ok(cached);
     }
     let url = format!("{}/admin/providers", state.admin_base_url);
-    println!(
-        "[list_providers] GET {} (key={})",
-        url,
-        &state.admin_key[..8.min(state.admin_key.len())]
-    );
     let resp = state
         .http
         .get(&url)
         .header("x-admin-key", &state.admin_key)
         .send()
         .await
-        .map_err(|e| format!("Proxy unreachable: {e}"))?;
-    println!("[list_providers] HTTP {}", resp.status());
-    let text = resp.text().await.map_err(|e| format!("body read: {e}"))?;
-    println!(
-        "[list_providers] body[..200]: {}",
-        &text[..200.min(text.len())]
-    );
-    let body: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("JSON: {e}"))?;
+        .map_err(|e| format!("Admin API unreachable: {e}"))?;
+    let body: serde_json::Value = resp.json().await.map_err(|e| format!("JSON: {e}"))?;
     state.data_cache.set_providers_json(body.clone());
     Ok(body)
 }
 
-/// Creates a new AI model provider.
+/// Creates a new AI model provider via Admin API.
 #[tauri::command]
-async fn create_provider(name: String, state: State<'_, AppState>) -> Result<Provider, String> {
-    let repo = SqliteProviderRepo::new(state.db.clone());
-    let provider = Provider::new(&name).map_err(|e| e.to_string())?;
-    repo.create(provider).await.map_err(|e| e.to_string())
-}
-
-/// Deletes a provider by ID.
-#[tauri::command]
-async fn delete_provider(id: String, state: State<'_, AppState>) -> Result<bool, String> {
-    let repo = SqliteProviderRepo::new(state.db.clone());
-    let uid = Uuid::parse_str(&id).map_err(|e| format!("invalid UUID: {e}"))?;
-    repo.delete(uid).await.map_err(|e| e.to_string())?;
-    Ok(true)
-}
-
-/// Lists AI models, optionally filtered by provider.
-#[tauri::command]
-async fn list_models(
-    provider_id: Option<String>,
+async fn create_provider(
+    name: String,
     state: State<'_, AppState>,
 ) -> Result<serde_json::Value, String> {
-    let mut url = format!("{}/admin/models", state.admin_base_url);
-    if let Some(ref pid) = provider_id {
-        url.push_str(&format!("?provider_id={pid}"));
-    }
-    println!("[list_models] GET {}", url);
+    let url = format!("{}/admin/providers", state.admin_base_url);
     let resp = state
         .http
-        .get(&url)
+        .post(&url)
+        .header("x-admin-key", &state.admin_key)
+        .json(&serde_json::json!({"name": name}))
+        .send()
+        .await
+        .map_err(|e| format!("Admin API: {e}"))?;
+    state.data_cache.set_providers_json(serde_json::Value::Null); // invalidate cache
+    resp.json().await.map_err(|e| format!("JSON: {e}"))
+}
+
+/// Deletes a provider by ID via Admin API.
+#[tauri::command]
+async fn delete_provider(id: String, state: State<'_, AppState>) -> Result<bool, String> {
+    let url = format!("{}/admin/providers/{id}", state.admin_base_url);
+    state
+        .http
+        .delete(&url)
         .header("x-admin-key", &state.admin_key)
         .send()
         .await
-        .map_err(|e| format!("Proxy unreachable: {e}"))?;
-    println!("[list_models] HTTP {}", resp.status());
-    let text = resp.text().await.map_err(|e| format!("body read: {e}"))?;
-    println!(
-        "[list_models] body[..150]: {}",
-        &text[..150.min(text.len())]
-    );
-    Ok(serde_json::from_str(&text).map_err(|e| format!("JSON: {e}"))?)
+        .map_err(|e| format!("Admin API: {e}"))?;
+    state.data_cache.set_providers_json(serde_json::Value::Null);
+    Ok(true)
 }
 
-/// Creates a new AI model under a provider.
+/// Creates a new AI model under a provider via Admin API.
 #[tauri::command(rename_all = "camelCase")]
 async fn create_model(
     client_name: String,
@@ -412,29 +394,134 @@ async fn create_model(
     price_output: Option<f64>,
     context_window: Option<u64>,
     state: State<'_, AppState>,
-) -> Result<Model, String> {
-    let repo = SqliteModelRepo::new(state.db.clone());
-    let pid = Uuid::parse_str(&provider_id).map_err(|e| format!("invalid UUID: {e}"))?;
-    let mut model = Model::new(&client_name, pid).map_err(|e| e.to_string())?;
-    if let Some(p) = price_input {
-        model.price_input = p
-            .to_string()
-            .parse::<rust_decimal::Decimal>()
-            .unwrap_or_default();
-    }
-    if let Some(p) = price_output {
-        model.price_output = p
-            .to_string()
-            .parse::<rust_decimal::Decimal>()
-            .unwrap_or_default();
-    }
-    if let Some(c) = context_window {
-        model.context_window = c;
-    }
-    repo.create(model).await.map_err(|e| e.to_string())
+) -> Result<serde_json::Value, String> {
+    let url = format!("{}/admin/models", state.admin_base_url);
+    let resp = state
+        .http
+        .post(&url)
+        .header("x-admin-key", &state.admin_key)
+        .json(&serde_json::json!({
+            "clientName": client_name,
+            "providerId": provider_id,
+            "priceInput": price_input,
+            "priceOutput": price_output,
+            "contextWindow": context_window,
+        }))
+        .send()
+        .await
+        .map_err(|e| format!("Admin API: {e}"))?;
+    resp.json().await.map_err(|e| format!("JSON: {e}"))
 }
 
-/// Lists channels, optionally filtered by model (via Admin API).
+/// Deletes a model by ID via Admin API.
+#[tauri::command]
+async fn delete_model(id: String, state: State<'_, AppState>) -> Result<bool, String> {
+    let url = format!("{}/admin/models/{id}", state.admin_base_url);
+    state
+        .http
+        .delete(&url)
+        .header("x-admin-key", &state.admin_key)
+        .send()
+        .await
+        .map_err(|e| format!("Admin API: {e}"))?;
+    Ok(true)
+}
+
+/// Lists AI models via Admin API, optionally filtered by provider.
+///
+/// When `available_only` is true, returns only models that have at least one
+/// channel binding in `model_mappings` (i.e., actually usable for routing).
+#[tauri::command(rename_all = "camelCase")]
+async fn list_models(
+    provider_id: Option<String>,
+    available_only: Option<bool>,
+    state: State<'_, AppState>,
+) -> Result<serde_json::Value, String> {
+    let base = &state.admin_base_url;
+    let key = &state.admin_key;
+    let mut url = format!("{base}/admin/models");
+    if let Some(ref pid) = provider_id {
+        url.push_str(&format!("?provider_id={pid}"));
+    }
+
+    if available_only == Some(true) {
+        // Fetch both models and mappings, cross-reference
+        // Fetch models, mappings, and channels in parallel
+        let (models_resp, mappings_resp, channels_resp) = tokio::join!(
+            state.http.get(&url).header("x-admin-key", key).send(),
+            state
+                .http
+                .get(format!("{base}/admin/model-mappings"))
+                .header("x-admin-key", key)
+                .send(),
+            state
+                .http
+                .get(format!("{base}/admin/channels"))
+                .header("x-admin-key", key)
+                .send(),
+        );
+
+        let models: Vec<serde_json::Value> = models_resp
+            .map_err(|e| format!("Admin API: {e}"))?
+            .json()
+            .await
+            .unwrap_or_default();
+        let mappings: Vec<serde_json::Value> = mappings_resp
+            .map_err(|e| format!("Admin API: {e}"))?
+            .json()
+            .await
+            .unwrap_or_default();
+        let channels: Vec<serde_json::Value> = channels_resp
+            .map_err(|e| format!("Admin API: {e}"))?
+            .json()
+            .await
+            .unwrap_or_default();
+
+        // Only consider enabled + healthy channels
+        let healthy_channel_ids: std::collections::HashSet<String> = channels
+            .iter()
+            .filter(|ch| {
+                ch["enabled"].as_bool().unwrap_or(true)
+                    && ch["healthStatus"].as_str().unwrap_or("") == "Healthy"
+            })
+            .filter_map(|ch| ch["id"].as_str().map(String::from))
+            .collect();
+
+        // Collect model names bound to healthy channels
+        let bound: std::collections::HashSet<String> = mappings
+            .iter()
+            .filter(|m| {
+                m["channelId"]
+                    .as_str()
+                    .is_some_and(|cid| healthy_channel_ids.contains(cid))
+            })
+            .filter_map(|m| m["clientName"].as_str().map(String::from))
+            .collect();
+
+        let filtered: Vec<&serde_json::Value> = models
+            .iter()
+            .filter(|m| {
+                m["clientName"]
+                    .as_str()
+                    .is_some_and(|n| bound.contains(n))
+            })
+            .collect();
+        Ok(serde_json::Value::Array(
+            filtered.into_iter().cloned().collect(),
+        ))
+    } else {
+        let resp = state
+            .http
+            .get(&url)
+            .header("x-admin-key", key)
+            .send()
+            .await
+            .map_err(|e| format!("Admin API unreachable: {e}"))?;
+        resp.json().await.map_err(|e| format!("JSON: {e}"))
+    }
+}
+
+/// Lists channels via Admin API, optionally filtered by model.
 #[tauri::command]
 async fn list_channels(
     model_id: Option<String>,
@@ -449,35 +536,23 @@ async fn list_channels(
     if let Some(ref mid) = model_id {
         url.push_str(&format!("?model_id={mid}"));
     }
-    println!("[list_channels] GET {}", url);
     let resp = state
         .http
         .get(&url)
         .header("x-admin-key", &state.admin_key)
         .send()
         .await
-        .map_err(|e| format!("Proxy unreachable: {e}"))?;
-    let status = resp.status();
-    println!("[list_channels] HTTP {}", status);
-    let text = resp.text().await.map_err(|e| format!("body read: {e}"))?;
-    println!(
-        "[list_channels] body[..150]: {}",
-        &text[..150.min(text.len())]
-    );
-    let body: serde_json::Value = serde_json::from_str(&text).map_err(|e| {
-        format!(
-            "Invalid JSON from proxy (HTTP {status}): {e}. Is agent-proxy-rust running with the \
-             same AGENT_PROXY_ADMIN_KEY?"
-        )
-    })?;
+        .map_err(|e| format!("Admin API unreachable: {e}"))?;
+    let body: serde_json::Value = resp.json().await.map_err(|e| format!("JSON: {e}"))?;
     if model_id.is_none() {
         state.data_cache.set_channels_json(body.clone());
     }
     Ok(body)
 }
 
-/// Creates a new channel.
+/// Creates a new channel via Admin API.
 #[tauri::command]
+#[allow(unused_variables)]
 async fn create_channel(
     model_id: String,
     name: String,
@@ -489,44 +564,38 @@ async fn create_channel(
     monthly_quota: Option<u64>,
     quota_policy: Option<String>,
     state: State<'_, AppState>,
-) -> Result<Channel, String> {
-    let repo = SqliteChannelRepo::new(state.db.clone());
-    let _mid = Uuid::parse_str(&model_id).map_err(|e| format!("invalid UUID: {e}"))?;
+) -> Result<serde_json::Value, String> {
+    let url = format!("{}/admin/channels", state.admin_base_url);
+    let resp = state
+        .http
+        .post(&url)
+        .header("x-admin-key", &state.admin_key)
+        .json(&serde_json::json!({
+            "name": name,
+            "baseUrl": base_url,
+            "apiKey": api_key,
+            "protocol": protocol,
+            "billingType": billing_type,
+            "priority": priority,
+            "monthlyQuota": monthly_quota,
+            "quotaPolicy": quota_policy,
+        }))
+        .send()
+        .await
+        .map_err(|e| format!("Admin API: {e}"))?;
+    state.data_cache.set_channels_json(serde_json::Value::Null);
+    let result: serde_json::Value = resp.json().await.map_err(|e| format!("JSON: {e}"))?;
 
-    let proto = match protocol.to_lowercase().as_str() {
-        "openai_chat" | "openaichat" => Protocol::OpenaiChat,
-        "openai_responses" | "openairesponses" => Protocol::OpenaiResponses,
-        _ => Protocol::AnthropicMessages,
-    };
-    let bt = match billing_type.to_lowercase().as_str() {
-        "flat_fee" | "flatfee" | "subscription" => BillingType::FlatFee,
-        _ => BillingType::Metered,
-    };
-
-    let mut channel =
-        Channel::new(name, base_url, proto, bt, priority).map_err(|e| e.to_string())?;
-
-    // Store API key in keychain, save channel ID as reference
-    let key_ref = channel.id.to_string();
+    // Store API key in keychain for direct mode use (key_ref = channel_id)
     if !api_key.is_empty() {
-        state
-            .keychain
-            .store(&key_ref, SecretString::from(api_key.as_str()))
-            .await
-            .map_err(|e| format!("failed to store API key in keychain: {e}"))?;
+        if let Some(ch_id) = result["id"].as_str() {
+            let _ = (&*state.keychain)
+                .store(ch_id, SecretString::from(api_key))
+                .await;
+        }
     }
-    channel.api_key_ref = key_ref;
 
-    if let Some(q) = monthly_quota {
-        channel.monthly_quota = Some(q);
-    }
-    if let Some(ref qp) = quota_policy {
-        channel.quota_policy = match qp.as_str() {
-            "Block" => QuotaPolicy::Block,
-            _ => QuotaPolicy::FallbackToMetered,
-        };
-    }
-    repo.create(channel).await.map_err(|e| e.to_string())
+    Ok(result)
 }
 
 /// Updates an existing channel's configuration.
@@ -580,50 +649,41 @@ async fn update_channel(
     Ok(result)
 }
 
-/// Deletes a model by ID.
-#[tauri::command]
-async fn delete_model(id: String, state: State<'_, AppState>) -> Result<bool, String> {
-    let repo = SqliteModelRepo::new(state.db.clone());
-    let mid = Uuid::parse_str(&id).map_err(|e| format!("invalid UUID: {e}"))?;
-    repo.delete(mid).await.map_err(|e| e.to_string())?;
-    Ok(true)
-}
-
-/// Deletes a channel by ID.
+/// Deletes a channel by ID via Admin API.
 #[tauri::command]
 async fn delete_channel(id: String, state: State<'_, AppState>) -> Result<bool, String> {
-    let repo = SqliteChannelRepo::new(state.db.clone());
-    let cid = Uuid::parse_str(&id).map_err(|e| format!("invalid UUID: {e}"))?;
-
-    // Delete keychain entry before removing from database
-    if let Some(ch) = repo.find_by_id(cid).await.map_err(|e| e.to_string())? {
-        if !ch.api_key_ref.is_empty() {
-            let _ = state.keychain.delete(&ch.api_key_ref).await;
-        }
-    }
-
-    repo.delete(cid).await.map_err(|e| e.to_string())?;
+    let url = format!("{}/admin/channels/{id}", state.admin_base_url);
+    state
+        .http
+        .delete(&url)
+        .header("x-admin-key", &state.admin_key)
+        .send()
+        .await
+        .map_err(|e| format!("Admin API: {e}"))?;
+    state.data_cache.set_channels_json(serde_json::Value::Null);
     Ok(true)
 }
 
-/// Reorders the channel priority chain for a model.
+/// Reorders channels via Admin API (batch priority update).
 #[tauri::command(rename_all = "camelCase")]
 async fn reorder_channels(
-    model_id: String,
+    _model_id: String,
     channel_ids: Vec<String>,
     state: State<'_, AppState>,
 ) -> Result<bool, String> {
-    let repo = SqliteChannelRepo::new(state.db.clone());
-    let _mid = Uuid::parse_str(&model_id).map_err(|e| format!("invalid UUID: {e}"))?;
-
-    for (i, cid_str) in channel_ids.iter().enumerate() {
-        let cid = Uuid::parse_str(cid_str).map_err(|e| format!("invalid UUID: {e}"))?;
-        if let Some(mut ch) = repo.find_by_id(cid).await.map_err(|e| e.to_string())? {
-            ch.priority = i as u32;
-            repo.update(ch).await.map_err(|e| e.to_string())?;
-        }
+    let base = &state.admin_base_url;
+    let key = &state.admin_key;
+    for (i, cid) in channel_ids.iter().enumerate() {
+        let url = format!("{base}/admin/channels/{cid}");
+        let _ = state
+            .http
+            .put(&url)
+            .header("x-admin-key", key)
+            .json(&serde_json::json!({"priority": i}))
+            .send()
+            .await;
     }
-
+    state.data_cache.set_channels_json(serde_json::Value::Null);
     Ok(true)
 }
 
@@ -731,7 +791,7 @@ async fn list_channel_models(
     Ok(bindings)
 }
 
-/// Updates a channel-model binding (pricing, protocols).
+/// Updates a channel-model binding via Admin API.
 #[tauri::command(rename_all = "camelCase")]
 async fn update_channel_model(
     channel_id: String,
@@ -742,79 +802,50 @@ async fn update_channel_model(
     protocols: Option<String>,
     upstream_name: Option<String>,
     state: State<'_, AppState>,
-) -> Result<ChannelModelBinding, String> {
-    let conn = state.db.get().map_err(|e| e.to_string())?;
-    if let Some(ref u) = upstream_name {
-        conn.execute(
-            "UPDATE channel_models SET upstream_name = ?1 WHERE channel_id = ?2 AND model_id = ?3",
-            r2d2_sqlite::rusqlite::params![u, channel_id, model_id],
-        )
-        .map_err(|e| e.to_string())?;
-    }
-    if let Some(p) = price_input {
-        conn.execute(
-            "UPDATE channel_models SET price_input = ?1 WHERE channel_id = ?2 AND model_id = ?3",
-            r2d2_sqlite::rusqlite::params![p, channel_id, model_id],
-        )
-        .map_err(|e| e.to_string())?;
-    }
-    if let Some(p) = price_output {
-        conn.execute(
-            "UPDATE channel_models SET price_output = ?1 WHERE channel_id = ?2 AND model_id = ?3",
-            r2d2_sqlite::rusqlite::params![p, channel_id, model_id],
-        )
-        .map_err(|e| e.to_string())?;
-    }
-    if let Some(ref c) = currency {
-        conn.execute(
-            "UPDATE channel_models SET currency = ?1 WHERE channel_id = ?2 AND model_id = ?3",
-            r2d2_sqlite::rusqlite::params![c, channel_id, model_id],
-        )
-        .map_err(|e| e.to_string())?;
-    }
-    if let Some(ref p) = protocols {
-        conn.execute(
-            "UPDATE channel_models SET protocols = ?1 WHERE channel_id = ?2 AND model_id = ?3",
-            r2d2_sqlite::rusqlite::params![p, channel_id, model_id],
-        )
-        .map_err(|e| e.to_string())?;
-    }
-    conn.query_row(
-        "SELECT channel_id, model_id, upstream_name, protocols, price_input, price_output, \
-         currency FROM channel_models WHERE channel_id = ?1 AND model_id = ?2",
-        r2d2_sqlite::rusqlite::params![channel_id, model_id],
-        |row| {
-            Ok(ChannelModelBinding {
-                channel_id: row.get(0)?,
-                model_id: row.get(1)?,
-                upstream_name: row.get(2)?,
-                protocols: row.get(3)?,
-                price_input: row.get(4)?,
-                price_output: row.get(5)?,
-                currency: row.get(6)?,
-            })
-        },
-    )
-    .map_err(|e| e.to_string())
+) -> Result<serde_json::Value, String> {
+    let url = format!(
+        "{}/admin/model-mappings/{}/{}",
+        state.admin_base_url, channel_id, model_id
+    );
+    let resp = state
+        .http
+        .put(&url)
+        .header("x-admin-key", &state.admin_key)
+        .json(&serde_json::json!({
+            "priceInput": price_input,
+            "priceOutput": price_output,
+            "currency": currency,
+            "protocols": protocols,
+            "upstreamName": upstream_name,
+        }))
+        .send()
+        .await
+        .map_err(|e| format!("Admin API: {e}"))?;
+    resp.json().await.map_err(|e| format!("JSON: {e}"))
 }
 
-/// Deletes a channel-model binding.
+/// Deletes a channel-model binding via Admin API.
 #[tauri::command(rename_all = "camelCase")]
 async fn delete_channel_model(
     channel_id: String,
     model_id: String,
     state: State<'_, AppState>,
 ) -> Result<bool, String> {
-    let conn = state.db.get().map_err(|e| e.to_string())?;
-    conn.execute(
-        "DELETE FROM channel_models WHERE channel_id = ?1 AND model_id = ?2",
-        r2d2_sqlite::rusqlite::params![channel_id, model_id],
-    )
-    .map_err(|e| e.to_string())?;
+    let url = format!(
+        "{}/admin/model-mappings/{}/{}",
+        state.admin_base_url, channel_id, model_id
+    );
+    state
+        .http
+        .delete(&url)
+        .header("x-admin-key", &state.admin_key)
+        .send()
+        .await
+        .map_err(|e| format!("Admin API: {e}"))?;
     Ok(true)
 }
 
-/// Creates a new channel-model binding.
+/// Creates a new channel-model binding via Admin API.
 #[tauri::command(rename_all = "camelCase")]
 async fn create_channel_model(
     channel_id: String,
@@ -825,45 +856,81 @@ async fn create_channel_model(
     currency: String,
     protocols: String,
     state: State<'_, AppState>,
-) -> Result<ChannelModelBinding, String> {
-    let conn = state.db.get().map_err(|e| e.to_string())?;
-    conn.execute(
-        "INSERT OR REPLACE INTO channel_models (channel_id, model_id, upstream_name, protocols, \
-         price_input, price_output, currency) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-        r2d2_sqlite::rusqlite::params![
-            channel_id,
-            model_id,
-            upstream_name,
-            protocols,
-            price_input,
-            price_output,
-            currency
-        ],
-    )
-    .map_err(|e| e.to_string())?;
-    Ok(ChannelModelBinding {
-        channel_id,
-        model_id,
-        upstream_name,
-        protocols,
-        price_input,
-        price_output,
-        currency,
-    })
+) -> Result<serde_json::Value, String> {
+    let url = format!("{}/admin/model-mappings", state.admin_base_url);
+    let resp = state
+        .http
+        .post(&url)
+        .header("x-admin-key", &state.admin_key)
+        .json(&serde_json::json!({
+            "channelId": channel_id,
+            "modelId": model_id,
+            "upstreamName": upstream_name,
+            "priceInput": price_input,
+            "priceOutput": price_output,
+            "currency": currency,
+            "protocols": protocols,
+        }))
+        .send()
+        .await
+        .map_err(|e| format!("Admin API: {e}"))?;
+    resp.json().await.map_err(|e| format!("JSON: {e}"))
 }
 
-/// Tests connectivity to a channel's upstream API (mock — needs HTTP client).
+/// Tests connectivity to a channel's upstream API by sending an actual HTTP request.
 #[tauri::command(rename_all = "camelCase")]
 async fn test_channel_connection(
     id: String,
     state: State<'_, AppState>,
 ) -> Result<ConnectionTestResult, String> {
-    let _ = (id, state);
-    Ok(ConnectionTestResult {
-        success: true,
-        latency_ms: 42,
-        message: "Connection successful (mock)".into(),
-    })
+    let cid = Uuid::parse_str(&id).map_err(|e| format!("invalid channel ID: {e}"))?;
+    let channel_repo = token_fleet_switch_storage::SqliteChannelRepo::new(state.db.clone());
+    let channel = channel_repo
+        .find_by_id(cid)
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "channel not found".to_string())?;
+
+    if !channel.enabled {
+        return Ok(ConnectionTestResult {
+            success: false,
+            latency_ms: 0,
+            message: "Channel is disabled".into(),
+        });
+    }
+
+    let start = std::time::Instant::now();
+    let result = state
+        .http
+        .get(&channel.base_url)
+        .timeout(std::time::Duration::from_secs(10))
+        .send()
+        .await;
+    let latency_ms = start.elapsed().as_millis() as u64;
+
+    match result {
+        Ok(resp) => {
+            let status = resp.status();
+            if status.is_success() || status.is_redirection() {
+                Ok(ConnectionTestResult {
+                    success: true,
+                    latency_ms,
+                    message: format!("HTTP {status} — reachable"),
+                })
+            } else {
+                Ok(ConnectionTestResult {
+                    success: false,
+                    latency_ms,
+                    message: format!("HTTP {status} — unexpected response"),
+                })
+            }
+        }
+        Err(e) => Ok(ConnectionTestResult {
+            success: false,
+            latency_ms,
+            message: format!("Connection failed: {e}"),
+        }),
+    }
 }
 
 // ── Cost Commands ────────────────────────────────────────────────────────────
@@ -1000,13 +1067,14 @@ async fn get_cost_trend(
 
 // ── Agent Commands ───────────────────────────────────────────────────────────
 
-/// Lists all agent configurations.
+/// Lists all agent configurations. Falls back to scanning local config files
+/// when the database has no records yet (first launch).
 #[tauri::command]
 async fn list_agent_configs(state: State<'_, AppState>) -> Result<Vec<AgentConfigSummary>, String> {
     let repo = SqliteAgentConfigRepo::new(state.db.clone());
     let configs = repo.list_all().await.map_err(|e| e.to_string())?;
 
-    // Group by agent type to compute project_count
+    // Group DB records by agent type
     let mut type_counts: HashMap<AgentType, u32> = HashMap::new();
     let mut type_hooks: HashMap<AgentType, bool> = HashMap::new();
     for cfg in &configs {
@@ -1015,6 +1083,41 @@ async fn list_agent_configs(state: State<'_, AppState>) -> Result<Vec<AgentConfi
             .entry(cfg.agent_type)
             .and_modify(|v| *v = *v || cfg.hooks_installed)
             .or_insert(cfg.hooks_installed);
+    }
+
+    // If DB is empty, scan local config files to discover existing agents
+    if configs.is_empty() {
+        let all_agents = [
+            AgentType::ClaudeCode,
+            AgentType::Cursor,
+            AgentType::Windsurf,
+            AgentType::Cline,
+            AgentType::KiloCode,
+            AgentType::Antigravity,
+            AgentType::Augment,
+            AgentType::GeminiCli,
+            AgentType::Copilot,
+            AgentType::OpenCode,
+            AgentType::Hermes,
+            AgentType::Pi,
+            AgentType::Codex,
+            AgentType::Openclaw,
+        ];
+        for agent in all_agents {
+            let paths = get_config_paths(agent);
+            // Agent is "discovered" if at least one config file exists on disk
+            let discovered = paths.iter().any(|p| p.exists());
+            // Check if hooks are installed
+            let hooks_path = paths
+                .first()
+                .and_then(|p| p.parent())
+                .map(|d| d.join("hooks.json"));
+            let hooks_installed = hooks_path.is_some_and(|p| p.exists());
+            if discovered {
+                type_counts.entry(agent).or_insert(1);
+                type_hooks.entry(agent).or_insert(hooks_installed);
+            }
+        }
     }
 
     let mut summaries: Vec<AgentConfigSummary> = type_counts
@@ -1622,37 +1725,130 @@ async fn start_proxy(
     _app: tauri::AppHandle,
     state: State<'_, AppState>,
 ) -> Result<ProxyStatus, String> {
-    // Stub: real sidecar spawning is deferred to Step 12 full integration.
-    // Currently returns static status — all channel/cost data comes from direct SQLite.
-    let port = *state.proxy_port.lock().unwrap();
+    let sidecar = &state.sidecar;
+
+    // If permanently stopped, refuse to start
+    if sidecar.is_stopped() {
+        return Err("proxy has been permanently stopped due to repeated failures".to_string());
+    }
+
+    // If already running, return current status
+    if sidecar.is_running().await {
+        let port = sidecar.config.port;
+        let pid = sidecar.current_pid().await;
+        let uptime = sidecar.uptime_secs().await;
+        return Ok(ProxyStatus {
+            running: true,
+            port: Some(port),
+            pid,
+            uptime_secs: uptime,
+            healthy_channels: 0,
+            total_channels: 0,
+        });
+    }
+
+    // Spawn the sidecar process
+    sidecar
+        .spawn(&state.admin_key)
+        .await
+        .map_err(|e| format!("Failed to start proxy: {e}"))?;
+
+    // Launch health monitoring loop
+    let cancel_tx = sidecar.spawn_health_monitor(state.http.clone(), state.admin_key.clone());
+    *state
+        .health_monitor_cancel
+        .lock()
+        .map_err(|e| format!("mutex poisoned: {e}"))? = Some(cancel_tx);
+
+    let port = sidecar.config.port;
+    let pid = sidecar.current_pid().await;
+
+    tracing::info!("proxy started on port {port}, pid={pid:?}");
+
     Ok(ProxyStatus {
         running: true,
-        port,
-        pid: None,
-        uptime_secs: None,
+        port: Some(port),
+        pid,
+        uptime_secs: Some(0),
         healthy_channels: 0,
         total_channels: 0,
     })
 }
 
-/// Stops the proxy (stub — no real process management yet).
+/// Stops the proxy sidecar process gracefully.
 #[tauri::command]
 async fn stop_proxy(state: State<'_, AppState>) -> Result<bool, String> {
-    tracing::info!("stop_proxy called (stub mode)");
-    *state.proxy_port.lock().unwrap() = None;
+    // Cancel health monitor
+    if let Some(cancel_tx) = state
+        .health_monitor_cancel
+        .lock()
+        .map_err(|e| format!("mutex poisoned: {e}"))?
+        .take()
+    {
+        let _ = cancel_tx.send(());
+    }
+
+    state.sidecar.kill().await;
+    tracing::info!("proxy stopped");
     Ok(true)
 }
 
 /// Returns the current proxy sidecar status.
 #[tauri::command]
 async fn get_proxy_status(state: State<'_, AppState>) -> Result<ProxyStatus, String> {
+    let sidecar = &state.sidecar;
+
+    if sidecar.is_stopped() {
+        return Ok(ProxyStatus {
+            running: false,
+            port: None,
+            pid: None,
+            uptime_secs: None,
+            healthy_channels: 0,
+            total_channels: 0,
+        });
+    }
+
+    let running = sidecar.is_running().await;
+    let port = if running {
+        Some(sidecar.config.port)
+    } else {
+        None
+    };
+    let pid = sidecar.current_pid().await;
+    let uptime = sidecar.uptime_secs().await;
+
+    // Query /admin/health for channel stats (best-effort)
+    let (healthy, total) = if running {
+        let health_result = state
+            .http
+            .get(&sidecar.health_url())
+            .header("x-admin-key", &state.admin_key)
+            .timeout(std::time::Duration::from_millis(2_000))
+            .send()
+            .await;
+        match health_result {
+            Ok(resp) => match resp.json::<serde_json::Value>().await {
+                Ok(json) => {
+                    let h = json["healthy_channels"].as_u64().unwrap_or(0) as u32;
+                    let t = json["total_channels"].as_u64().unwrap_or(0) as u32;
+                    (h, t)
+                }
+                Err(_) => (0, 0),
+            },
+            Err(_) => (0, 0),
+        }
+    } else {
+        (0, 0)
+    };
+
     Ok(ProxyStatus {
-        running: true,
-        port: *state.proxy_port.lock().unwrap(),
-        pid: None,
-        uptime_secs: None,
-        healthy_channels: 0,
-        total_channels: 0,
+        running,
+        port,
+        pid,
+        uptime_secs: uptime,
+        healthy_channels: healthy,
+        total_channels: total,
     })
 }
 
@@ -1749,11 +1945,7 @@ async fn apply_proxy_config(
         return Err("model name is required".to_string());
     }
 
-    let port = *state
-        .proxy_port
-        .lock()
-        .map_err(|e| format!("mutex poisoned: {e}"))?;
-    let port = port.unwrap_or(4000);
+    let port = state.sidecar.config.port;
 
     let auth_token = generate_auth_token();
 
@@ -1791,54 +1983,72 @@ async fn apply_direct_config(
         return Err("model name is required".to_string());
     }
 
-    let cid = Uuid::parse_str(&channel_id).map_err(|e| format!("invalid channel ID: {e}"))?;
-
-    // Get channel from database
-    let channel_repo = token_fleet_switch_storage::SqliteChannelRepo::new(state.db.clone());
-    let channel = channel_repo
-        .find_by_id(cid)
+    // Get channel from Admin API
+    let base = &state.admin_base_url;
+    let key = &state.admin_key;
+    let ch_url = format!("{base}/admin/channels/{channel_id}");
+    let ch_resp = state
+        .http
+        .get(&ch_url)
+        .header("x-admin-key", key)
+        .send()
         .await
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| "channel not found".to_string())?;
+        .map_err(|e| format!("Admin API: {e}"))?;
+    let ch: serde_json::Value = ch_resp.json().await.map_err(|e| format!("JSON: {e}"))?;
 
-    if !channel.enabled {
-        return Err(format!("channel '{}' is disabled", channel.name));
+    let enabled = ch["enabled"].as_bool().unwrap_or(true);
+    if !enabled {
+        return Err(format!(
+            "channel '{}' is disabled",
+            ch["name"].as_str().unwrap_or("unknown")
+        ));
     }
 
-    // Resolve API key from keychain — never falls back to plaintext api_key_ref
-    let api_key = resolve_channel_api_key(&*state.keychain, &channel.api_key_ref).await?;
+    let base_url = ch["baseUrl"]
+        .as_str()
+        .or_else(|| ch["url"].as_str())
+        .unwrap_or("")
+        .to_string();
 
-    // Look up upstream model name from channel_models binding
-    let conn = state.db.get().map_err(|e| e.to_string())?;
-    let upstream_name: Option<String> = conn
-        .query_row(
-            "SELECT upstream_name FROM channel_models WHERE channel_id = ?1 AND model_id = ?2",
-            r2d2_sqlite::rusqlite::params![channel_id, model],
-            |row| row.get(0),
-        )
-        .ok();
+    // Look up upstream_name from model-mappings
+    let mp_url = format!("{base}/admin/model-mappings");
+    let mp_resp = state
+        .http
+        .get(&mp_url)
+        .header("x-admin-key", key)
+        .send()
+        .await
+        .map_err(|e| format!("Admin API: {e}"))?;
+    let mappings: Vec<serde_json::Value> = mp_resp.json().await.unwrap_or_default();
 
-    let model_name = upstream_name.unwrap_or(model);
+    let binding = mappings.iter().find(|m| {
+        m["channelId"].as_str() == Some(&channel_id)
+            && (m["clientName"].as_str() == Some(&model)
+                || m["upstreamName"].as_str() == Some(&model))
+    });
 
-    // Extract path from protocols (e.g. `[{"protocol":"AnthropicMessages","path":"/v1/messages"}]`)
-    let path: String = conn
-        .query_row(
-            "SELECT protocols FROM channel_models WHERE channel_id = ?1 AND protocols LIKE \
-             '%AnthropicMessages%' LIMIT 1",
-            r2d2_sqlite::rusqlite::params![channel_id],
-            |row| row.get::<_, String>(0),
-        )
-        .ok()
-        .and_then(|p| serde_json::from_str::<serde_json::Value>(&p).ok())
+    let model_name = binding
+        .and_then(|m| m["upstreamName"].as_str())
+        .unwrap_or(&model)
+        .to_string();
+
+    // Extract AnthropicMessages path from the binding's protocols
+    let path = binding
+        .and_then(|m| m["protocols"].as_str())
+        .and_then(|p| serde_json::from_str::<serde_json::Value>(p).ok())
         .and_then(|v| v.as_array().cloned())
         .and_then(|arr| {
-            arr.into_iter()
-                .find(|v| v.get("protocol").and_then(|p| p.as_str()) == Some("AnthropicMessages"))
+            arr.into_iter().find(|v| {
+                v.get("protocol").and_then(|p| p.as_str()) == Some("AnthropicMessages")
+            })
         })
         .and_then(|v| v.get("path").and_then(|p| p.as_str().map(String::from)))
         .unwrap_or_default();
 
-    let full_base_url = format!("{}{}", channel.base_url, path);
+    let full_base_url = format!("{base_url}{path}");
+
+    // Resolve API key from keychain (key_ref = channel_id)
+    let api_key = resolve_channel_api_key(&*state.keychain, &channel_id).await?;
 
     let mode = ClaudeConfigMode::Direct {
         base_url: full_base_url,
@@ -1852,69 +2062,6 @@ async fn apply_direct_config(
     write_claude_settings(&mode).map_err(|e| format!("Failed to write settings: {e}"))?;
 
     read_claude_settings().map_err(|e| format!("Settings written but read failed: {e}"))
-}
-
-/// Lists all enabled channels with their bound models.
-#[tauri::command(rename_all = "camelCase")]
-async fn list_available_channels(
-    state: State<'_, AppState>,
-) -> Result<Vec<AvailableChannel>, String> {
-    let channel_repo = token_fleet_switch_storage::SqliteChannelRepo::new(state.db.clone());
-
-    // Get all enabled channels
-    let all_channels = channel_repo.list_all().await.map_err(|e| e.to_string())?;
-    let enabled: Vec<_> = all_channels.into_iter().filter(|ch| ch.enabled).collect();
-
-    let conn = state.db.get().map_err(|e| e.to_string())?;
-
-    let mut result = Vec::new();
-    for ch in enabled {
-        // Get models bound to this channel
-        let mut stmt = conn
-            .prepare(
-                "SELECT cm.model_id, m.client_name, cm.upstream_name, cm.protocols FROM \
-                 channel_models cm JOIN models m ON cm.model_id = m.id WHERE cm.channel_id = ?1 \
-                 ORDER BY m.client_name",
-            )
-            .map_err(|e| e.to_string())?;
-
-        let models: Vec<ChannelModelInfo> = stmt
-            .query_map(r2d2_sqlite::rusqlite::params![ch.id.to_string()], |row| {
-                Ok(ChannelModelInfo {
-                    model_id: row.get(0)?,
-                    client_name: row.get(1)?,
-                    upstream_name: row.get(2)?,
-                    protocols: row.get(3)?,
-                })
-            })
-            .map_err(|e| e.to_string())?
-            .collect::<std::result::Result<Vec<_>, _>>()
-            .map_err(|e| e.to_string())?;
-
-        // Skip channels that don't support Claude protocol
-        let supports_claude = models
-            .iter()
-            .any(|m| m.protocols.contains("AnthropicMessages"));
-        if !supports_claude {
-            continue;
-        }
-
-        let health = match ch.health_status {
-            token_fleet_switch_core::HealthStatus::Healthy => "Healthy",
-            token_fleet_switch_core::HealthStatus::Degraded => "Degraded",
-            token_fleet_switch_core::HealthStatus::Cooldown => "Cooldown",
-            token_fleet_switch_core::HealthStatus::Unavailable => "Unavailable",
-        };
-        result.push(AvailableChannel {
-            id: ch.id.to_string(),
-            name: ch.name,
-            base_url: ch.base_url,
-            health_status: health.to_string(),
-            models,
-        });
-    }
-
-    Ok(result)
 }
 
 // ── Settings Commands ─────────────────────────────────────────────────────
@@ -2102,6 +2249,35 @@ pub fn run() {
                 eprintln!("[seed] FAILED: {e}");
             }
 
+            let sidecar_binary = std::env::var("AGENT_PROXY_BINARY")
+                .map(std::path::PathBuf::from)
+                .unwrap_or_else(|_| {
+                    // Dev: CARGO_MANIFEST_DIR = …/token-fleet-switch/apps/desktop/src-tauri
+                    // Go up 5 levels to reach TokenFleet-AI/, then into agent-proxy-rust
+                    let mut p = std::path::PathBuf::from(
+                        std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default(),
+                    );
+                    p.push("../../../../agent-proxy-rust/target/debug/agent-proxy-rust-server");
+                    p
+                });
+
+            let sidecar_config = SidecarConfig {
+                port: 11837,
+                // Sidecar uses its own database (schema differs from token-fleet-switch)
+                db_path: db_dir.join("agent-proxy.db"),
+                binary_path: sidecar_binary,
+                ..SidecarConfig::default()
+            };
+            let admin_base_url = format!("http://127.0.0.1:{}", sidecar_config.port);
+            let sidecar = Arc::new(SidecarManager::new(sidecar_config));
+
+            let admin_key = std::env::var("AGENT_PROXY_ADMIN_KEY")
+                .unwrap_or_else(|_| "token-fleet-switch-dev-key".into());
+
+            let health_monitor_cancel: Arc<Mutex<Option<tokio::sync::oneshot::Sender<()>>>> =
+                Arc::new(Mutex::new(None));
+            let health_monitor_cancel_for_startup = health_monitor_cancel.clone();
+
             app.manage(AppState {
                 db: Arc::new(pool),
                 keychain: Arc::new(PlatformKeychain::new("com.tokenfleet.switch")),
@@ -2113,13 +2289,56 @@ pub fn run() {
                         AgentRoot::new(home.join(".claude/projects"), vec!["jsonl".to_string()]),
                     )
                 },
-                proxy_port: Arc::new(Mutex::new(None)),
-                admin_base_url: format!("http://127.0.0.1:{}", 11837),
-                admin_key: std::env::var("AGENT_PROXY_ADMIN_KEY")
-                    .unwrap_or_else(|_| "token-fleet-switch-dev-key".into()),
+                sidecar: sidecar.clone(),
+                health_monitor_cancel,
+                admin_base_url: admin_base_url.clone(),
+                admin_key: admin_key.clone(),
                 http: reqwest::Client::new(),
                 data_cache: Arc::new(DataCache::default()),
             });
+
+            // Auto-start sidecar in a dedicated thread (Tauri setup is sync, no tokio ctx)
+            let sidecar_for_thread = sidecar.clone();
+            let admin_key_for_thread = admin_key.clone();
+            let admin_url_for_thread = admin_base_url.clone();
+            std::thread::spawn(move || {
+                let rt = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .expect("tokio runtime for sidecar startup");
+                rt.block_on(async {
+                    eprintln!("[sidecar] auto-starting...");
+                    if let Err(e) = sidecar_for_thread.spawn(&admin_key_for_thread).await {
+                        eprintln!("[sidecar] auto-start failed: {e}");
+                        return;
+                    }
+                    let http = reqwest::Client::new();
+                    let health_url = format!("{admin_url_for_thread}/admin/health");
+                    for i in 0..15 {
+                        match http
+                            .get(&health_url)
+                            .header("x-admin-key", &admin_key_for_thread)
+                            .timeout(std::time::Duration::from_millis(2000))
+                            .send()
+                            .await
+                        {
+                            Ok(r) if r.status().is_success() => {
+                                eprintln!("[sidecar] healthy after {}s", i);
+                                let cancel_tx = sidecar_for_thread.spawn_health_monitor(
+                                    http.clone(),
+                                    admin_key_for_thread.clone(),
+                                );
+                                *health_monitor_cancel_for_startup.lock().unwrap() =
+                                    Some(cancel_tx);
+                                return;
+                            }
+                            _ => std::thread::sleep(std::time::Duration::from_secs(1)),
+                        }
+                    }
+                    eprintln!("[sidecar] did not become healthy within 15s");
+                });
+            });
+
             #[cfg(debug_assertions)]
             {
                 if let Some(window) = app.get_webview_window("main") {
@@ -2177,7 +2396,6 @@ pub fn run() {
             get_claude_current_settings,
             apply_proxy_config,
             apply_direct_config,
-            list_available_channels,
             // Settings
             get_setting,
             set_setting,
