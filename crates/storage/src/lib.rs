@@ -5,7 +5,6 @@
 
 mod agent_config_repo;
 mod channel_repo;
-mod cost_record_repo;
 mod migrations;
 mod model_repo;
 mod provider_repo;
@@ -16,7 +15,6 @@ use std::path::Path;
 
 pub use agent_config_repo::SqliteAgentConfigRepo;
 pub use channel_repo::SqliteChannelRepo;
-pub use cost_record_repo::SqliteCostRecordRepo;
 pub use model_repo::SqliteModelRepo;
 pub use provider_repo::SqliteProviderRepo;
 use r2d2::Pool;

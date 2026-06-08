@@ -39,7 +39,7 @@ fi
 
 AGENT_PROXY_DIR="$PROJECT_ROOT/../agent-proxy-rust"
 AGENT_PROXY_BIN="$AGENT_PROXY_DIR/target/debug/agent-proxy-rust-server"
-AGENT_PROXY_DB="$PROJECT_ROOT/.dev-proxy.db"
+AGENT_PROXY_DB="$HOME/.tokenfleet-ai/token-fleet-switch/agent-proxy.db"
 ADMIN_KEY="${AGENT_PROXY_ADMIN_KEY:-token-fleet-switch-dev-key}"
 
 if [ -d "$AGENT_PROXY_DIR" ]; then
@@ -56,6 +56,7 @@ if [ -d "$AGENT_PROXY_DIR" ]; then
     fi
     pkill -9 -f "agent-proxy-rust-server" 2>/dev/null || true
 
+    mkdir -p "$(dirname "$AGENT_PROXY_DB")"
     echo "🔧 Starting agent-proxy-rust on port 11837..."
     AGENT_PROXY_ADMIN_KEY="$ADMIN_KEY" "$AGENT_PROXY_BIN" \
         --db-path "$AGENT_PROXY_DB" &

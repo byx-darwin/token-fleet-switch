@@ -24,7 +24,6 @@ which = "6"
 thiserror.workspace = true
 chrono.workspace = true
 uuid.workspace = true
-secrecy.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 r2d2 = "0.8"
@@ -33,7 +32,6 @@ rust_decimal.workspace = true
 reqwest = { version = "0.12", features = ["json"] }
 
 token-fleet-switch-core = { workspace = true }
-token-fleet-switch-keychain = { workspace = true }
 token-fleet-switch-storage = { workspace = true }
 token-fleet-switch-agent-config = { workspace = true }
 

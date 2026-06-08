@@ -212,6 +212,8 @@ export interface ProjectReport {
   byModel: ModelCostSummary[];
   channelRatio: ChannelRatio;
   trend: TrendPoint[];
+  totalRequests: number;
+  avgCostPerRequest: number;
 }
 
 export interface CompressionSavingsReport {
@@ -235,8 +237,11 @@ export interface ModelCostRecord {
   project: string;
   userId: string;
   agentType: string;
+  upstreamChannel: string;
   inputTokens: number;
   outputTokens: number;
+  beforeTokens: number;
+  afterTokens: number;
   cost: number;
   schemaSavedTokens: number;
   responseSavedTokens: number;
@@ -477,44 +482,71 @@ export async function getRealtimeCost(
   return invoke<RealtimeCost>("get_realtime_cost", { project });
 }
 
-/** Get an aggregated project report for a time range. */
+/** Get an aggregated project report. @param days — number of days to look back */
 export async function getProjectReport(
   project: string,
-  range: TimeRange,
+  days: number,
 ): Promise<ProjectReport> {
-  return invoke<ProjectReport>("get_project_report", {
-    project,
-    start: range.start,
-    end: range.end,
-  });
+  return invoke<ProjectReport>("get_project_report", { project, days });
 }
 
-/** Get compression savings for a project and time range. */
+/** Get compression savings. @param days — number of days to look back */
 export async function getCompressionSavings(
   project: string,
-  range: TimeRange,
+  days: number,
 ): Promise<CompressionSavingsReport> {
-  return invoke<CompressionSavingsReport>("get_compression_savings", {
-    project,
-    start: range.start,
-    end: range.end,
-  });
+  return invoke<CompressionSavingsReport>("get_compression_savings", { project, days });
 }
 
 /** Get individual cost records for a specific model in a project. */
 export async function getModelCostRecords(
   project: string,
   model: string,
+  days: number,
 ): Promise<ModelCostRecord[]> {
   return invoke<ModelCostRecord[]>("get_model_cost_records", {
     project,
     model,
+    days,
   });
 }
 
 // ── Switch Log Commands ──────────────────────────────────────────────────────
 
 /** Get channel switch logs. */
+/** Prune cost records older than N days. Returns count of deleted records. */
+export async function pruneCostRecords(olderThanDays: number): Promise<number> {
+  return invoke<number>("prune_cost_records", { olderThanDays });
+}
+
+/** Get database paths for the Settings About section. */
+export async function getDbInfo(): Promise<{ dbPath: string; proxyDbPath: string }> {
+  return invoke<{ dbPath: string; proxyDbPath: string }>("get_db_info");
+}
+
+/** Get the proxy auth token from Claude Code settings. */
+export async function getProxyAuthToken(): Promise<string> {
+  return invoke<string>("get_proxy_auth_token");
+}
+
+/** Test AI configuration connection. */
+export async function testAiConnection(
+  baseUrl: string,
+  apiKey: string,
+  model: string,
+): Promise<{ success: boolean; status: number }> {
+  return invoke<{ success: boolean; status: number }>("test_ai_connection", {
+    baseUrl,
+    apiKey,
+    model,
+  });
+}
+
+/** List distinct project paths that have cost records. */
+export async function listProjects(): Promise<string[]> {
+  return invoke<string[]>("list_projects");
+}
+
 export async function getSwitchLogs(
   limit?: number,
 ): Promise<SwitchLog[]> {
@@ -645,6 +677,23 @@ export async function applyDirectConfig(
     defaultOpusModel: defaultOpusModel ?? null,
     defaultHaikuModel: defaultHaikuModel ?? null,
   });
+}
+
+/** Persisted agent config state (per agent + mode). */
+export interface AgentConfigState {
+  mode: string | null;
+  channelId: string | null;
+  model: string | null;
+  haikuModel: string | null;
+  sonnetModel: string | null;
+  opusModel: string | null;
+}
+
+/** Loads agent config: DB first, fall back to agent local config file. */
+export async function loadAgentConfig(
+  agentType: string,
+): Promise<AgentConfigState> {
+  return invoke<AgentConfigState>("load_agent_config", { agentType });
 }
 
 

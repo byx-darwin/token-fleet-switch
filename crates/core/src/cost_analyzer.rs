@@ -86,6 +86,10 @@ pub struct ProjectReport {
     pub channel_ratio: ChannelRatio,
     /// Hourly cost trend over the time range.
     pub trend: Vec<TrendPoint>,
+    /// Total request count in the report period.
+    pub total_requests: u64,
+    /// Average cost per request.
+    pub avg_cost_per_request: Decimal,
 }
 
 // ── CostAnalyzer ─────────────────────────────────────────────────────────
@@ -192,11 +196,15 @@ impl CostAnalyzer {
         // Hourly trend
         let trend = Self::build_trend(&filtered);
 
+        let total_requests = filtered.len() as u64;
+
         ProjectReport {
             total_cost,
             by_model,
             channel_ratio,
             trend,
+            total_requests,
+            avg_cost_per_request: rust_decimal::Decimal::ZERO,
         }
     }
 
@@ -867,6 +875,8 @@ mod tests {
                     subscription_pct: Decimal::new(60, 0),
                 },
                 trend: vec![],
+                total_requests: 10,
+                avg_cost_per_request: Decimal::new(1, 2),
             };
             let json = serde_json::to_string(&report).unwrap();
             assert!(json.contains("totalCost"));

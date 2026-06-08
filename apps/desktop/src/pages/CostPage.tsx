@@ -12,7 +12,7 @@ import {
   X,
   Clock,
 } from "lucide-react";
-import { getProjectReport, getCompressionSavings, getModelCostRecords } from "../invoke";
+import { getProjectReport, getCompressionSavings, getModelCostRecords, listProjects } from "../invoke";
 import type { ProjectReport, CompressionSavingsReport, ModelCostRecord } from "../invoke";
 
 function formatCost(c: unknown): string {
@@ -26,9 +26,24 @@ function formatTokens(n: unknown): string {
   return v.toString();
 }
 
+function displayName(name: string): string {
+  return name || "--";
+}
+
 export default function CostPage(): React.JSX.Element {
   const { t } = useTranslation();
+  const TIME_RANGES = [
+    { key: "today", days: 1 },
+    { key: "yesterday", days: 2 },
+    { key: "last3Days", days: 3 },
+    { key: "last7Days", days: 7 },
+    { key: "last30Days", days: 30 },
+    { key: "last90Days", days: 90 },
+  ] as const;
+
   const [selectedProject, setSelectedProject] = useState<string>("");
+  const [projects, setProjects] = useState<string[]>([]);
+  const [selectedDays, setSelectedDays] = useState(30);
   const [report, setReport] = useState<ProjectReport | null>(null);
   const [savings, setSavings] = useState<CompressionSavingsReport | null>(null);
   const [loading, setLoading] = useState(false);
@@ -38,21 +53,18 @@ export default function CostPage(): React.JSX.Element {
   const [modelRecords, setModelRecords] = useState<ModelCostRecord[]>([]);
   const [loadingDetail, setLoadingDetail] = useState(false);
 
-  // list_projects backend command not yet implemented; project list is empty.
+  // Load project list on mount
+  useEffect(() => {
+    listProjects()
+      .then((p) => setProjects(p.sort()))
+      .catch(() => setProjects([]));
+  }, []);
 
   useEffect(() => {
-    if (!selectedProject) return;
-
     setLoading(true);
-    const end = new Date().toISOString();
-    const start = new Date(
-      Date.now() - 30 * 24 * 60 * 60 * 1000,
-    ).toISOString();
-    const range = { start, end };
-
     Promise.all([
-      getProjectReport(selectedProject, range),
-      getCompressionSavings(selectedProject, range),
+      getProjectReport(selectedProject, selectedDays),
+      getCompressionSavings(selectedProject, selectedDays),
     ])
       .then(([r, s]) => {
         setReport(r);
@@ -62,9 +74,10 @@ export default function CostPage(): React.JSX.Element {
         /* backend not connected */
       })
       .finally(() => setLoading(false));
-  }, [selectedProject]);
+  }, [selectedProject, selectedDays]);
 
   function handleSelectModel(modelName: string): void {
+    if (!selectedProject) return; // No detail for All Projects
     if (selectedModel === modelName) {
       setSelectedModel(null);
       setModelRecords([]);
@@ -72,7 +85,7 @@ export default function CostPage(): React.JSX.Element {
     }
     setSelectedModel(modelName);
     setLoadingDetail(true);
-    getModelCostRecords(selectedProject, modelName)
+    getModelCostRecords(selectedProject, modelName, selectedDays)
       .then((records) => {
         setModelRecords(records.sort((a, b) =>
           new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
@@ -97,18 +110,34 @@ export default function CostPage(): React.JSX.Element {
     byModel: [],
     channelRatio: { subscription: 0, metered: 0, subscriptionPct: 0 },
     trend: [],
+    totalRequests: 0,
+    avgCostPerRequest: 0,
   };
 
   return (
     <div className="space-y-6">
-      {/* Project Selector */}
-      <div className="flex items-center justify-end">
+      {/* Project Selector + Time Range */}
+      <div className="flex items-center justify-between">
+        <select
+          value={selectedDays}
+          onChange={(e) => setSelectedDays(Number(e.target.value))}
+          className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-200 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
+        >
+          {TIME_RANGES.map((tr) => (
+            <option key={tr.days} value={tr.days}>
+              {t(`cost.timeRanges.${tr.key}`)}
+            </option>
+          ))}
+        </select>
         <select
           value={selectedProject}
           onChange={(e) => setSelectedProject(e.target.value)}
           className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-200 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
         >
-          <option value="">{t("cost.noProjects")}</option>
+          <option value="">{t("cost.allProjects")}</option>
+          {projects.filter(p => p !== "").sort().map((p) => (
+            <option key={p} value={p}>{p}</option>
+          ))}
         </select>
       </div>
 
@@ -132,14 +161,13 @@ export default function CostPage(): React.JSX.Element {
             <div className="rounded-xl border border-slate-800 bg-slate-900/80 p-5">
               <div className="flex items-center gap-2 text-xs text-slate-400">
                 <PieChart className="h-3.5 w-3.5" />
-                {t("cost.subscriptionRatio")}
+                {t("cost.totalRequests")}
               </div>
               <p className="mt-2 text-2xl font-bold tracking-tight">
-                {Number(r.channelRatio.subscriptionPct ?? 0).toFixed(0)}%
+                {r.totalRequests ?? 0}
               </p>
               <p className="text-xs text-slate-500">
-                {formatCost(r.channelRatio.subscription)} {t("cost.sub")} /{" "}
-                {formatCost(r.channelRatio.metered)} {t("cost.metered")}
+                {t("cost.avgCost")} {formatCost(r.avgCostPerRequest ?? 0)}
               </p>
             </div>
             <div className="rounded-xl border border-slate-800 bg-slate-900/80 p-5">
@@ -156,10 +184,10 @@ export default function CostPage(): React.JSX.Element {
             </div>
           </div>
 
-          {/* By Model Breakdown */}
+          {/* By Model / By Project Breakdown */}
           <section>
             <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
-              {t("cost.byModel")}
+              {selectedProject ? t("cost.byModel") : t("cost.byProject")}
             </h3>
             <div className="rounded-xl border border-slate-800 bg-slate-900/60 overflow-hidden">
               {r.byModel.length === 0 ? (
@@ -184,19 +212,23 @@ export default function CostPage(): React.JSX.Element {
                     {r.byModel.map((m) => (
                       <tr
                         key={m.model}
-                        className={`border-b border-slate-800/50 cursor-pointer transition-colors ${
+                        className={`border-b border-slate-800/50 transition-colors ${
+                          selectedProject ? "cursor-pointer" : ""
+                        } ${
                           selectedModel === m.model
                             ? "bg-brand-500/10"
-                            : "hover:bg-slate-800/50"
+                            : selectedProject ? "hover:bg-slate-800/50" : ""
                         }`}
                         onClick={() => handleSelectModel(m.model)}
                       >
                         <td className="px-4 py-3 font-mono text-xs">
                           <div className="flex items-center gap-1.5">
-                            <ChevronRight className={`h-3 w-3 transition-transform ${
-                              selectedModel === m.model ? "rotate-90" : ""
-                            } text-slate-500`} />
-                            {m.model}
+                            {selectedProject && (
+                              <ChevronRight className={`h-3 w-3 transition-transform ${
+                                selectedModel === m.model ? "rotate-90" : ""
+                              } text-slate-500`} />
+                            )}
+                            {displayName(m.model)}
                           </div>
                         </td>
                         <td className="px-4 py-3 text-right tabular-nums">
@@ -216,15 +248,15 @@ export default function CostPage(): React.JSX.Element {
             </div>
           </section>
 
-          {/* Model Detail Panel */}
-          {selectedModel && (
+          {/* Model Detail Panel — only for specific project, not All Projects */}
+          {selectedProject && selectedModel && (
             <section>
               <div className="mb-3 flex items-center gap-2">
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                  {t("cost.modelDetails", "Model Details")}
+                  {t("cost.modelDetails")}
                 </h3>
                 <span className="rounded bg-slate-800 px-2 py-0.5 font-mono text-xs text-slate-300">
-                  {selectedModel}
+                  {displayName(selectedModel)}
                 </span>
                 <button
                   onClick={() => { setSelectedModel(null); setModelRecords([]); }}
@@ -241,14 +273,14 @@ export default function CostPage(): React.JSX.Element {
                   </div>
                 ) : modelRecords.length === 0 ? (
                   <div className="px-4 py-8 text-center text-sm text-slate-500">
-                    {t("cost.noRequestLogs", "No request records found for this model")}
+                    {t("cost.noRequestLogs")}
                   </div>
                 ) : (
                   <>
                     {/* Summary bar */}
                     <div className="flex gap-4 border-b border-slate-800 bg-slate-900/80 px-4 py-3 text-xs">
                       <span className="text-slate-400">
-                        {modelRecords.length} {t("cost.requests", "requests")}
+                        {modelRecords.length} {t("cost.requests")}
                       </span>
                       <span className="text-slate-400">
                         {t("cost.totalCost")}: {formatCost(
@@ -265,16 +297,24 @@ export default function CostPage(): React.JSX.Element {
                           modelRecords.reduce((sum, r) => sum + r.outputTokens, 0)
                         )}
                       </span>
+                      <span className="text-emerald-400">
+                        {t("cost.saved")}: {formatTokens(
+                          modelRecords.reduce((sum, r) => sum + r.schemaSavedTokens + r.responseSavedTokens + r.rtkSavedTokens, 0)
+                        )}
+                      </span>
                     </div>
                     {/* Request log table */}
                     <table className="w-full text-sm">
                       <thead>
                         <tr className="border-b border-slate-800 text-xs text-slate-400">
-                          <th className="px-4 py-2 text-left font-medium">{t("cost.timestamp", "Time")}</th>
-                          <th className="px-4 py-2 text-left font-medium">{t("cost.agentType", "Agent")}</th>
+                          <th className="px-4 py-2 text-left font-medium">{t("cost.timestamp")}</th>
+                          <th className="px-4 py-2 text-left font-medium">{t("cost.agentType")}</th>
+                          <th className="px-4 py-2 text-left font-medium">{t("cost.channel")}</th>
                           <th className="px-4 py-2 text-right font-medium">{t("cost.inputTokens")}</th>
                           <th className="px-4 py-2 text-right font-medium">{t("cost.outputTokens")}</th>
-                          <th className="px-4 py-2 text-right font-medium">{t("cost.saved", "Saved")}</th>
+                          <th className="px-4 py-2 text-right font-medium text-blue-400">{t("cost.schema")}</th>
+                          <th className="px-4 py-2 text-right font-medium text-violet-400">{t("cost.resp")}</th>
+                          <th className="px-4 py-2 text-right font-medium text-emerald-400">{t("cost.rtk")}</th>
                           <th className="px-4 py-2 text-right font-medium">{t("cost.costColumn")}</th>
                         </tr>
                       </thead>
@@ -292,16 +332,23 @@ export default function CostPage(): React.JSX.Element {
                                 {rec.agentType}
                               </span>
                             </td>
-                            <td className="px-4 py-2 text-right tabular-nums text-slate-400">
-                              {formatTokens(rec.inputTokens)}
+                            <td className="px-4 py-2 text-xs text-slate-400">
+                              {rec.upstreamChannel || "--"}
                             </td>
-                            <td className="px-4 py-2 text-right tabular-nums text-slate-400">
+                            <td className="px-4 py-2 text-right tabular-nums text-slate-400" title={t("cost.beforeAfterTitle")}>
+                              {formatTokens(rec.beforeTokens || rec.inputTokens)}
+                            </td>
+                            <td className="px-4 py-2 text-right tabular-nums text-slate-400" title={t("cost.afterTitle")}>
                               {formatTokens(rec.outputTokens)}
                             </td>
+                            <td className="px-4 py-2 text-right tabular-nums text-blue-400">
+                              {formatTokens(rec.schemaSavedTokens)}
+                            </td>
+                            <td className="px-4 py-2 text-right tabular-nums text-violet-400">
+                              {formatTokens(rec.responseSavedTokens)}
+                            </td>
                             <td className="px-4 py-2 text-right tabular-nums text-emerald-400">
-                              {formatTokens(
-                                rec.schemaSavedTokens + rec.responseSavedTokens + rec.rtkSavedTokens
-                              )}
+                              {formatTokens(rec.rtkSavedTokens)}
                             </td>
                             <td className="px-4 py-2 text-right tabular-nums font-medium">
                               {formatCost(rec.cost)}
@@ -358,32 +405,54 @@ export default function CostPage(): React.JSX.Element {
             </div>
           </section>
 
-          {/* Hourly Trend Placeholder */}
+          {/* Hourly Trend Bar Chart */}
           <section>
             <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
               {t("cost.trend")}
             </h3>
-            <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-8">
+            <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-6">
               {r.trend.length === 0 ? (
-                <div className="flex flex-col items-center gap-2 text-sm text-slate-500">
+                <div className="flex flex-col items-center gap-2 text-sm text-slate-500 py-4">
                   <TrendingUp className="h-5 w-5" />
                   <p>{t("cost.noTrendData")}</p>
                 </div>
               ) : (
-                <div className="space-y-2">
-                  {r.trend.slice(-12).map((t) => (
-                    <div
-                      key={t.ts}
-                      className="flex items-center justify-between text-sm"
-                    >
-                      <span className="text-xs text-slate-500">
-                        {new Date(t.ts).toLocaleString()}
-                      </span>
-                      <span className="font-mono text-xs tabular-nums">
-                        {formatCost(t.cost)}
-                      </span>
-                    </div>
-                  ))}
+                <div className="flex items-end gap-1 h-32">
+                  {(() => {
+                    // Fill all 24 hours, using trend data where available
+                    const byHour = new Map<number, number>();
+                    r.trend.forEach(t => {
+                      const h = new Date(t.ts).getHours();
+                      byHour.set(h, (byHour.get(h) ?? 0) + t.cost);
+                    });
+                    const hours = Array.from({length: 24}, (_, h) => ({
+                      hour: h,
+                      cost: byHour.get(h) ?? 0,
+                    }));
+                    const maxCost = Math.max(...hours.map(h => h.cost), 0.001);
+                    return hours.map(({ hour, cost }) => (
+                      <div
+                        key={hour}
+                        className="flex-1 flex flex-col items-center gap-1 min-w-0"
+                        title={`${hour.toString().padStart(2, "0")}:00 — ${formatCost(cost)}`}
+                      >
+                        <span className="text-[10px] text-slate-500 tabular-nums">
+                          {cost > 0 ? formatCost(cost) : ""}
+                        </span>
+                        <div
+                          className={`w-full rounded-t transition-colors min-h-[2px] ${
+                            cost > 0 ? "bg-brand-500/60 hover:bg-brand-500/80" : "bg-slate-700/30"
+                          }`}
+                          style={{
+                            height: `${Math.max((cost / maxCost) * 100, 2)}%`,
+                          }}
+                        />
+                        <span className="text-[10px] text-slate-600">
+                          {hour.toString().padStart(2, "0")}
+                        </span>
+                      </div>
+                    ));
+                  })()}
                 </div>
               )}
             </div>

@@ -580,6 +580,7 @@ pub trait CostRecordRepo: Crud<CostRecord> {
 
 /// Compression savings aggregate.
 #[derive(Debug, Clone, Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CompressionSavings {
     /// Tokens saved by schema compression.
     pub schema_saved_tokens: u64,

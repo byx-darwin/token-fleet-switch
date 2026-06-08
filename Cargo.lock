@@ -4557,6 +4557,7 @@ dependencies = [
  "thiserror 2.0.18",
  "token-fleet-switch-core",
  "tokio",
+ "walkdir",
  "which",
 ]
 
@@ -4586,7 +4587,6 @@ dependencies = [
  "r2d2_sqlite",
  "reqwest 0.12.28",
  "rust_decimal",
- "secrecy",
  "serde",
  "serde_json",
  "tauri",
@@ -4596,7 +4596,6 @@ dependencies = [
  "thiserror 2.0.18",
  "token-fleet-switch-agent-config",
  "token-fleet-switch-core",
- "token-fleet-switch-keychain",
  "token-fleet-switch-storage",
  "tokio",
  "tracing",

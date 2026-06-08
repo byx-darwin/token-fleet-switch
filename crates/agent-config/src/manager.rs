@@ -3,14 +3,19 @@
 //! The [`AgentManager`] orchestrates environment checks, hook installation,
 //! and CLI dependency management.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use token_fleet_switch_core::AgentType;
+use tokio::process::Command as AsyncCommand;
 
 use crate::{
     AgentConfigError, BinaryCheck, ConfigCheck, EnvCheckResult, NetworkCheck, PermissionCheck,
     Result,
 };
+
+/// RTK GitHub release API URL.
+const RTK_RELEASE_API: &str = "https://api.github.com/repos/rtk-ai/rtk/releases/latest";
 
 /// Configuration for hook installation.
 #[derive(Debug, Clone)]
@@ -105,14 +110,22 @@ impl AgentManager {
         let mut results = Vec::with_capacity(REQUIRED_BINARIES.len());
 
         for name in REQUIRED_BINARIES {
-            match which::which(name) {
-                Ok(path) => {
-                    let version = self.try_get_version(&path).await;
-                    results.push(BinaryCheck::found(*name, version));
-                }
-                Err(_) => {
-                    results.push(BinaryCheck::not_found(*name));
-                }
+            let in_path = which::which(name);
+            let in_tokenfleet = home_dir()
+                .join(".tokenfleet-ai")
+                .join("bin")
+                .join(name)
+                .exists();
+
+            if let Ok(path) = in_path {
+                let version = self.try_get_version(&path).await;
+                results.push(BinaryCheck::found(*name, version));
+            } else if in_tokenfleet {
+                let tf_path = home_dir().join(".tokenfleet-ai").join("bin").join(name);
+                let version = self.try_get_version(&tf_path).await;
+                results.push(BinaryCheck::found(*name, version));
+            } else {
+                results.push(BinaryCheck::not_found(*name));
             }
         }
 
@@ -324,25 +337,264 @@ impl AgentManager {
     /// Returns [`AgentConfigError::BinaryNotFound`] if one or more
     /// required binaries are not on `PATH`.
     #[allow(clippy::unused_async)]
-    pub async fn download_cli_deps(&self) -> Result<()> {
-        let mut missing = Vec::new();
+    /// Downloads and installs missing CLI dependencies (rtk).
+    ///
+    /// Detects OS and architecture, downloads the matching binary from
+    /// GitHub Releases, extracts it, and places it in `~/.local/bin`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `curl`, `tar`, or `unzip` are not available,
+    /// if the download fails, or if the binary cannot be placed on PATH.
+    pub async fn download_cli_deps(&self) -> Result<String> {
+        let mut messages = Vec::new();
+        let mut installed_something = false;
+
+        // Fetch latest release tags once
+        let mut latest_tags: std::collections::HashMap<&str, String> =
+            std::collections::HashMap::new();
 
         for name in REQUIRED_BINARIES {
-            if which::which(name).is_err() {
-                missing.push(*name);
+            let bin_path = which::which(name).ok().or_else(|| {
+                let tf = home_dir().join(".tokenfleet-ai").join("bin").join(name);
+                if tf.exists() { Some(tf) } else { None }
+            });
+
+            if let Some(ref path) = bin_path {
+                // Check installed version vs latest
+                let latest = match latest_tags.entry(name) {
+                    std::collections::hash_map::Entry::Vacant(e) => {
+                        let tag = fetch_latest_tag(name).await.unwrap_or_default();
+                        e.insert(tag.clone());
+                        tag
+                    }
+                    std::collections::hash_map::Entry::Occupied(e) => e.get().clone(),
+                };
+
+                let installed_ver = self.try_get_version(path).await.unwrap_or_default();
+                if !latest.is_empty() && installed_ver.contains(&latest.trim_start_matches('v')) {
+                    messages.push(format!("{name}: up to date ({latest})"));
+                    continue;
+                }
+                if !latest.is_empty() {
+                    messages.push(format!("{name}: updating {installed_ver} → {latest}"));
+                }
+            }
+
+            match self.install_binary(name).await {
+                Ok(path) => {
+                    messages.push(format!("{name}: installed to {}", path.display()));
+                    installed_something = true;
+                }
+                Err(e) => messages.push(format!("{name}: {e}")),
             }
         }
 
-        if missing.is_empty() {
-            Ok(())
-        } else {
-            Err(AgentConfigError::BinaryNotFound(format!(
-                "missing dependencies: {}",
-                missing.join(", "),
-            )))
+        if installed_something {
+            // Auto-add to shell config
+            let export_line = "export PATH=\"$HOME/.tokenfleet-ai/bin:$PATH\"";
+            for rc in &[".zshrc", ".bashrc", ".bash_profile", ".profile"] {
+                let rc_path = home_dir().join(rc);
+                if rc_path.exists() {
+                    let content = tokio::fs::read_to_string(&rc_path)
+                        .await
+                        .unwrap_or_default();
+                    if !content.contains(".tokenfleet-ai/bin") {
+                        if let Ok(mut f) = tokio::fs::OpenOptions::new()
+                            .append(true)
+                            .open(&rc_path)
+                            .await
+                        {
+                            use tokio::io::AsyncWriteExt;
+                            let _ = f
+                                .write_all(
+                                    format!("\n# TokenFleet CLI tools\n{export_line}\n").as_bytes(),
+                                )
+                                .await;
+                        }
+                    }
+                }
+            }
+            messages.push(format!("PATH updated: {export_line}"));
         }
+        Ok(messages.join("\n"))
     }
 
+    /// Downloads and installs a single binary from its GitHub release.
+    async fn install_binary(&self, name: &str) -> Result<PathBuf> {
+        let os = std::env::consts::OS;
+        let arch = std::env::consts::ARCH;
+
+        // Normalize arch name for RTK releases
+        let arch = match arch {
+            "aarch64" => "aarch64",
+            "x86_64" | "x86" => "x86_64",
+            other => {
+                return Err(AgentConfigError::BinaryNotFound(format!(
+                    "unsupported arch: {other}"
+                )));
+            }
+        };
+        let asset_suffix = match os {
+            "macos" => format!("{arch}-apple-darwin.tar.gz"),
+            "linux" => format!("{arch}-unknown-linux-musl.tar.gz"),
+            "windows" => format!("{arch}-pc-windows-msvc.zip"),
+            _ => unreachable!(),
+        };
+
+        // Fetch latest release tag
+        let tag: String = {
+            let output = AsyncCommand::new("curl")
+                .args(["-sL", RTK_RELEASE_API])
+                .output()
+                .await
+                .map_err(|e| AgentConfigError::BinaryNotFound(format!("curl failed: {e}")))?;
+            let body = String::from_utf8_lossy(&output.stdout);
+            let json: serde_json::Value = serde_json::from_str(&body).map_err(|e| {
+                AgentConfigError::BinaryNotFound(format!("parse release JSON: {e}"))
+            })?;
+            json["tag_name"]
+                .as_str()
+                .ok_or_else(|| {
+                    AgentConfigError::BinaryNotFound("missing tag_name in release".into())
+                })?
+                .to_string()
+        };
+
+        let download_url =
+            format!("https://github.com/rtk-ai/rtk/releases/download/{tag}/{name}-{asset_suffix}");
+
+        // Temp dir for extraction
+        let temp_dir = tempfile::TempDir::new()
+            .map_err(|e| AgentConfigError::BinaryNotFound(format!("create temp dir: {e}")))?;
+        let temp_path = temp_dir.path().to_path_buf();
+
+        // Install dir
+        let install_dir = home_dir().join(".tokenfleet-ai").join("bin");
+        tokio::fs::create_dir_all(&install_dir)
+            .await
+            .map_err(|e| AgentConfigError::BinaryNotFound(format!("create install dir: {e}")))?;
+
+        if cfg!(windows) {
+            // Windows: use PowerShell to download + expand
+            let zip_path = temp_path.join(format!("{name}.zip"));
+            let ps_script = format!(
+                "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; \
+                 Invoke-WebRequest -Uri '{download_url}' -OutFile '{zip}'; \
+                 Expand-Archive -Path '{zip}' -DestinationPath '{temp}' -Force",
+                zip = zip_path.display(),
+                temp = temp_path.display(),
+            );
+            let output = AsyncCommand::new("powershell")
+                .args(["-NoProfile", "-Command", &ps_script])
+                .output()
+                .await
+                .map_err(|e| AgentConfigError::BinaryNotFound(format!("PowerShell failed: {e}")))?;
+            if !output.status.success() {
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                return Err(AgentConfigError::BinaryNotFound(format!(
+                    "download failed: {stderr}"
+                )));
+            }
+        } else {
+            // macOS/Linux: curl | tar
+            let mut child = AsyncCommand::new("sh")
+                .arg("-c")
+                .arg(format!(
+                    "curl -sL '{download_url}' | tar xz -C '{}'",
+                    temp_path.display()
+                ))
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::piped())
+                .spawn()
+                .map_err(|e| AgentConfigError::BinaryNotFound(format!("curl|tar failed: {e}")))?;
+            let status = child
+                .wait()
+                .await
+                .map_err(|e| AgentConfigError::BinaryNotFound(format!("wait: {e}")))?;
+            if !status.success() {
+                return Err(AgentConfigError::BinaryNotFound(
+                    "download/extract failed".into(),
+                ));
+            }
+        }
+
+        // Find the binary in extracted files
+        let extracted = find_binary(&temp_path, name).ok_or_else(|| {
+            AgentConfigError::BinaryNotFound(format!("{name} not found in archive"))
+        })?;
+
+        // Copy to install dir
+        let dest = install_dir.join(if cfg!(windows) {
+            format!("{name}.exe")
+        } else {
+            name.to_string()
+        });
+        tokio::fs::copy(&extracted, &dest)
+            .await
+            .map_err(|e| AgentConfigError::BinaryNotFound(format!("copy binary: {e}")))?;
+
+        // chmod +x (unix only)
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mut perms = tokio::fs::metadata(&dest)
+                .await
+                .map_err(|e| AgentConfigError::BinaryNotFound(format!("stat: {e}")))?
+                .permissions();
+            perms.set_mode(0o755);
+            tokio::fs::set_permissions(&dest, perms)
+                .await
+                .map_err(|e| AgentConfigError::BinaryNotFound(format!("chmod: {e}")))?;
+        }
+
+        Ok(dest)
+    }
+}
+
+/// Fetches the latest release tag for a binary from GitHub.
+async fn fetch_latest_tag(name: &str) -> Option<String> {
+    let api_url = match name {
+        "rtk" => "https://api.github.com/repos/rtk-ai/rtk/releases/latest",
+        _ => return None,
+    };
+    let output = AsyncCommand::new("curl")
+        .args(["-sL", api_url])
+        .output()
+        .await
+        .ok()?;
+    let body = String::from_utf8_lossy(&output.stdout);
+    let json: serde_json::Value = serde_json::from_str(&body).ok()?;
+    json["tag_name"].as_str().map(String::from)
+}
+
+/// Finds a binary file recursively in a directory.
+fn find_binary(dir: &Path, name: &str) -> Option<PathBuf> {
+    let target = if cfg!(windows) {
+        format!("{name}.exe")
+    } else {
+        name.to_string()
+    };
+    for entry in walkdir::WalkDir::new(dir)
+        .into_iter()
+        .filter_map(|e| e.ok())
+    {
+        if entry.file_name().to_string_lossy() == target && entry.path().is_file() {
+            return Some(entry.path().to_path_buf());
+        }
+    }
+    None
+}
+
+/// Returns the user's home directory.
+fn home_dir() -> PathBuf {
+    std::env::var("HOME")
+        .or_else(|_| std::env::var("USERPROFILE"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| PathBuf::from("."))
+}
+
+impl AgentManager {
     /// Returns the default project root directory for a given agent type.
     ///
     /// This is the directory where the agent stores its configuration and

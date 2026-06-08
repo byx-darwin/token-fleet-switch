@@ -149,19 +149,31 @@ pub fn read_claude_settings() -> Result<ClaudeConfigResponse, ClaudeSettingsErro
     })
 }
 
+/// The set of env keys that TokenFleet Switch manages.
+/// Only these keys are written; all other existing env vars are preserved.
+const MANAGED_ENV_KEYS: &[&str] = &[
+    "ANTHROPIC_AUTH_TOKEN",
+    "ANTHROPIC_BASE_URL",
+    "ANTHROPIC_MODEL",
+    "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+    "ANTHROPIC_DEFAULT_SONNET_MODEL",
+    "ANTHROPIC_DEFAULT_OPUS_MODEL",
+];
+
 /// Writes a configuration mode to `~/.claude/settings.json` atomically.
 ///
 /// Uses a temp file + `rename` to prevent corruption on interruption.
-/// Preserves non-env fields in existing settings.
+/// Preserves all non-env fields and unmanaged env vars in existing settings.
+/// Only the managed keys ([`MANAGED_ENV_KEYS`]) are replaced.
 ///
 /// # Errors
 ///
 /// Returns [`ClaudeSettingsError::Io`] on file system errors.
 pub fn write_claude_settings(mode: &ClaudeConfigMode) -> Result<(), ClaudeSettingsError> {
-    let env = mode_to_env(mode);
+    let managed_env = mode_to_env(mode);
     let path = claude_settings_path();
 
-    // Read existing settings (preserve non-env fields)
+    // Read existing settings (preserve non-env fields + unmanaged env vars)
     let mut existing = if path.exists() {
         let content = std::fs::read_to_string(&path)?;
         serde_json::from_str(&content).unwrap_or(serde_json::Value::Object(serde_json::Map::new()))
@@ -173,17 +185,22 @@ pub fn write_claude_settings(mode: &ClaudeConfigMode) -> Result<(), ClaudeSettin
         serde_json::Value::Object(serde_json::Map::new())
     };
 
-    // Build env JSON object
-    let env_obj: serde_json::Map<String, serde_json::Value> = env
-        .into_iter()
-        .map(|(k, v)| (k, serde_json::Value::String(v)))
-        .collect();
+    // Merge managed keys into existing env, preserving unmanaged ones
+    let existing_env = extract_env(&existing);
+    let mut merged_env: serde_json::Map<String, serde_json::Value> =
+        serde_json::Map::with_capacity(existing_env.len().max(managed_env.len()));
+    for (k, v) in existing_env {
+        merged_env.insert(k, serde_json::Value::String(v));
+    }
+    for (k, v) in managed_env {
+        merged_env.insert(k, serde_json::Value::String(v));
+    }
 
-    // Merge into existing settings
+    // Merge into existing settings (preserving non-env fields)
     if let Some(obj) = existing.as_object_mut() {
-        obj.insert("env".to_string(), serde_json::Value::Object(env_obj));
+        obj.insert("env".to_string(), serde_json::Value::Object(merged_env));
     } else {
-        existing = serde_json::json!({ "env": env_obj });
+        existing = serde_json::json!({ "env": merged_env });
     }
 
     // Atomic write: temp file + rename

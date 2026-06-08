@@ -5,13 +5,10 @@ import {
   Server,
   DollarSign,
   Zap,
-  AlertTriangle,
   CheckCircle2,
-  Clock,
-  XCircle,
 } from "lucide-react";
-import { getHealthStatus, getRealtimeCost, getProxyStatus } from "../invoke";
-import type { HealthOverview, RealtimeCost, ProxyStatus } from "../invoke";
+import { getRealtimeCost, getProxyStatus, startProxy, stopProxy, getSwitchLogs, getProjectReport, getCompressionSavings, listAgentConfigs } from "../invoke";
+import type { RealtimeCost, ProxyStatus, SwitchLog, AgentConfigSummary } from "../invoke";
 
 function StatCard({
   title,
@@ -49,64 +46,39 @@ function StatCard({
   );
 }
 
-function HealthCard({ status, count, label }: { status: string; count: number; label: string }): React.JSX.Element {
-  const config = {
-    Healthy: {
-      icon: CheckCircle2,
-      color: "text-emerald-400",
-      bg: "bg-emerald-400/10",
-    },
-    Degraded: {
-      icon: AlertTriangle,
-      color: "text-amber-400",
-      bg: "bg-amber-400/10",
-    },
-    Cooldown: {
-      icon: Clock,
-      color: "text-sky-400",
-      bg: "bg-sky-400/10",
-    },
-    Unavailable: {
-      icon: XCircle,
-      color: "text-red-400",
-      bg: "bg-red-400/10",
-    },
-  }[status] ?? {
-    icon: Activity,
-    color: "text-slate-400",
-    bg: "bg-slate-400/10",
-  };
-
-  const Icon = config.icon;
-
-  return (
-    <div className="flex items-center gap-3 rounded-lg bg-slate-900/50 px-4 py-3">
-      <div className={`rounded-full p-1.5 ${config.bg}`}>
-        <Icon className={`h-3.5 w-3.5 ${config.color}`} />
-      </div>
-      <div>
-        <p className="text-xs text-slate-400">{label}</p>
-        <p className="text-lg font-semibold">{count}</p>
-      </div>
-    </div>
-  );
-}
-
 export default function Dashboard(): React.JSX.Element {
   const { t } = useTranslation();
-  const [health, setHealth] = useState<HealthOverview | null>(null);
   const [realtime, setRealtime] = useState<RealtimeCost | null>(null);
   const [proxy, setProxy] = useState<ProxyStatus | null>(null);
+  const [switchLogs, setSwitchLogs] = useState<SwitchLog[]>([]);
+  const [todayRequests, setTodayRequests] = useState<number>(0);
+  const [todaySavedTokens, setTodaySavedTokens] = useState<number>(0);
+  const [agentConfigs, setAgentConfigs] = useState<AgentConfigSummary[]>([]);
+  const [proxyLoading, setProxyLoading] = useState(false);
   const [_costLoading, setCostLoading] = useState(false);
 
-  // Initial health + proxy fetch
+  const handleToggleProxy = async (): Promise<void> => {
+    setProxyLoading(true);
+    try {
+      if (proxy?.running) {
+        await stopProxy();
+      } else {
+        await startProxy();
+      }
+      const status = await getProxyStatus();
+      setProxy(status);
+    } catch { /* ignore */ }
+    setProxyLoading(false);
+  };
+
+  // Initial proxy fetch
   useEffect(() => {
-    getHealthStatus()
-      .then(setHealth)
-      .catch(() => { /* backend not connected yet */ });
     getProxyStatus()
       .then(setProxy)
       .catch(() => { /* backend not connected yet */ });
+    listAgentConfigs()
+      .then(cfgs => setAgentConfigs(cfgs))
+      .catch(() => {});
   }, []);
 
   // Poll proxy status every 10s
@@ -124,12 +96,31 @@ export default function Dashboard(): React.JSX.Element {
     return () => clearInterval(interval);
   }, []);
 
-  // Poll realtime cost every 30s
+  // Poll switch logs every 30s
   useEffect(() => {
     const fetch = async (): Promise<void> => {
       try {
-        const cost = await getRealtimeCost("");
+        const logs = await getSwitchLogs(5);
+        setSwitchLogs(logs);
+      } catch { /* ignore */ }
+    };
+    void fetch();
+    const interval = setInterval(fetch, 30_000);
+    return () => clearInterval(interval);
+  }, []);
+
+  // Poll realtime cost + today stats every 30s
+  useEffect(() => {
+    const fetch = async (): Promise<void> => {
+      try {
+        const [cost, report, savings] = await Promise.all([
+          getRealtimeCost(""),
+          getProjectReport("", 1),
+          getCompressionSavings("", 1),
+        ]);
         setRealtime(cost);
+        setTodayRequests(report.totalRequests ?? 0);
+        setTodaySavedTokens(savings.totalSavedTokens);
         setCostLoading(false);
       } catch {
         /* backend not connected yet — keep previous data */
@@ -141,14 +132,6 @@ export default function Dashboard(): React.JSX.Element {
     return () => clearInterval(interval);
   }, []);
 
-  const healths = health ?? {
-    healthy: 0,
-    degraded: 0,
-    cooldown: 0,
-    unavailable: 0,
-    total: 0,
-  };
-
   const cost = realtime ?? {
     sessionCost: 0,
     todayCost: 0,
@@ -156,6 +139,12 @@ export default function Dashboard(): React.JSX.Element {
   };
 
   const formatCost = (c: unknown): string => `$${Number(c ?? 0).toFixed(2)}`;
+  const formatTokens = (n: unknown): string => {
+    const v = Number(n ?? 0);
+    if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(1)}M`;
+    if (v >= 1_000) return `${(v / 1_000).toFixed(1)}K`;
+    return String(v);
+  };
 
   return (
     <div className="space-y-6">
@@ -185,6 +174,17 @@ export default function Dashboard(): React.JSX.Element {
               {proxy.uptimeSecs != null && <> · {Math.floor(proxy.uptimeSecs / 60)}m up</>}
             </span>
           )}
+          <button
+            onClick={handleToggleProxy}
+            disabled={proxyLoading}
+            className={`ml-auto rounded-md px-3 py-1 text-xs font-medium transition-colors ${
+              proxy?.running
+                ? "bg-red-600/20 text-red-400 hover:bg-red-600/30"
+                : "bg-emerald-600/20 text-emerald-400 hover:bg-emerald-600/30"
+            } disabled:opacity-50`}
+          >
+            {proxyLoading ? "..." : proxy?.running ? "Stop" : "Start"}
+          </button>
         </div>
         {proxy?.running && (
           <div className="mt-2 flex gap-4 text-xs text-slate-500">
@@ -198,32 +198,12 @@ export default function Dashboard(): React.JSX.Element {
         )}
       </div>
 
-      {/* Health Overview */}
-      <section>
-        <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
-          {t("dashboard.channelHealth")}
-        </h3>
-        <div className="grid grid-cols-4 gap-3">
-          <HealthCard status="Healthy" count={healths.healthy} label={t("dashboard.healthy")} />
-          <HealthCard status="Degraded" count={healths.degraded} label={t("dashboard.degraded")} />
-          <HealthCard status="Cooldown" count={healths.cooldown} label={t("dashboard.cooldown")} />
-          <HealthCard status="Unavailable" count={healths.unavailable} label={t("dashboard.unavailable")} />
-        </div>
-      </section>
-
       {/* Realtime Cost */}
       <section>
         <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
           {t("dashboard.realtimeCost")}
         </h3>
-        <div className="grid grid-cols-3 gap-3">
-          <StatCard
-            title={t("dashboard.session")}
-            value={formatCost(cost.sessionCost)}
-            subtitle={t("dashboard.lastTwoHours")}
-            icon={Zap}
-            trend="neutral"
-          />
+        <div className="grid grid-cols-4 gap-3">
           <StatCard
             title={t("dashboard.todayCost")}
             value={formatCost(cost.todayCost)}
@@ -238,6 +218,75 @@ export default function Dashboard(): React.JSX.Element {
             icon={Server}
             trend="neutral"
           />
+          <StatCard
+            title={t("dashboard.todayRequests")}
+            value={String(todayRequests)}
+            subtitle=""
+            icon={Activity}
+            trend="neutral"
+          />
+          <StatCard
+            title={t("dashboard.tokensSaved")}
+            value={formatTokens(todaySavedTokens)}
+            subtitle=""
+            icon={Zap}
+            trend="neutral"
+          />
+        </div>
+      </section>
+
+      {/* Active Agents */}
+      <section>
+        <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
+          {t("dashboard.activeAgents", "Active Agents")}
+        </h3>
+        <div className="grid grid-cols-2 gap-2">
+          {agentConfigs.length === 0 ? (
+            <div className="col-span-2 px-4 py-4 text-center text-xs text-slate-500">
+              No agents configured
+            </div>
+          ) : (
+            agentConfigs.map(cfg => (
+              <div key={cfg.agentType} className="flex items-center gap-2 rounded-lg border border-slate-800 bg-slate-900/60 px-3 py-2">
+                {cfg.hooksInstalled
+                  ? <CheckCircle2 className="h-3 w-3 text-emerald-400" />
+                  : <div className="h-3 w-3 rounded-full border border-slate-600" />
+                }
+                <span className="text-xs text-slate-300">{cfg.displayName}</span>
+                <span className="ml-auto text-xs text-slate-500">
+                  {cfg.hooksInstalled ? `${cfg.projectCount} projects` : "hooks not installed"}
+                </span>
+              </div>
+            ))
+          )}
+        </div>
+      </section>
+
+      {/* Recent Channel Switches */}
+      <section>
+        <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
+          {t("dashboard.recentSwitches")}
+        </h3>
+        <div className="rounded-xl border border-slate-800 bg-slate-900/60 overflow-hidden">
+          {switchLogs.length === 0 ? (
+            <div className="px-4 py-6 text-center text-xs text-slate-500">
+              No recent switches
+            </div>
+          ) : (
+            <div className="divide-y divide-slate-800">
+              {switchLogs.map((log) => (
+                <div key={log.id} className="flex items-center gap-3 px-4 py-2.5 text-xs">
+                  <span className="text-slate-500 w-16 shrink-0">
+                    {new Date(log.createdAt).toLocaleTimeString()}
+                  </span>
+                  <span className="text-slate-400 truncate">{log.fromChannelId}</span>
+                  <span className="text-slate-600">→</span>
+                  <span className="text-slate-300 truncate">{log.toChannelId}</span>
+                  <span className="ml-auto text-slate-500 truncate">{log.reason}</span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </section>
     </div>

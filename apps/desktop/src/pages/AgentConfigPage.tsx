@@ -7,14 +7,13 @@ import {
   ShieldCheck,
   RefreshCw,
   Settings2,
-  FileText,
   Network,
   Key,
   ArrowRightLeft,
   Code2,
 } from "lucide-react";
-import { ACTIVE_AGENTS, listAgentConfigs, checkEnvironment, checkAgentBinaries, downloadCliDeps, installHooks, getClaudeCurrentSettings, applyProxyConfig, applyDirectConfig, listChannels, listChannelModels, listModels } from "../invoke";
-import type { AgentConfigSummary, EnvCheckResult, AgentType, InstallResult, ClaudeConfigResponse, Channel, ChannelModelBinding } from "../invoke";
+import { ACTIVE_AGENTS, listAgentConfigs, checkEnvironment, checkAgentBinaries, getClaudeCurrentSettings, applyProxyConfig, applyDirectConfig, listChannels, listChannelModels, listModels, downloadCliDeps } from "../invoke";
+import type { AgentConfigSummary, EnvCheckResult, AgentType, ClaudeConfigResponse, Channel, ChannelModelBinding } from "../invoke";
 
 function maskToken(token: string | undefined): string {
   if (!token) return "--";
@@ -27,30 +26,35 @@ function maskJsonContent(json: string): string {
 }
 
 function StatusBadge({ status }: { status: string }): React.JSX.Element {
+  const { t } = useTranslation();
   const config = {
     Ready: {
       icon: CheckCircle2,
       color: "text-emerald-400",
       bg: "bg-emerald-400/10",
       border: "border-emerald-400/20",
+      label: t("agents.statusReady"),
     },
     Partial: {
       icon: AlertTriangle,
       color: "text-amber-400",
       bg: "bg-amber-400/10",
       border: "border-amber-400/20",
+      label: t("agents.statusPartial"),
     },
     NotReady: {
       icon: XCircle,
       color: "text-red-400",
       bg: "bg-red-400/10",
       border: "border-red-400/20",
+      label: t("agents.statusNotReady"),
     },
   }[status] ?? {
     icon: AlertTriangle,
     color: "text-slate-400",
     bg: "bg-slate-400/10",
     border: "border-slate-400/20",
+    label: status,
   };
 
   const Icon = config.icon;
@@ -60,7 +64,7 @@ function StatusBadge({ status }: { status: string }): React.JSX.Element {
       className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs ${config.border} ${config.bg} ${config.color}`}
     >
       <Icon className="h-3 w-3" />
-      {status}
+      {config.label}
     </span>
   );
 }
@@ -73,12 +77,6 @@ export default function AgentConfigPage(): React.JSX.Element {
   const [loading, setLoading] = useState(true);
   const [checking, setChecking] = useState(false);
   const [selectedAgent, setSelectedAgent] = useState<AgentType | null>(null);
-  const [installing, setInstalling] = useState(false);
-  const [installResult, setInstallResult] = useState<InstallResult | null>(null);
-  const [installError, setInstallError] = useState<string | null>(null);
-  const [cliDepsInstalling, setCliDepsInstalling] = useState(false);
-  const [cliDepsError, setCliDepsError] = useState<string | null>(null);
-
   // Claude config state
   const [claudeConfig, setClaudeConfig] = useState<ClaudeConfigResponse | null>(null);
   const [claudeMode, setClaudeMode] = useState<"proxy" | "direct">("proxy");
@@ -89,6 +87,8 @@ export default function AgentConfigPage(): React.JSX.Element {
   const [channelModels, setChannelModels] = useState<ChannelModelBinding[]>([]);
   const [selectedChannelId, setSelectedChannelId] = useState("");
   const [allModelNames, setAllModelNames] = useState<string[]>([]);
+  const [depsInstalling, setDepsInstalling] = useState(false);
+  const [depsMsg, setDepsMsg] = useState("");
 
   // Model mapping state
   const [availableModels, setAvailableModels] = useState<string[]>([]);
@@ -229,45 +229,34 @@ export default function AgentConfigPage(): React.JSX.Element {
     setChecking(false);
   }, [envChecks]);
 
-  const handleInstallCliDeps = async (): Promise<void> => {
-    setCliDepsInstalling(true);
-    setCliDepsError(null);
-    try {
-      await downloadCliDeps();
-    } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : String(e);
-      setCliDepsError(msg);
-    } finally {
-      setCliDepsInstalling(false);
-    }
-  };
-
   const handleSelectAgent = (agent: AgentType): void => {
     setSelectedAgent(agent);
-    setInstallResult(null);
-    setInstallError(null);
-    setCliDepsError(null);
     setApplyStatus({ type: null, message: "" });
     loadClaudeConfig(agent);
   };
 
-  const handleInstallHooks = async (): Promise<void> => {
-    if (!selectedAgent) return;
-    setInstalling(true);
-    setInstallResult(null);
-    setInstallError(null);
+  const handleInstallDeps = async (): Promise<void> => {
+    setDepsInstalling(true);
+    setDepsMsg("");
     try {
-      const result = await installHooks(selectedAgent, undefined, false);
-      setInstallResult(result);
-      const c = await listAgentConfigs();
-      setConfigs(c);
+      const msg = await downloadCliDeps();
+      setDepsMsg(msg);
+      // Refresh binary checks
+      const results = await checkAgentBinaries();
+      const map: Record<string, boolean> = {};
+      for (const [agent, installed] of results) map[agent] = installed;
+      setAgentBinaries(map);
+      // Also refresh env check
+      if (selectedAgent) {
+        try {
+          const r = await checkEnvironment(selectedAgent);
+          setEnvChecks(prev => ({ ...prev, [selectedAgent!]: r }));
+        } catch { /* ignore */ }
+      }
     } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : String(e);
-      setInstallResult({ agent: selectedAgent, success: false });
-      setInstallError(msg);
-    } finally {
-      setInstalling(false);
+      setDepsMsg(e instanceof Error ? e.message : String(e));
     }
+    setDepsInstalling(false);
   };
 
   const handleApplyProxyConfig = async (): Promise<void> => {
@@ -518,55 +507,6 @@ export default function AgentConfigPage(): React.JSX.Element {
 
           {/* Right: Environment Check */}
           <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-4">
-            {/* Not installed: show install prompt instead of env check */}
-            {!configs.some((c) => c.agentType === selectedAgent && c.hooksInstalled) ? (
-              <div className="space-y-3">
-                <p className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
-                  <ShieldCheck className="h-3.5 w-3.5" />
-                  {t("agents.hooksConfig")}
-                </p>
-                <p className="text-xs text-slate-500">{t("agents.hooksNotInstalled")}</p>
-                {installResult && (
-                  <div className={`rounded-lg border px-3 py-2 text-xs ${
-                    installResult.success
-                      ? "border-emerald-800 bg-emerald-900/20 text-emerald-400"
-                      : "border-red-800 bg-red-900/20 text-red-400"
-                  }`}>
-                    {installResult.success ? t("agents.installSuccess") : t("agents.installFailed")}
-                    {installResult.hooks_path && (
-                      <span className="ml-1 font-mono text-slate-400">{installResult.hooks_path}</span>
-                    )}
-                  </div>
-                )}
-                {installError && (
-                  <div className="rounded-lg border border-red-800 bg-red-900/20 px-3 py-2 text-xs text-red-400 break-all">
-                    {installError}
-                  </div>
-                )}
-                {cliDepsError && (
-                  <div className="rounded-lg border border-red-800 bg-red-900/20 px-3 py-2 text-xs text-red-400 break-all">
-                    {cliDepsError}
-                  </div>
-                )}
-                <div className="flex gap-2">
-                  <button
-                    onClick={handleInstallCliDeps}
-                    disabled={cliDepsInstalling}
-                    className="flex-1 rounded-md border border-brand-600/50 bg-brand-600/10 px-3 py-2 text-xs font-medium text-brand-400 transition-colors hover:bg-brand-600/20 disabled:opacity-50"
-                  >
-                    {cliDepsInstalling ? t("agents.installing") : "安装 CLI 依赖"}
-                  </button>
-                  <button
-                    onClick={handleInstallHooks}
-                    disabled={installing}
-                    className="flex-1 rounded-md bg-brand-600 px-3 py-2 text-xs font-medium text-white transition-colors hover:bg-brand-700 disabled:opacity-50"
-                  >
-                    {installing ? t("agents.installing") : t("agents.installHooks")}
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <>
             <p className="text-xs font-medium text-slate-400 flex items-center gap-2">
               {t("agents.envSummary")}
               {check && <StatusBadge status={check.status} />}
@@ -585,13 +525,6 @@ export default function AgentConfigPage(): React.JSX.Element {
                     <p className="mt-1 text-lg font-semibold tabular-nums">
                       {check.binary.filter((b) => b.installed).length}
                       <span className="text-xs font-normal text-slate-500">/{check.binary.length}</span>
-                    </p>
-                  </div>
-                  <div className="rounded-lg border border-slate-800 bg-slate-900/80 p-3">
-                    <p className="text-xs text-slate-500">{t("agents.config")}</p>
-                    <p className="mt-1 text-lg font-semibold tabular-nums">
-                      {check.config.filter((c) => c.exists).length}
-                      <span className="text-xs font-normal text-slate-500">/{check.config.length}</span>
                     </p>
                   </div>
                   <div className="rounded-lg border border-slate-800 bg-slate-900/80 p-3">
@@ -624,25 +557,20 @@ export default function AgentConfigPage(): React.JSX.Element {
                       </span>
                     </div>
                   ))}
-                </DetailsSection>
-
-                {/* Config Files */}
-                <DetailsSection icon={FileText} title={t("agents.configFiles")}>
-                  {check.config.map((c, i) => (
-                    <div key={i} className="px-3 py-2 text-xs">
-                      <div className="flex items-center justify-between">
-                        <span className="font-mono text-slate-300 truncate" title={c.path}>{c.path}</span>
-                        <span className="flex items-center gap-1 ml-2 shrink-0">
-                          {c.exists ? (
-                            <><CheckCircle2 className="h-3 w-3 text-emerald-400" /><span className="text-emerald-400">{t("agents.exists")}</span></>
-                          ) : (
-                            <><XCircle className="h-3 w-3 text-slate-600" /><span className="text-slate-500">{t("agents.missing")}</span></>
-                          )}
-                        </span>
-                      </div>
-                      {c.exists && c.validJson === false && <p className="mt-1 text-red-400">{t("agents.invalidJson")}</p>}
+                  {check.binary.some(b => !b.installed) && (
+                    <div className="px-3 py-2">
+                      {depsMsg && (
+                        <p className="text-xs text-slate-400 mb-2">{depsMsg}</p>
+                      )}
+                      <button
+                        onClick={handleInstallDeps}
+                        disabled={depsInstalling}
+                        className="w-full rounded-md bg-brand-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-brand-700 disabled:opacity-50 transition-colors"
+                      >
+                        {depsInstalling ? t("agents.installing") : t("agents.installDeps", "Install CLI Dependencies")}
+                      </button>
                     </div>
-                  ))}
+                  )}
                 </DetailsSection>
 
                 {/* Permissions */}
@@ -670,8 +598,6 @@ export default function AgentConfigPage(): React.JSX.Element {
                     </div>
                   ))}
                 </DetailsSection>
-              </>
-            )}
               </>
             )}
           </div>

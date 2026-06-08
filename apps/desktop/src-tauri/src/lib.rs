@@ -10,7 +10,7 @@ pub mod admin_client;
 pub mod sidecar;
 
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     io::Write,
     sync::{Arc, Mutex},
 };
@@ -20,7 +20,6 @@ use crate::sidecar::{SidecarConfig, SidecarManager};
 use chrono::Utc;
 use r2d2::Pool;
 use r2d2_sqlite::SqliteConnectionManager;
-use secrecy::SecretString;
 use serde::{Deserialize, Serialize};
 use tauri::{Manager, State};
 use token_fleet_switch_agent_config::{
@@ -29,15 +28,13 @@ use token_fleet_switch_agent_config::{
     write_claude_settings,
 };
 use token_fleet_switch_core::{
-    AgentConfig, AgentType, BillingType, Channel, CostRecordRepo, Crud, HealthStatus, KeychainRepo,
-    Protocol, QuotaPolicy, SessionMeta, SessionMetaRepo, SwitchLog, SwitchLogRepo, TimeRange,
-    cost_analyzer::{CostAnalyzer, ProjectReport, RealtimeCost, TrendPoint},
+    AgentConfig, AgentType, BillingType, Channel, Crud, HealthStatus, Protocol, QuotaPolicy,
+    SessionMeta, SessionMetaRepo, SwitchLog, SwitchLogRepo,
+    cost_analyzer::{ChannelRatio, ModelCostSummary, ProjectReport, RealtimeCost, TrendPoint},
     session_scanner::{AgentRoot, ScannedSession, SessionScanner},
 };
-use token_fleet_switch_keychain::PlatformKeychain;
 use token_fleet_switch_storage::{
-    SqliteAgentConfigRepo, SqliteChannelRepo, SqliteCostRecordRepo, SqliteSessionMetaRepo,
-    SqliteSwitchLogRepo,
+    SqliteAgentConfigRepo, SqliteChannelRepo, SqliteSessionMetaRepo, SqliteSwitchLogRepo,
 };
 use tokio;
 use uuid::Uuid;
@@ -50,7 +47,6 @@ pub struct AppState {
     /// SQLite connection pool.
     pub db: Arc<Pool<SqliteConnectionManager>>,
     /// Platform keychain for API key storage.
-    pub keychain: Arc<PlatformKeychain>,
     /// Agent configuration manager.
     pub agent_manager: AgentManager,
     /// Session file scanner.
@@ -76,12 +72,17 @@ pub struct DataCache {
     channels_json: std::sync::Mutex<Option<(serde_json::Value, std::time::Instant)>>,
 }
 
+/// Returns true if a cached JSON value should be treated as empty (stale/invalidated).
+fn is_cache_empty(v: &serde_json::Value) -> bool {
+    v.is_null() || v.as_array().map_or(false, |a| a.is_empty())
+}
+
 impl DataCache {
     const TTL: std::time::Duration = std::time::Duration::from_secs(30);
 
     fn get_providers_json(&self) -> Option<serde_json::Value> {
         self.providers_json.lock().unwrap().as_ref().and_then(|e| {
-            if e.1.elapsed() < Self::TTL {
+            if e.1.elapsed() < Self::TTL && !is_cache_empty(&e.0) {
                 Some(e.0.clone())
             } else {
                 None
@@ -91,9 +92,12 @@ impl DataCache {
     fn set_providers_json(&self, v: serde_json::Value) {
         *self.providers_json.lock().unwrap() = Some((v, std::time::Instant::now()));
     }
+    fn invalidate_providers_cache(&self) {
+        *self.providers_json.lock().unwrap() = None;
+    }
     fn get_channels_json(&self) -> Option<serde_json::Value> {
         self.channels_json.lock().unwrap().as_ref().and_then(|e| {
-            if e.1.elapsed() < Self::TTL {
+            if e.1.elapsed() < Self::TTL && !is_cache_empty(&e.0) {
                 Some(e.0.clone())
             } else {
                 None
@@ -102,6 +106,9 @@ impl DataCache {
     }
     fn set_channels_json(&self, v: serde_json::Value) {
         *self.channels_json.lock().unwrap() = Some((v, std::time::Instant::now()));
+    }
+    fn invalidate_channels_cache(&self) {
+        *self.channels_json.lock().unwrap() = None;
     }
 }
 
@@ -178,15 +185,79 @@ struct AdminHealth {
 }
 
 /// Cost record DTO from Admin API GET /admin/cost-records.
+/// Field names match agent-proxy-rust CostRecord JSON (snake_case).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct AdminCostRecord {
+    id: String,
+    channel_id: String,
+    #[serde(default)]
+    upstream_channel: String,
+    #[serde(default)]
+    upstream_model: String,
+    #[serde(default)]
+    request_time_ms: i64,
+    project: String,
+    user_id: String,
+    agent_type: String,
+    input_tokens: i64,
+    output_tokens: i64,
+    #[serde(default)]
+    cache_write_tokens: i64,
+    #[serde(default)]
+    cache_read_tokens: i64,
+    #[serde(default)]
+    thinking_tokens: i64,
+    cost: f64,
+    #[serde(default)]
+    schema_saved_tokens: i64,
+    #[serde(default)]
+    response_saved_tokens: i64,
+    #[serde(default)]
+    rtk_saved_tokens: i64,
+    #[serde(default)]
+    pre_compress_tokens: i64,
+    #[serde(default)]
+    post_compress_tokens: i64,
+    #[serde(default)]
+    compression_tokens_saved: i64,
+    #[serde(default)]
+    unit: String,
+    #[serde(default)]
+    pricing_snapshot_json: String,
+    timestamp: String,
+    #[serde(default)]
+    session_id: Option<String>,
+    #[serde(default)]
+    before_tokens: i64,
+    #[serde(default)]
+    after_tokens: i64,
+    #[serde(default)]
+    tokens_saved: i64,
+    #[serde(default)]
+    compression_breakdown_json: String,
+}
+
+/// Cost aggregate DTO from Admin API GET /admin/cost-records/report.
+/// Field names match agent-proxy-rust CostAggregate JSON (snake_case).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct AdminCostAggregate {
+    group_key: String,
+    total_input_tokens: i64,
+    total_output_tokens: i64,
+    total_actual_cost: f64,
+    total_compression_tokens_saved: i64,
+    request_count: i64,
+}
+
+/// Compression savings DTO from Admin API GET /admin/cost-records/savings.
+/// This endpoint returns camelCase (CompressionSavingsReport uses rename_all).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct AdminCostRecord {
-    project_path: Option<String>,
-    model_name: Option<String>,
-    input_tokens: u64,
-    output_tokens: u64,
-    actual_cost: f64,
-    timestamp: i64,
+struct AdminCompressionSavings {
+    schema_saved_tokens: i64,
+    response_saved_tokens: i64,
+    rtk_saved_tokens: i64,
+    total_saved_tokens: i64,
 }
 
 // ── Agent helper ─────────────────────────────────────────────────────────────
@@ -285,49 +356,45 @@ async fn get_health_status(state: State<'_, AppState>) -> Result<ProxyStatus, St
     })
 }
 
-/// Returns real-time cost snapshot for a project.
+/// Returns real-time cost snapshot for a project via Admin API.
 #[tauri::command]
 async fn get_realtime_cost(
     project: String,
     state: State<'_, AppState>,
 ) -> Result<RealtimeCost, String> {
-    // SQLite direct (Admin API disabled until sidecar is running)
-    get_realtime_cost_legacy(project, state).await
+    let today = fetch_cost_report(&state, &project, 1).await?;
+    let month = fetch_cost_report(&state, &project, 30).await?;
+    let today_cost =
+        rust_decimal::Decimal::from_f64_retain(today.iter().map(|a| a.total_actual_cost).sum())
+            .unwrap_or(rust_decimal::Decimal::ZERO);
+    let month_cost =
+        rust_decimal::Decimal::from_f64_retain(month.iter().map(|a| a.total_actual_cost).sum())
+            .unwrap_or(rust_decimal::Decimal::ZERO);
+    Ok(RealtimeCost {
+        session_cost: rust_decimal::Decimal::ZERO,
+        today_cost,
+        month_cost,
+    })
 }
 
-/// Legacy cost fetch — kept for reference during migration.
-#[allow(dead_code)]
-async fn get_realtime_cost_legacy(
-    project: String,
-    state: State<'_, AppState>,
-) -> Result<RealtimeCost, String> {
-    let cost_repo = SqliteCostRecordRepo::new(state.db.clone());
-    let records = cost_repo.list_all().await.map_err(|e| e.to_string())?;
-    let analyzer = CostAnalyzer::new(records, HashMap::new(), HashMap::new());
-    Ok(analyzer.get_realtime_cost(&project))
-}
-
-/// Returns recent channel switch event logs.
-///
-/// Falls back to the legacy SQLite implementation until the Admin API
-/// `/admin/switch-logs` endpoint is ready.
+/// Returns recent channel switch event logs via Admin API.
 #[tauri::command]
 async fn get_switch_logs(
     limit: Option<u32>,
     state: State<'_, AppState>,
-) -> Result<Vec<SwitchLog>, String> {
-    get_switch_logs_legacy(limit, state).await
-}
-
-/// Legacy switch logs fetch — kept for reference during migration.
-#[allow(dead_code)]
-async fn get_switch_logs_legacy(
-    limit: Option<u32>,
-    state: State<'_, AppState>,
-) -> Result<Vec<SwitchLog>, String> {
-    let repo = SqliteSwitchLogRepo::new(state.db.clone());
+) -> Result<serde_json::Value, String> {
     let limit = limit.unwrap_or(20).min(100);
-    repo.list_recent(limit).await.map_err(|e| e.to_string())
+    let url = format!("{}/admin/switch-logs?limit={limit}", state.admin_base_url,);
+    state
+        .http
+        .get(&url)
+        .header("x-admin-key", &state.admin_key)
+        .send()
+        .await
+        .map_err(|e| format!("Admin API unreachable: {e}"))?
+        .json::<serde_json::Value>()
+        .await
+        .map_err(|e| format!("JSON parse: {e}"))
 }
 
 // ── Channel Commands ─────────────────────────────────────────────────────────
@@ -366,7 +433,7 @@ async fn create_provider(
         .send()
         .await
         .map_err(|e| format!("Admin API: {e}"))?;
-    state.data_cache.set_providers_json(serde_json::Value::Null); // invalidate cache
+    state.data_cache.invalidate_providers_cache(); // invalidate cache
     resp.json().await.map_err(|e| format!("JSON: {e}"))
 }
 
@@ -381,7 +448,7 @@ async fn delete_provider(id: String, state: State<'_, AppState>) -> Result<bool,
         .send()
         .await
         .map_err(|e| format!("Admin API: {e}"))?;
-    state.data_cache.set_providers_json(serde_json::Value::Null);
+    state.data_cache.invalidate_providers_cache();
     Ok(true)
 }
 
@@ -500,11 +567,7 @@ async fn list_models(
 
         let filtered: Vec<&serde_json::Value> = models
             .iter()
-            .filter(|m| {
-                m["clientName"]
-                    .as_str()
-                    .is_some_and(|n| bound.contains(n))
-            })
+            .filter(|m| m["clientName"].as_str().is_some_and(|n| bound.contains(n)))
             .collect();
         Ok(serde_json::Value::Array(
             filtered.into_iter().cloned().collect(),
@@ -583,17 +646,8 @@ async fn create_channel(
         .send()
         .await
         .map_err(|e| format!("Admin API: {e}"))?;
-    state.data_cache.set_channels_json(serde_json::Value::Null);
+    state.data_cache.invalidate_channels_cache();
     let result: serde_json::Value = resp.json().await.map_err(|e| format!("JSON: {e}"))?;
-
-    // Store API key in keychain for direct mode use (key_ref = channel_id)
-    if !api_key.is_empty() {
-        if let Some(ch_id) = result["id"].as_str() {
-            let _ = (&*state.keychain)
-                .store(ch_id, SecretString::from(api_key))
-                .await;
-        }
-    }
 
     Ok(result)
 }
@@ -631,21 +685,35 @@ async fn update_channel(
         .map_err(|e| format!("HTTP: {e}"))?;
     println!("[update_channel] HTTP {}", resp.status());
 
-    // If API key provided, update it and mark channel healthy
+    // If API key provided, update it on the admin API.
     if let Some(ref ak) = api_key_ref {
         if !ak.is_empty() {
             let key_url = format!("{}/admin/channels/{id}/api-key", state.admin_base_url);
-            let _ = state
+            println!(
+                "[update_channel] PUT {} (api key update, {} chars)",
+                key_url,
+                ak.len()
+            );
+            match state
                 .http
                 .put(&key_url)
                 .header("x-admin-key", &state.admin_key)
                 .json(&serde_json::json!({"apiKey": ak}))
                 .send()
-                .await;
+                .await
+            {
+                Ok(r) => println!("[update_channel] api-key HTTP {}", r.status()),
+                Err(e) => {
+                    let msg = format!("api key save failed: {e}");
+                    println!("[update_channel] {msg}");
+                    return Err(msg);
+                }
+            }
         }
     }
 
     let result: serde_json::Value = resp.json().await.map_err(|e| format!("JSON: {e}"))?;
+    state.data_cache.invalidate_channels_cache(); // invalidate cache
     Ok(result)
 }
 
@@ -660,7 +728,7 @@ async fn delete_channel(id: String, state: State<'_, AppState>) -> Result<bool, 
         .send()
         .await
         .map_err(|e| format!("Admin API: {e}"))?;
-    state.data_cache.set_channels_json(serde_json::Value::Null);
+    state.data_cache.invalidate_channels_cache();
     Ok(true)
 }
 
@@ -683,7 +751,7 @@ async fn reorder_channels(
             .send()
             .await;
     }
-    state.data_cache.set_channels_json(serde_json::Value::Null);
+    state.data_cache.invalidate_channels_cache();
     Ok(true)
 }
 
@@ -935,134 +1003,410 @@ async fn test_channel_connection(
 
 // ── Cost Commands ────────────────────────────────────────────────────────────
 
-/// Builds a [`CostAnalyzer`] from all cost records and channel mappings in the DB.
-async fn build_cost_analyzer(
-    db: &Arc<Pool<SqliteConnectionManager>>,
-) -> Result<CostAnalyzer, String> {
-    let cost_repo = SqliteCostRecordRepo::new(db.clone());
-    let records = cost_repo.list_all().await.map_err(|e| e.to_string())?;
-
-    let channel_repo = SqliteChannelRepo::new(db.clone());
-    let channels = channel_repo.list_all().await.map_err(|e| e.to_string())?;
-
-    let channel_billing: HashMap<Uuid, BillingType> =
-        channels.iter().map(|ch| (ch.id, ch.billing_type)).collect();
-    let channel_model: HashMap<Uuid, String> =
-        channels.iter().map(|ch| (ch.id, ch.name.clone())).collect();
-
-    Ok(CostAnalyzer::new(records, channel_billing, channel_model))
+/// Helper: fetches cost report aggregates from Admin API.
+async fn fetch_cost_report(
+    state: &AppState,
+    project: &str,
+    days: u32,
+) -> Result<Vec<AdminCostAggregate>, String> {
+    let url = if project.is_empty() {
+        format!(
+            "{}/admin/cost-records/report?days={days}",
+            state.admin_base_url
+        )
+    } else {
+        format!(
+            "{}/admin/cost-records/report?project={project}&days={days}",
+            state.admin_base_url
+        )
+    };
+    state
+        .http
+        .get(&url)
+        .header("x-admin-key", &state.admin_key)
+        .send()
+        .await
+        .map_err(|e| format!("Admin API unreachable: {e}"))?
+        .json::<Vec<AdminCostAggregate>>()
+        .await
+        .map_err(|e| format!("JSON parse: {e}"))
 }
 
-/// Returns an aggregated project cost report.
+/// Returns an aggregated project cost report via Admin API.
 #[tauri::command]
 async fn get_project_report(
     project: String,
     days: Option<u32>,
     state: State<'_, AppState>,
 ) -> Result<ProjectReport, String> {
-    let analyzer = build_cost_analyzer(&state.db).await?;
     let days = days.unwrap_or(30);
-    let now = Utc::now();
-    let range = TimeRange {
-        start: now - chrono::Duration::days(i64::from(days)),
-        end: now,
+    let aggregates = fetch_cost_report(&state, &project, days).await?;
+
+    let total_cost = rust_decimal::Decimal::from_f64_retain(
+        aggregates.iter().map(|a| a.total_actual_cost).sum(),
+    )
+    .unwrap_or(rust_decimal::Decimal::ZERO);
+
+    // Build by_model from group_key: "project|model|2026-06"
+    let mut model_map: HashMap<String, ModelCostSummary> = HashMap::new();
+    for a in &aggregates {
+        let model = extract_model_from_key(&a.group_key);
+        let entry = model_map.entry(model).or_insert_with(|| ModelCostSummary {
+            model: String::new(),
+            cost: rust_decimal::Decimal::ZERO,
+            input_tokens: 0,
+            output_tokens: 0,
+        });
+        entry.model = extract_model_from_key(&a.group_key);
+        entry.cost += rust_decimal::Decimal::from_f64_retain(a.total_actual_cost)
+            .unwrap_or(rust_decimal::Decimal::ZERO);
+        entry.input_tokens += a.total_input_tokens as u64;
+        entry.output_tokens += a.total_output_tokens as u64;
+    }
+    let total_requests: u64 = aggregates.iter().map(|a| a.request_count as u64).sum();
+
+    let mut by_model: Vec<ModelCostSummary> = model_map.into_values().collect();
+    by_model.sort_by(|a, b| b.cost.cmp(&a.cost));
+
+    let avg_cost_per_request = if total_requests > 0 {
+        (total_cost / rust_decimal::Decimal::from(total_requests)).round_dp(6)
+    } else {
+        rust_decimal::Decimal::ZERO
     };
-    Ok(analyzer.get_project_report(&project, &range))
+
+    // Fetch hourly trend from Admin API
+    let trend_url = if project.is_empty() {
+        format!(
+            "{}/admin/cost-records/trend?days={days}",
+            state.admin_base_url
+        )
+    } else {
+        format!(
+            "{}/admin/cost-records/trend?project={project}&days={days}",
+            state.admin_base_url
+        )
+    };
+    let trend: Vec<TrendPoint> = state
+        .http
+        .get(&trend_url)
+        .header("x-admin-key", &state.admin_key)
+        .send()
+        .await
+        .map_err(|e| format!("Admin API unreachable: {e}"))?
+        .json::<Vec<AdminCostAggregate>>()
+        .await
+        .map_err(|e| format!("JSON parse: {e}"))?
+        .into_iter()
+        .map(|a| {
+            let ts = a
+                .group_key
+                .split('|')
+                .last()
+                .and_then(|s| {
+                    // Try hour format "2026-06-08T15" → "2026-06-08T15:00:00"
+                    chrono::NaiveDateTime::parse_from_str(
+                        &format!("{s}:00:00"),
+                        "%Y-%m-%dT%H:%M:%S",
+                    )
+                    .ok()
+                    .or_else(|| {
+                        // Try month format "2026-06" → "2026-06-01T00:00:00"
+                        chrono::NaiveDateTime::parse_from_str(
+                            &format!("{s}-01T00:00:00"),
+                            "%Y-%m-%dT%H:%M:%S",
+                        )
+                        .ok()
+                    })
+                })
+                .map(|dt| dt.and_utc())
+                .unwrap_or(Utc::now());
+            TrendPoint {
+                ts,
+                cost: rust_decimal::Decimal::from_f64_retain(a.total_actual_cost)
+                    .unwrap_or(rust_decimal::Decimal::ZERO),
+                tokens: (a.total_input_tokens + a.total_output_tokens) as u64,
+            }
+        })
+        .collect();
+
+    Ok(ProjectReport {
+        total_cost,
+        by_model,
+        channel_ratio: ChannelRatio::default(),
+        trend,
+        total_requests,
+        avg_cost_per_request,
+    })
 }
 
-/// Returns compression savings for a project.
+/// Extracts the model name from a group_key like "project|model-name|2026-06".
+fn extract_model_from_key(key: &str) -> String {
+    let parts: Vec<&str> = key.split('|').collect();
+    if parts.len() >= 2 {
+        parts[1].to_string()
+    } else {
+        key.to_string()
+    }
+}
+
+/// Returns compression savings for a project via Admin API.
 #[tauri::command]
 async fn get_compression_savings(
     project: String,
     days: Option<u32>,
     state: State<'_, AppState>,
 ) -> Result<token_fleet_switch_core::CompressionSavings, String> {
-    let repo = SqliteCostRecordRepo::new(state.db.clone());
     let days = days.unwrap_or(30);
-    let now = Utc::now();
-    let range = TimeRange {
-        start: now - chrono::Duration::days(i64::from(days)),
-        end: now,
+    let url = if project.is_empty() {
+        format!(
+            "{}/admin/cost-records/savings?days={days}",
+            state.admin_base_url,
+        )
+    } else {
+        format!(
+            "{}/admin/cost-records/savings?project={project}&days={days}",
+            state.admin_base_url,
+        )
     };
-    repo.compression_savings(&project, &range)
+    let resp: AdminCompressionSavings = state
+        .http
+        .get(&url)
+        .header("x-admin-key", &state.admin_key)
+        .send()
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| format!("Admin API unreachable: {e}"))?
+        .json()
+        .await
+        .map_err(|e| format!("JSON parse: {e}"))?;
+
+    // Estimate saved cost: saved_tokens × (total_cost / total_tokens)
+    let total_saved_cost = {
+        let report = fetch_cost_report(&state, &project, days).await?;
+        let total_tokens: i64 = report
+            .iter()
+            .map(|a| a.total_input_tokens + a.total_output_tokens)
+            .sum();
+        let total_cost: f64 = report.iter().map(|a| a.total_actual_cost).sum();
+        if total_tokens > 0 {
+            let avg_cost_per_token = total_cost / total_tokens as f64;
+            rust_decimal::Decimal::from_f64_retain(
+                avg_cost_per_token * resp.total_saved_tokens as f64,
+            )
+            .unwrap_or(rust_decimal::Decimal::ZERO)
+        } else {
+            rust_decimal::Decimal::ZERO
+        }
+    };
+
+    Ok(token_fleet_switch_core::CompressionSavings {
+        schema_saved_tokens: resp.schema_saved_tokens as u64,
+        response_saved_tokens: resp.response_saved_tokens as u64,
+        rtk_saved_tokens: resp.rtk_saved_tokens as u64,
+        total_saved_tokens: resp.total_saved_tokens as u64,
+        total_saved_cost,
+    })
 }
 
-/// Returns individual cost records for a specific model in a project.
+/// Returns individual cost records for a specific model in a project via Admin API.
 #[tauri::command(rename_all = "camelCase")]
 async fn get_model_cost_records(
     project: String,
     model: String,
+    days: Option<u32>,
     state: State<'_, AppState>,
 ) -> Result<Vec<ModelCostRecord>, String> {
-    let analyzer = build_cost_analyzer(&state.db).await?;
-    let now = Utc::now();
-    let range = TimeRange {
-        start: now - chrono::Duration::days(30),
-        end: now,
-    };
-    let report = analyzer.get_project_report(&project, &range);
+    let days = days.unwrap_or(30);
+    let url = format!(
+        "{}/admin/cost-records?project={project}&model_name={model}&days={days}&limit=100",
+        state.admin_base_url,
+    );
+    let records: Vec<AdminCostRecord> = state
+        .http
+        .get(&url)
+        .header("x-admin-key", &state.admin_key)
+        .send()
+        .await
+        .map_err(|e| format!("Admin API unreachable: {e}"))?
+        .json()
+        .await
+        .map_err(|e| format!("JSON parse: {e}"))?;
 
-    // Find the model in the report to verify it exists
-    let model_exists = report.by_model.iter().any(|s| s.model == model);
-    if !model_exists {
-        return Ok(vec![]);
-    }
-
-    // Fetch raw records and filter by resolved model name
-    let cost_repo = SqliteCostRecordRepo::new(state.db.clone());
-    let all_records = cost_repo.list_all().await.map_err(|e| e.to_string())?;
-
-    let channel_repo = SqliteChannelRepo::new(state.db.clone());
-    let channels = channel_repo.list_all().await.map_err(|e| e.to_string())?;
-    let channel_model: HashMap<Uuid, String> =
-        channels.iter().map(|ch| (ch.id, ch.name.clone())).collect();
-
-    let filtered: Vec<ModelCostRecord> = all_records
+    let filtered: Vec<ModelCostRecord> = records
         .into_iter()
-        .filter(|r| r.project == project)
-        .filter(|r| {
-            channel_model
-                .get(&r.channel_id)
-                .map_or(false, |m| m == &model)
-        })
-        .filter(|r| r.timestamp >= range.start && r.timestamp < range.end)
         .map(|r| ModelCostRecord {
-            id: r.id.to_string(),
-            channel_id: r.channel_id.to_string(),
+            id: r.id,
+            channel_id: r.channel_id,
             project: r.project,
             user_id: r.user_id,
-            agent_type: format!("{:?}", r.agent_type),
-            input_tokens: r.input_tokens,
-            output_tokens: r.output_tokens,
-            cost: r.cost.to_string().parse::<f64>().unwrap_or(0.0),
-            schema_saved_tokens: r.schema_saved_tokens,
-            response_saved_tokens: r.response_saved_tokens,
-            rtk_saved_tokens: r.rtk_saved_tokens,
-            timestamp: r.timestamp.to_rfc3339(),
+            agent_type: r.agent_type,
+            upstream_channel: r.upstream_channel,
+            input_tokens: r.input_tokens as u64,
+            output_tokens: r.output_tokens as u64,
+            before_tokens: r.before_tokens as u64,
+            after_tokens: r.after_tokens as u64,
+            cost: r.cost,
+            schema_saved_tokens: r.schema_saved_tokens as u64,
+            response_saved_tokens: r.response_saved_tokens as u64,
+            rtk_saved_tokens: r.rtk_saved_tokens as u64,
+            timestamp: r.timestamp,
         })
         .collect();
-
     Ok(filtered)
 }
 
-/// Returns an hourly cost trend for a project.
+/// Returns an hourly cost trend for a project via Admin API.
 #[tauri::command]
 async fn get_cost_trend(
     project: String,
     days: Option<u32>,
     state: State<'_, AppState>,
 ) -> Result<Vec<TrendPoint>, String> {
-    let analyzer = build_cost_analyzer(&state.db).await?;
     let days = days.unwrap_or(30);
-    let now = Utc::now();
-    let range = TimeRange {
-        start: now - chrono::Duration::days(i64::from(days)),
-        end: now,
-    };
-    let report = analyzer.get_project_report(&project, &range);
-    Ok(report.trend)
+    let url = format!(
+        "{}/admin/cost-records/trend?project={project}&days={days}",
+        state.admin_base_url,
+    );
+    let aggregates: Vec<AdminCostAggregate> = state
+        .http
+        .get(&url)
+        .header("x-admin-key", &state.admin_key)
+        .send()
+        .await
+        .map_err(|e| format!("Admin API unreachable: {e}"))?
+        .json()
+        .await
+        .map_err(|e| format!("JSON parse: {e}"))?;
+
+    let trend: Vec<TrendPoint> = aggregates
+        .into_iter()
+        .map(|a| {
+            let ts = a
+                .group_key
+                .split('|')
+                .last()
+                .and_then(|s| {
+                    // Try hour format "2026-06-08T15" → "2026-06-08T15:00:00"
+                    chrono::NaiveDateTime::parse_from_str(
+                        &format!("{s}:00:00"),
+                        "%Y-%m-%dT%H:%M:%S",
+                    )
+                    .ok()
+                    .or_else(|| {
+                        // Try month format "2026-06" → "2026-06-01T00:00:00"
+                        chrono::NaiveDateTime::parse_from_str(
+                            &format!("{s}-01T00:00:00"),
+                            "%Y-%m-%dT%H:%M:%S",
+                        )
+                        .ok()
+                    })
+                })
+                .map(|dt| dt.and_utc())
+                .unwrap_or(Utc::now());
+            TrendPoint {
+                ts,
+                cost: rust_decimal::Decimal::from_f64_retain(a.total_actual_cost)
+                    .unwrap_or(rust_decimal::Decimal::ZERO),
+                tokens: (a.total_input_tokens + a.total_output_tokens) as u64,
+            }
+        })
+        .collect();
+    Ok(trend)
+}
+
+/// Lists distinct project paths that have cost records via Admin API.
+#[tauri::command]
+async fn list_projects(state: State<'_, AppState>) -> Result<Vec<String>, String> {
+    let url = format!("{}/admin/projects", state.admin_base_url);
+    state
+        .http
+        .get(&url)
+        .header("x-admin-key", &state.admin_key)
+        .send()
+        .await
+        .map_err(|e| format!("Admin API unreachable: {e}"))?
+        .json::<Vec<String>>()
+        .await
+        .map_err(|e| format!("JSON parse: {e}"))
+}
+
+/// Prunes cost records older than N days via Admin API.
+#[tauri::command]
+async fn prune_cost_records(
+    older_than_days: u32,
+    state: State<'_, AppState>,
+) -> Result<u64, String> {
+    let url = format!("{}/admin/cost-records/prune", state.admin_base_url);
+    let resp: serde_json::Value = state
+        .http
+        .post(&url)
+        .header("x-admin-key", &state.admin_key)
+        .json(&serde_json::json!({"olderThanDays": older_than_days}))
+        .send()
+        .await
+        .map_err(|e| format!("Admin API unreachable: {e}"))?
+        .json()
+        .await
+        .map_err(|e| format!("JSON parse: {e}"))?;
+    Ok(resp["deleted"].as_u64().unwrap_or(0))
+}
+
+/// Returns the proxy auth token from local DB (saved by apply_proxy_config).
+#[tauri::command]
+async fn get_proxy_auth_token(state: State<'_, AppState>) -> Result<String, String> {
+    let conn = state.db.get().map_err(|e| e.to_string())?;
+    let token: String = conn
+        .query_row(
+            "SELECT value FROM settings WHERE key='proxy.auth_token'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap_or_default();
+    if token.is_empty() {
+        Ok("(not configured — apply proxy config first)".into())
+    } else if token.len() > 8 {
+        Ok(format!("{}***", &token[..8]))
+    } else {
+        Ok(token)
+    }
+}
+
+/// Returns DB info for Settings About section.
+#[tauri::command]
+async fn get_db_info(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    let home = std::env::var("HOME").unwrap_or_default();
+    Ok(serde_json::json!({
+        "dbPath": format!("{home}/Library/Application Support/com.tokenfleet.switch/token-fleet-switch.db"),
+        "proxyDbPath": format!("{home}/.tokenfleet-ai/token-fleet-switch/agent-proxy.db"),
+    }))
+}
+
+/// Tests the AI connection with a minimal request.
+#[tauri::command(rename_all = "camelCase")]
+async fn test_ai_connection(
+    base_url: String,
+    api_key: String,
+    model: String,
+    state: State<'_, AppState>,
+) -> Result<serde_json::Value, String> {
+    let client = &state.http;
+    let url = format!("{}/v1/messages", base_url.trim_end_matches('/'));
+    let resp = client
+        .post(&url)
+        .header("x-api-key", &api_key)
+        .header("anthropic-version", "2023-06-01")
+        .json(&serde_json::json!({
+            "model": model,
+            "max_tokens": 1,
+            "messages": [{"role": "user", "content": "hi"}]
+        }))
+        .send()
+        .await
+        .map_err(|e| format!("Connection failed: {e}"))?;
+    let status = resp.status().as_u16();
+    Ok(serde_json::json!({
+        "success": status == 200,
+        "status": status,
+    }))
 }
 
 // ── Agent Commands ───────────────────────────────────────────────────────────
@@ -1877,7 +2221,6 @@ async fn download_cli_deps(state: State<'_, AppState>) -> Result<String, String>
         .agent_manager
         .download_cli_deps()
         .await
-        .map(|_| "All CLI dependencies are available".to_string())
         .map_err(|e| e.to_string())
 }
 
@@ -1949,6 +2292,27 @@ async fn apply_proxy_config(
 
     let auth_token = generate_auth_token();
 
+    // Persist auth token to DB so Settings page can display it
+    if let Ok(conn) = state.db.get() {
+        let _ = conn.execute(
+            "INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, datetime('now')) \
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')",
+            r2d2_sqlite::rusqlite::params!["proxy.auth_token", &auth_token],
+        );
+    }
+
+    // Persist selections to DB before values are moved.
+    persist_agent_config(
+        &state,
+        "ClaudeCode",
+        "proxy",
+        None,
+        Some(&model),
+        default_haiku_model.as_deref(),
+        default_sonnet_model.as_deref(),
+        default_opus_model.as_deref(),
+    );
+
     let mode = ClaudeConfigMode::Proxy {
         port,
         auth_token,
@@ -2004,13 +2368,7 @@ async fn apply_direct_config(
         ));
     }
 
-    let base_url = ch["baseUrl"]
-        .as_str()
-        .or_else(|| ch["url"].as_str())
-        .unwrap_or("")
-        .to_string();
-
-    // Look up upstream_name from model-mappings
+    // Look up model mapping (binding) for this channel + model.
     let mp_url = format!("{base}/admin/model-mappings");
     let mp_resp = state
         .http
@@ -2032,23 +2390,72 @@ async fn apply_direct_config(
         .unwrap_or(&model)
         .to_string();
 
-    // Extract AnthropicMessages path from the binding's protocols
-    let path = binding
+    // Extract protocol name and path from the binding's protocols.
+    // Binding protocols use PascalCase names (e.g. "AnthropicMessages").
+    let binding_protocol = binding
         .and_then(|m| m["protocols"].as_str())
         .and_then(|p| serde_json::from_str::<serde_json::Value>(p).ok())
         .and_then(|v| v.as_array().cloned())
         .and_then(|arr| {
-            arr.into_iter().find(|v| {
-                v.get("protocol").and_then(|p| p.as_str()) == Some("AnthropicMessages")
-            })
-        })
+            arr.into_iter()
+                .find(|v| v.get("protocol").and_then(|p| p.as_str()) == Some("AnthropicMessages"))
+        });
+
+    let path = binding_protocol
+        .as_ref()
         .and_then(|v| v.get("path").and_then(|p| p.as_str().map(String::from)))
         .unwrap_or_default();
 
-    let full_base_url = format!("{base_url}{path}");
+    let binding_proto_name = binding_protocol
+        .as_ref()
+        .and_then(|v| v.get("protocol").and_then(|p| p.as_str()))
+        .unwrap_or("AnthropicMessages");
 
-    // Resolve API key from keychain (key_ref = channel_id)
-    let api_key = resolve_channel_api_key(&*state.keychain, &channel_id).await?;
+    // Map PascalCase → snake_case for matching against channel protocols
+    // (agent-proxy-rust stores protocol names in snake_case).
+    let proto_snake = protocol_pascal_to_snake(binding_proto_name);
+
+    // Parse channel protocols (JSON array) once.
+    let channel_protocols: Vec<serde_json::Value> = ch["protocols"]
+        .as_str()
+        .and_then(|p| serde_json::from_str::<serde_json::Value>(p).ok())
+        .and_then(|v| v.as_array().cloned())
+        .unwrap_or_default();
+
+    // Extract baseUrl: prefer exact protocol match, fall back to first
+    // available entry with a non-empty baseUrl, then top-level legacy fields.
+    let base_url = channel_protocols
+        .iter()
+        .find(|v| v.get("protocol").and_then(|p| p.as_str()) == Some(&proto_snake))
+        .or_else(|| channel_protocols.first())
+        .and_then(|v| v.get("baseUrl").and_then(|u| u.as_str()))
+        .unwrap_or_default();
+
+    let full_base_url = if base_url.is_empty() {
+        // Legacy fallback: top-level baseUrl / url fields.
+        let legacy = ch["baseUrl"]
+            .as_str()
+            .or_else(|| ch["url"].as_str())
+            .unwrap_or("");
+        format!("{legacy}{path}")
+    } else {
+        format!("{base_url}{path}")
+    };
+
+    // Extract API key directly from channel JSON (admin API returns it in apiKeyRef).
+    let api_key = extract_channel_api_key(&ch)?;
+
+    // Persist selections to DB before values are moved.
+    persist_agent_config(
+        &state,
+        "ClaudeCode",
+        "direct",
+        Some(&channel_id),
+        Some(&model_name),
+        default_haiku_model.as_deref(),
+        default_sonnet_model.as_deref(),
+        default_opus_model.as_deref(),
+    );
 
     let mode = ClaudeConfigMode::Direct {
         base_url: full_base_url,
@@ -2097,6 +2504,216 @@ async fn set_setting(
     )
     .map_err(|e| e.to_string())?;
     Ok(true)
+}
+
+/// Writes agent config to the settings table synchronously.
+///
+/// Called from `apply_direct_config` / `apply_proxy_config` after
+/// successfully writing Claude settings.
+fn persist_agent_config(
+    state: &AppState,
+    agent_type: &str,
+    mode: &str,
+    channel_id: Option<&str>,
+    model: Option<&str>,
+    haiku_model: Option<&str>,
+    sonnet_model: Option<&str>,
+    opus_model: Option<&str>,
+) {
+    let conn = match state.db.get() {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("[persist_agent_config] DB error: {e}");
+            return;
+        }
+    };
+
+    let save = |key: &str, value: &str| {
+        if let Err(e) = conn.execute(
+            "INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, \
+             datetime('now')) ON CONFLICT(key) DO UPDATE SET value = excluded.value, \
+             updated_at = datetime('now')",
+            r2d2_sqlite::rusqlite::params![key, value],
+        ) {
+            eprintln!("[persist_agent_config] failed to save {key}: {e}");
+        }
+    };
+
+    // Save last_mode
+    save(&agent_config_key(agent_type, "", "last_mode"), mode);
+    if let Some(v) = channel_id {
+        save(&agent_config_key(agent_type, mode, "channel_id"), v);
+    }
+    if let Some(v) = model {
+        save(&agent_config_key(agent_type, mode, "model"), v);
+    }
+    if let Some(v) = haiku_model {
+        save(&agent_config_key(agent_type, mode, "haiku_model"), v);
+    }
+    if let Some(v) = sonnet_model {
+        save(&agent_config_key(agent_type, mode, "sonnet_model"), v);
+    }
+    if let Some(v) = opus_model {
+        save(&agent_config_key(agent_type, mode, "opus_model"), v);
+    }
+}
+
+/// Saves agent config selections to the settings table.
+///
+/// Stores channel/model choices keyed by agent type + mode so they survive
+/// app restarts and are independent per agent and per proxy/direct mode.
+#[tauri::command(rename_all = "camelCase")]
+async fn save_agent_config(
+    agent_type: String,
+    mode: String,
+    channel_id: Option<String>,
+    model: Option<String>,
+    haiku_model: Option<String>,
+    sonnet_model: Option<String>,
+    opus_model: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<bool, String> {
+    let conn = state.db.get().map_err(|e| e.to_string())?;
+
+    let save = |field: &str, value: &Option<String>| -> Result<(), String> {
+        if let Some(v) = value {
+            let key = agent_config_key(&agent_type, &mode, field);
+            conn.execute(
+                "INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, \
+                 datetime('now')) ON CONFLICT(key) DO UPDATE SET value = excluded.value, \
+                 updated_at = datetime('now')",
+                r2d2_sqlite::rusqlite::params![key, v],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    };
+
+    // Always save mode
+    {
+        let key = agent_config_key(&agent_type, "", "last_mode");
+        conn.execute(
+            "INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, \
+             datetime('now')) ON CONFLICT(key) DO UPDATE SET value = excluded.value, \
+             updated_at = datetime('now')",
+            r2d2_sqlite::rusqlite::params![key, &mode],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+
+    save("channel_id", &channel_id)?;
+    save("model", &model)?;
+    save("haiku_model", &haiku_model)?;
+    save("sonnet_model", &sonnet_model)?;
+    save("opus_model", &opus_model)?;
+
+    Ok(true)
+}
+
+/// Loads agent config, preferring DB settings over local agent config files.
+///
+/// - DB hit  → returns stored selections (no file read).
+/// - DB miss → reads the agent's local config file for ClaudeCode
+///   (e.g. `~/.claude/settings.json`) and extracts the relevant env vars.
+#[tauri::command(rename_all = "camelCase")]
+async fn load_agent_config(
+    agent_type: String,
+    state: State<'_, AppState>,
+) -> Result<AgentConfigState, String> {
+    let conn = state.db.get().map_err(|e| e.to_string())?;
+
+    // Check DB first — look for last_mode
+    let mode_key = agent_config_key(&agent_type, "", "last_mode");
+    let mut stmt = conn
+        .prepare("SELECT value FROM settings WHERE key = ?1")
+        .map_err(|e| e.to_string())?;
+    let mode: Option<String> = stmt
+        .query_map(r2d2_sqlite::rusqlite::params![&mode_key], |row| row.get(0))
+        .map_err(|e| e.to_string())?
+        .next()
+        .transpose()
+        .map_err(|e| e.to_string())?;
+
+    let Some(ref m) = mode else {
+        // DB miss — fall back to agent local config file
+        return load_agent_config_from_local(&agent_type);
+    };
+
+    // DB hit — read all fields for this agent+mode
+    let read_field = |field: &str| -> Result<Option<String>, String> {
+        let key = agent_config_key(&agent_type, m, field);
+        let mut s = conn
+            .prepare("SELECT value FROM settings WHERE key = ?1")
+            .map_err(|e| e.to_string())?;
+        Ok(
+            s.query_map(r2d2_sqlite::rusqlite::params![&key], |row| row.get(0))
+                .map_err(|e| e.to_string())?
+                .next()
+                .transpose()
+                .map_err(|e| e.to_string())?,
+        )
+    };
+
+    let channel_id = read_field("channel_id")?;
+    let model = read_field("model")?;
+    let haiku_model = read_field("haiku_model")?;
+    let sonnet_model = read_field("sonnet_model")?;
+    let opus_model = read_field("opus_model")?;
+
+    Ok(AgentConfigState {
+        mode,
+        channel_id,
+        model,
+        haiku_model,
+        sonnet_model,
+        opus_model,
+    })
+}
+
+/// Fallback: extract relevant params from the agent's local config file.
+///
+/// For ClaudeCode, reads `~/.claude/settings.json` and returns the
+/// `ANTHROPIC_MODEL`, `ANTHROPIC_BASE_URL`, etc. env vars as model hints.
+/// The channel_id is NOT auto-matched here — the frontend can try to
+/// match by base URL if needed.
+fn load_agent_config_from_local(agent_type: &str) -> Result<AgentConfigState, String> {
+    if agent_type != "ClaudeCode" {
+        return Ok(AgentConfigState::default());
+    }
+
+    let cfg = read_claude_settings().unwrap_or_else(|_| {
+        // If the file doesn't exist or is unreadable, return empty state.
+        ClaudeConfigResponse {
+            mode: "none".into(),
+            env: BTreeMap::new(),
+            proxy_port: None,
+            raw_content: String::new(),
+        }
+    });
+
+    if cfg.mode == "none" {
+        return Ok(AgentConfigState {
+            mode: Some("proxy".into()),
+            ..Default::default()
+        });
+    }
+
+    let mode = Some(cfg.mode);
+    // Non-redacted values are not available here — env is already redacted.
+    // The model names are still readable though.
+    let model = cfg.env.get("ANTHROPIC_MODEL").cloned();
+    let haiku_model = cfg.env.get("ANTHROPIC_DEFAULT_HAIKU_MODEL").cloned();
+    let sonnet_model = cfg.env.get("ANTHROPIC_DEFAULT_SONNET_MODEL").cloned();
+    let opus_model = cfg.env.get("ANTHROPIC_DEFAULT_OPUS_MODEL").cloned();
+
+    Ok(AgentConfigState {
+        mode,
+        channel_id: None, // Cannot reliably match base URL back to channel
+        model,
+        haiku_model,
+        sonnet_model,
+        opus_model,
+    })
 }
 
 // ── Response Types ───────────────────────────────────────────────────────────
@@ -2209,10 +2826,16 @@ pub struct ModelCostRecord {
     pub user_id: String,
     /// Agent type name.
     pub agent_type: String,
-    /// Input tokens consumed.
+    /// Upstream channel name (e.g. "DeepSeek Official").
+    pub upstream_channel: String,
+    /// Input tokens consumed (after compression).
     pub input_tokens: u64,
-    /// Output tokens produced.
+    /// Output tokens produced (after compression).
     pub output_tokens: u64,
+    /// Tokens before any compression.
+    pub before_tokens: u64,
+    /// Tokens after compression (to upstream API).
+    pub after_tokens: u64,
     /// Actual cost in USD.
     pub cost: f64,
     /// Tokens saved by schema compression.
@@ -2280,7 +2903,6 @@ pub fn run() {
 
             app.manage(AppState {
                 db: Arc::new(pool),
-                keychain: Arc::new(PlatformKeychain::new("com.tokenfleet.switch")),
                 agent_manager: AgentManager::new(),
                 scanner: {
                     let home = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default());
@@ -2339,6 +2961,21 @@ pub fn run() {
                 });
             });
 
+            // Auto-install missing CLI deps (tokenless, rtk) on first launch
+            let agent_mgr = token_fleet_switch_agent_config::AgentManager::new();
+            std::thread::spawn(move || {
+                let rt = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .expect("tokio runtime for CLI deps");
+                rt.block_on(async {
+                    match agent_mgr.download_cli_deps().await {
+                        Ok(msg) => eprintln!("[cli-deps] {msg}"),
+                        Err(e) => eprintln!("[cli-deps] error: {e}"),
+                    }
+                });
+            });
+
             #[cfg(debug_assertions)]
             {
                 if let Some(window) = app.get_webview_window("main") {
@@ -2374,6 +3011,11 @@ pub fn run() {
             get_compression_savings,
             get_cost_trend,
             get_model_cost_records,
+            list_projects,
+            prune_cost_records,
+            get_db_info,
+            test_ai_connection,
+            get_proxy_auth_token,
             // Agent
             list_agent_configs,
             install_hooks,
@@ -2399,6 +3041,9 @@ pub fn run() {
             // Settings
             get_setting,
             set_setting,
+            // Agent config persistence
+            save_agent_config,
+            load_agent_config,
         ])
         .run(tauri::generate_context!())
         .expect("failed to start TokenFleet Switch");
@@ -2413,104 +3058,164 @@ pub fn run() {
 /// lookup fails, the caller receives an error and must prompt the user
 /// to re-enter the key.
 ///
+/// Maps a PascalCase protocol name (used in binding protocols by the
+/// desktop app) to the snake_case format used in channel protocols by
+/// agent-proxy-rust.
+fn protocol_pascal_to_snake(protocol: &str) -> String {
+    match protocol {
+        "AnthropicMessages" => "anthropic_messages".to_string(),
+        "OpenaiChat" => "openai_chat".to_string(),
+        "OpenaiResponses" => "openai_responses".to_string(),
+        // Pass through unknown names — they might already be snake_case.
+        other => other.to_string(),
+    }
+}
+
+/// Persisted agent configuration state, keyed by agent type + mode.
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AgentConfigState {
+    mode: Option<String>,
+    channel_id: Option<String>,
+    model: Option<String>,
+    haiku_model: Option<String>,
+    sonnet_model: Option<String>,
+    opus_model: Option<String>,
+}
+
+/// Builds a settings-table key for agent config storage.
+///
+/// Format: `agent.{agent_type}.{mode}.{field}` or
+/// `agent.{agent_type}.last_mode` when mode is empty.
+fn agent_config_key(agent_type: &str, mode: &str, field: &str) -> String {
+    if mode.is_empty() {
+        format!("agent.{agent_type}.{field}")
+    } else {
+        format!("agent.{agent_type}.{mode}.{field}")
+    }
+}
+
+/// Extracts a channel's API key directly from the admin API channel JSON.
+///
+/// The admin API returns the real API key in the `apiKeyRef` field
+/// (agent-proxy-rust serializes `SecretString` as exposed text).
+/// No keychain lookup is needed.
+///
 /// # Errors
 ///
-/// Returns a user-facing error string if `api_key_ref` is empty or the
-/// keychain lookup fails.
-async fn resolve_channel_api_key(
-    keychain: &dyn token_fleet_switch_core::KeychainRepo,
-    api_key_ref: &str,
+/// Returns a user-facing error string if `apiKeyRef` is missing or empty.
+fn extract_channel_api_key(
+    channel_json: &serde_json::Value,
 ) -> std::result::Result<String, String> {
-    if api_key_ref.is_empty() {
-        return Err("API key reference is empty — channel has no stored key".to_string());
+    let key = channel_json["apiKeyRef"].as_str().unwrap_or("").to_string();
+    if key.is_empty() {
+        return Err(
+            "Channel has no API key configured. Please set an API key in Channel settings."
+                .to_string(),
+        );
     }
-    let secret = keychain.resolve(api_key_ref).await.map_err(|e| {
-        format!(
-            "Failed to resolve API key from keychain: {e}. Please re-enter the key in Channel \
-             settings."
-        )
-    })?;
-    Ok(secrecy::ExposeSecret::expose_secret(&secret).to_string())
+    Ok(key)
 }
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
-    use async_trait::async_trait;
-    use secrecy::SecretString;
-    use token_fleet_switch_core::{CoreError, KeychainRepo, Result as CoreResult};
-
     use super::*;
 
-    struct FailingKeychain;
-    #[async_trait]
-    impl KeychainRepo for FailingKeychain {
-        async fn store(&self, _key_ref: &str, _secret: SecretString) -> CoreResult<()> {
-            Err(CoreError::Storage("stub".into()))
-        }
-        async fn resolve(&self, _key_ref: &str) -> CoreResult<SecretString> {
-            Err(CoreError::Storage("keychain unavailable".into()))
-        }
-        async fn delete(&self, _key_ref: &str) -> CoreResult<()> {
-            Ok(())
-        }
-    }
+    // ── extract_channel_api_key tests ──────────────────────────────────
 
-    struct WorkingKeychain;
-    #[async_trait]
-    impl KeychainRepo for WorkingKeychain {
-        async fn store(&self, _key_ref: &str, _secret: SecretString) -> CoreResult<()> {
-            Ok(())
-        }
-        async fn resolve(&self, key_ref: &str) -> CoreResult<SecretString> {
-            Ok(SecretString::new(
-                format!("resolved-{key_ref}").into_boxed_str(),
-            ))
-        }
-        async fn delete(&self, _key_ref: &str) -> CoreResult<()> {
-            Ok(())
-        }
-    }
-
-    #[tokio::test]
-    async fn test_resolve_success() {
-        let kc = WorkingKeychain;
-        let result = resolve_channel_api_key(&kc, "ref-123").await;
-        assert!(result.is_ok());
-        assert_eq!(result.unwrap(), "resolved-ref-123");
-    }
-
-    #[tokio::test]
-    async fn test_rejects_plaintext_fallback() {
-        let kc = FailingKeychain;
-        // api_key_ref containing a real key MUST NOT be returned as plaintext
-        let result = resolve_channel_api_key(&kc, "sk-ant-api03-real-secret-key").await;
-        assert!(
-            result.is_err(),
-            "P0: must not fall back to using api_key_ref as plaintext API key"
-        );
-    }
-
-    #[tokio::test]
-    async fn test_empty_ref_is_error() {
-        let kc = WorkingKeychain;
-        let result = resolve_channel_api_key(&kc, "").await;
-        assert!(result.is_err(), "empty api_key_ref must be rejected");
-    }
-
-    /// Verify the old plaintext fallback pattern is gone from production code.
     #[test]
-    fn test_no_old_plaintext_fallback_in_source() {
-        // Read only the non-test portion (before #[cfg(test)])
-        let source = include_str!("lib.rs");
-        let prod_code = source.split("#[cfg(test)]").next().unwrap_or(source);
-        assert!(
-            !prod_code.contains("try keychain first, fall back to api_key_ref"),
-            "old plaintext fallback logic must be removed from production code"
+    fn test_extract_api_key_success() {
+        let ch = serde_json::json!({"apiKeyRef": "sk-test-key-123"});
+        let result = extract_channel_api_key(&ch);
+        assert!(result.is_ok());
+        assert_eq!(result.unwrap(), "sk-test-key-123");
+    }
+
+    #[test]
+    fn test_extract_api_key_empty() {
+        let ch = serde_json::json!({"apiKeyRef": ""});
+        let result = extract_channel_api_key(&ch);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_extract_api_key_missing() {
+        let ch = serde_json::json!({"name": "no-key"});
+        let result = extract_channel_api_key(&ch);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_extract_api_key_null() {
+        let ch = serde_json::json!({"apiKeyRef": null});
+        let result = extract_channel_api_key(&ch);
+        assert!(result.is_err());
+    }
+
+    // ── Agent config persistence tests ─────────────────────────────────
+
+    #[test]
+    fn test_agent_config_key_format() {
+        // Direct mode keys include channel_id
+        assert_eq!(
+            agent_config_key("ClaudeCode", "direct", "channel_id"),
+            "agent.ClaudeCode.direct.channel_id"
         );
-        assert!(
-            !prod_code.contains("using api_key_ref value directly"),
-            "old fallback log must be removed from production code"
+        assert_eq!(
+            agent_config_key("ClaudeCode", "direct", "model"),
+            "agent.ClaudeCode.direct.model"
         );
+        // Proxy mode has no channel_id but still has models
+        assert_eq!(
+            agent_config_key("ClaudeCode", "proxy", "model"),
+            "agent.ClaudeCode.proxy.model"
+        );
+        // Different agent
+        assert_eq!(
+            agent_config_key("Cursor", "direct", "channel_id"),
+            "agent.Cursor.direct.channel_id"
+        );
+        // last_mode key
+        assert_eq!(
+            agent_config_key("Windsurf", "", "last_mode"),
+            "agent.Windsurf.last_mode"
+        );
+    }
+
+    #[test]
+    fn test_agent_config_keys_independent_per_agent_and_mode() {
+        let k1 = agent_config_key("ClaudeCode", "direct", "channel_id");
+        let k2 = agent_config_key("ClaudeCode", "proxy", "model");
+        let k3 = agent_config_key("Cursor", "direct", "channel_id");
+        // All three keys must be different
+        assert_ne!(k1, k2);
+        assert_ne!(k1, k3);
+        assert_ne!(k2, k3);
+    }
+
+    #[test]
+    fn test_agent_config_state_serialization() {
+        let state = AgentConfigState {
+            mode: Some("direct".into()),
+            channel_id: Some("deepseek".into()),
+            model: Some("deepseek-v4-pro".into()),
+            haiku_model: Some("claude-haiku-4-5".into()),
+            sonnet_model: Some("deepseek-v4-pro".into()),
+            opus_model: Some("deepseek-v4-pro".into()),
+        };
+        let json = serde_json::to_string(&state).unwrap();
+        let parsed: AgentConfigState = serde_json::from_str(&json).unwrap();
+        assert_eq!(parsed.mode.as_deref(), Some("direct"));
+        assert_eq!(parsed.channel_id.as_deref(), Some("deepseek"));
+        assert_eq!(parsed.model.as_deref(), Some("deepseek-v4-pro"));
+    }
+
+    #[test]
+    fn test_agent_config_state_empty() {
+        let state = AgentConfigState::default();
+        assert!(state.mode.is_none());
+        assert!(state.channel_id.is_none());
+        assert!(state.model.is_none());
     }
 }
