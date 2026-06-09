@@ -120,7 +120,8 @@ export default function AgentConfigPage(): React.JSX.Element {
     return JSON.stringify({ env }, null, 2);
   }, [claudeMode, modelMappings, selectedChannel, channelBaseUrl]);
 
-  const ALL_AGENTS = ACTIVE_AGENTS;
+  // TODO: add more agents support
+  const ALL_AGENTS: AgentType[] = ["ClaudeCode"];
 
   // Initialize: only check the initial agent, then background-check the rest
   useEffect(() => {

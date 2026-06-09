@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { getProjectReport, getCompressionSavings, getModelCostRecords, listProjects } from "../invoke";
 import type { ProjectReport, CompressionSavingsReport, ModelCostRecord } from "../invoke";
+import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
 
 function formatCost(c: unknown): string {
   return `$${Number(c ?? 0).toFixed(4)}`;
@@ -308,7 +309,6 @@ export default function CostPage(): React.JSX.Element {
                       <thead>
                         <tr className="border-b border-slate-800 text-xs text-slate-400">
                           <th className="px-4 py-2 text-left font-medium">{t("cost.timestamp")}</th>
-                          <th className="px-4 py-2 text-left font-medium">{t("cost.agentType")}</th>
                           <th className="px-4 py-2 text-left font-medium">{t("cost.channel")}</th>
                           <th className="px-4 py-2 text-right font-medium">{t("cost.inputTokens")}</th>
                           <th className="px-4 py-2 text-right font-medium">{t("cost.outputTokens")}</th>
@@ -329,7 +329,7 @@ export default function CostPage(): React.JSX.Element {
                             </td>
                             <td className="px-4 py-2">
                               <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-slate-300">
-                                {rec.agentType}
+                                {rec.channelId}
                               </span>
                             </td>
                             <td className="px-4 py-2 text-xs text-slate-400">
@@ -405,56 +405,64 @@ export default function CostPage(): React.JSX.Element {
             </div>
           </section>
 
-          {/* Hourly Trend Bar Chart */}
+          {/* Hourly Trend Line Chart */}
           <section>
             <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
               {t("cost.trend")}
             </h3>
             <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-6">
-              {r.trend.length === 0 ? (
-                <div className="flex flex-col items-center gap-2 text-sm text-slate-500 py-4">
-                  <TrendingUp className="h-5 w-5" />
-                  <p>{t("cost.noTrendData")}</p>
-                </div>
-              ) : (
-                <div className="flex items-end gap-1 h-32">
-                  {(() => {
-                    // Fill all 24 hours, using trend data where available
-                    const byHour = new Map<number, number>();
-                    r.trend.forEach(t => {
-                      const h = new Date(t.ts).getHours();
-                      byHour.set(h, (byHour.get(h) ?? 0) + t.cost);
-                    });
-                    const hours = Array.from({length: 24}, (_, h) => ({
-                      hour: h,
-                      cost: byHour.get(h) ?? 0,
-                    }));
-                    const maxCost = Math.max(...hours.map(h => h.cost), 0.001);
-                    return hours.map(({ hour, cost }) => (
-                      <div
-                        key={hour}
-                        className="flex-1 flex flex-col items-center gap-1 min-w-0"
-                        title={`${hour.toString().padStart(2, "0")}:00 — ${formatCost(cost)}`}
-                      >
-                        <span className="text-[10px] text-slate-500 tabular-nums">
-                          {cost > 0 ? formatCost(cost) : ""}
-                        </span>
-                        <div
-                          className={`w-full rounded-t transition-colors min-h-[2px] ${
-                            cost > 0 ? "bg-brand-500/60 hover:bg-brand-500/80" : "bg-slate-700/30"
-                          }`}
-                          style={{
-                            height: `${Math.max((cost / maxCost) * 100, 2)}%`,
-                          }}
-                        />
-                        <span className="text-[10px] text-slate-600">
-                          {hour.toString().padStart(2, "0")}
-                        </span>
-                      </div>
-                    ));
-                  })()}
-                </div>
-              )}
+              <div className="h-48">
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart
+                    data={(() => {
+                      const byHour = new Map<number, number>();
+                      r.trend.forEach((t: { ts: string; cost: number }) => {
+                        const utcH = new Date(t.ts).getUTCHours();
+                        const bjH = (utcH + 8) % 24; // UTC → Beijing
+                        byHour.set(bjH, (byHour.get(bjH) ?? 0) + Number(t.cost));
+                      });
+                      return Array.from({ length: 24 }, (_, h) => ({
+                        hour: `${h.toString().padStart(2, "0")}:00`,
+                        cost: byHour.get(h) ?? 0,
+                      }));
+                    })()}
+                  >
+                    <XAxis
+                      dataKey="hour"
+                      tick={{ fontSize: 10, fill: "#94a3b8" }}
+                      axisLine={{ stroke: "#334155" }}
+                      tickLine={false}
+                      interval={3}
+                    />
+                    <YAxis
+                      tick={{ fontSize: 10, fill: "#94a3b8" }}
+                      axisLine={{ stroke: "#334155" }}
+                      tickLine={false}
+                      tickFormatter={(v: number) => `$${v.toFixed(2)}`}
+                      width={60}
+                    />
+                    <Tooltip
+                      contentStyle={{
+                        background: "#1e293b",
+                        border: "1px solid #334155",
+                        borderRadius: "8px",
+                        fontSize: "12px",
+                        color: "#e2e8f0",
+                      }}
+                      formatter={(value: number) => [`$${Number(value).toFixed(4)}`, "Cost"]}
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="cost"
+                      stroke="#3b82f6"
+                      strokeWidth={2}
+                      dot={{ r: 2, fill: "#3b82f6" }}
+                      activeDot={{ r: 4, fill: "#60a5fa" }}
+                      connectNulls={false}
+                    />
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
             </div>
           </section>
         </div>

@@ -1,14 +1,15 @@
 import { NavLink } from "react-router-dom";
 import { LayoutDashboard, Route as RouteIcon, DollarSign, Bot, MessageSquareText, Activity, Settings } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import InviteEntry from "./InviteEntry";
 
 export function Sidebar(): React.JSX.Element {
   const { t } = useTranslation();
   const items = [
     { to: "/dashboard", icon: LayoutDashboard, label: t("nav.dashboard") },
     { to: "/channels", icon: RouteIcon, label: t("nav.channels") },
-    { to: "/cost", icon: DollarSign, label: t("nav.cost") },
     { to: "/agents", icon: Bot, label: t("nav.agents") },
+    { to: "/cost", icon: DollarSign, label: t("nav.cost") },
     { to: "/sessions", icon: MessageSquareText, label: t("nav.sessions") },
   ];
 
@@ -41,7 +42,9 @@ export function Sidebar(): React.JSX.Element {
       </nav>
 
       {/* Footer */}
-      <div className="mt-auto flex items-center justify-between border-t border-slate-800 px-4 py-2">
+      <div className="mt-auto border-t border-slate-800">
+        <InviteEntry variant="sidebar" />
+        <div className="flex items-center justify-between px-4 py-2">
         <p className="text-xs text-slate-500">{t("app.version")}</p>
         <NavLink
           to="/settings"
@@ -54,6 +57,7 @@ export function Sidebar(): React.JSX.Element {
         >
           <Settings size={16} />
         </NavLink>
+      </div>
       </div>
     </aside>
   );

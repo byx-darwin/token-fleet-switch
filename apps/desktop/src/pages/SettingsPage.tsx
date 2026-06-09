@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import i18n from "../i18n";
 import { getSetting, setSetting, pruneCostRecords, getDbInfo, testAiConnection, listModels, getProxyAuthToken } from "../invoke";
 import { Trash2, Info, Wifi, Loader2 } from "lucide-react";
+import InviteEntry from "../components/InviteEntry";
 
 export default function SettingsPage(): React.JSX.Element {
   const { t } = useTranslation();
   // AI Config
-  const [model, setModel] = useState("deepseek-chat");
+  const [model, setModel] = useState("deepseek-v4-flash");
   const [maxTokens, setMaxTokens] = useState("100");
   const [autoSummary, setAutoSummary] = useState(false);
   const [summaryLang, setSummaryLang] = useState("zh");
@@ -21,6 +23,10 @@ export default function SettingsPage(): React.JSX.Element {
   const [pruneResult, setPruneResult] = useState<string | null>(null);
   // Theme
   const [theme, setTheme] = useState<"dark" | "light">("dark");
+  // Language
+  const [language, setLanguage] = useState<"zh" | "en">("zh");
+  // Exchange rate (CNY → USD)
+  const [exchangeRate, setExchangeRate] = useState("7.25");
   // Proxy auth
   const [proxyToken, setProxyToken] = useState("(loading...)");
   // About
@@ -28,13 +34,15 @@ export default function SettingsPage(): React.JSX.Element {
 
   useEffect(() => {
     void (async () => {
-      const [mdl, tok, autoS, lang, ret, savedTheme] = await Promise.all([
+      const [mdl, tok, autoS, lang, ret, savedTheme, savedLang, savedRate] = await Promise.all([
         getSetting("ai.summary_model"),
         getSetting("ai.max_tokens"),
         getSetting("ai.auto_summary"),
         getSetting("ai.summary_lang"),
         getSetting("data.retention_days"),
         getSetting("app.theme"),
+        getSetting("app.language"),
+        getSetting("app.exchange_rate"),
       ]);
       if (mdl) setModel(mdl);
       if (tok) setMaxTokens(tok);
@@ -42,6 +50,11 @@ export default function SettingsPage(): React.JSX.Element {
       if (lang) setSummaryLang(lang);
       if (ret) setRetentionDays(Number(ret));
       if (savedTheme === "light" || savedTheme === "dark") setTheme(savedTheme);
+      if (savedLang === "zh" || savedLang === "en") setLanguage(savedLang);
+      if (savedRate) setExchangeRate(savedRate);
+      // Sync with i18n
+      const currentLang = i18n.language ?? "zh";
+      setLanguage(currentLang as "zh" | "en");
       // Load available models + DB info
       listModels(undefined, true).then(ms => setModels(ms.map(m => (m as unknown as {clientName: string}).clientName).sort())).catch(() => {});
       getDbInfo().then(setDbInfo).catch(() => {});
@@ -57,6 +70,8 @@ export default function SettingsPage(): React.JSX.Element {
       setSetting("ai.summary_lang", summaryLang),
       setSetting("data.retention_days", String(retentionDays)),
       setSetting("app.theme", theme),
+      setSetting("app.language", language),
+      setSetting("app.exchange_rate", exchangeRate),
     ]);
     setSaved(true);
     setTimeout(() => setSaved(false), 2000);
@@ -93,6 +108,11 @@ export default function SettingsPage(): React.JSX.Element {
     } else {
       document.documentElement.classList.remove("light");
     }
+  };
+
+  const handleLanguageChange = (lang: "zh" | "en"): void => {
+    setLanguage(lang);
+    i18n.changeLanguage(lang);
   };
 
   const modelOptions = models.length > 0 ? models : [model];
@@ -161,19 +181,71 @@ export default function SettingsPage(): React.JSX.Element {
       </div>
 
       {/* Appearance */}
-      <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-6 space-y-3">
+      <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-6 space-y-4">
         <h2 className="text-sm font-semibold text-slate-200">{t("settings.appearance", "Appearance")}</h2>
-        <div className="flex gap-2">
-          {(["dark", "light"] as const).map(t => (
-            <button key={t} onClick={() => handleThemeChange(t)}
-              className={`rounded-lg border px-4 py-2 text-xs font-medium transition-colors ${
-                theme === t
-                  ? "border-brand-500 bg-brand-500/10 text-brand-400"
-                  : "border-slate-700 bg-slate-800 text-slate-400 hover:border-slate-600"
-              }`}>
-              {t === "dark" ? "🌙 Dark" : "☀️ Light"}
-            </button>
-          ))}
+        {/* Theme */}
+        <div>
+          <label className="text-xs text-slate-400 block mb-2">{t("settings.theme", "Theme")}</label>
+          <div className="flex gap-2">
+            {(["dark", "light"] as const).map(t => (
+              <button key={t} onClick={() => handleThemeChange(t)}
+                className={`rounded-lg border px-4 py-2 text-xs font-medium transition-colors ${
+                  theme === t
+                    ? "border-brand-500 bg-brand-500/10 text-brand-400"
+                    : "border-slate-700 bg-slate-800 text-slate-400 hover:border-slate-600"
+                }`}>
+                {t === "dark" ? "🌙 Dark" : "☀️ Light"}
+              </button>
+            ))}
+          </div>
+        </div>
+        {/* Language */}
+        <div>
+          <label className="text-xs text-slate-400 block mb-2">{t("settings.language", "Language")}</label>
+          <div className="flex gap-2">
+            {(["zh", "en"] as const).map(l => (
+              <button key={l} onClick={() => handleLanguageChange(l)}
+                className={`rounded-lg border px-4 py-2 text-xs font-medium transition-colors ${
+                  language === l
+                    ? "border-brand-500 bg-brand-500/10 text-brand-400"
+                    : "border-slate-700 bg-slate-800 text-slate-400 hover:border-slate-600"
+                }`}>
+                {l === "zh" ? "🇨🇳 中文" : "🇺🇸 English"}
+              </button>
+            ))}
+          </div>
+        </div>
+        {/* Currency */}
+        <div>
+          <label className="text-xs text-slate-400 block mb-2">{t("settings.currency", "Currency")}</label>
+          {language === "zh" ? (
+            <div className="flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-800/50 px-3 py-2">
+              <span className="text-xs text-slate-300">{t("settings.cnyLabel", "人民币 ¥ (CNY)")}</span>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <div className="flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-800/50 px-3 py-2">
+                <span className="text-xs text-slate-300">{t("settings.usdLabel", "Dollar $ (USD)")}</span>
+              </div>
+              <div>
+                <label className="text-xs text-slate-500 block mb-1">
+                  {t("settings.exchangeRate", "Exchange Rate")} (CNY → USD)
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    value={exchangeRate}
+                    onChange={(e) => setExchangeRate(e.target.value)}
+                    step="0.01"
+                    min="1"
+                    max="20"
+                    className="w-24 rounded-md border border-slate-700 bg-slate-800 px-2 py-1 text-xs text-slate-200 focus:border-brand-500 focus:outline-none"
+                  />
+                  <span className="text-xs text-slate-500">¥1 = ${(1 / Number(exchangeRate || 7.25)).toFixed(4)}</span>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
@@ -202,6 +274,11 @@ export default function SettingsPage(): React.JSX.Element {
             {pruneResult}
           </div>
         )}
+      </div>
+
+      {/* Invite */}
+      <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-6">
+        <InviteEntry variant="settings-section" />
       </div>
 
       {/* About */}

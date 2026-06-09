@@ -5,10 +5,11 @@ import {
   Server,
   DollarSign,
   Zap,
-  CheckCircle2,
 } from "lucide-react";
-import { getRealtimeCost, getProxyStatus, startProxy, stopProxy, getSwitchLogs, getProjectReport, getCompressionSavings, listAgentConfigs } from "../invoke";
-import type { RealtimeCost, ProxyStatus, SwitchLog, AgentConfigSummary } from "../invoke";
+import { getRealtimeCost, getProxyStatus, startProxy, stopProxy, getProjectReport, getCompressionSavings, getCostTrend } from "../invoke";
+import type { RealtimeCost, ProxyStatus, TrendPoint } from "../invoke";
+import InviteEntry from "../components/InviteEntry";
+import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
 
 function StatCard({
   title,
@@ -50,12 +51,23 @@ export default function Dashboard(): React.JSX.Element {
   const { t } = useTranslation();
   const [realtime, setRealtime] = useState<RealtimeCost | null>(null);
   const [proxy, setProxy] = useState<ProxyStatus | null>(null);
-  const [switchLogs, setSwitchLogs] = useState<SwitchLog[]>([]);
   const [todayRequests, setTodayRequests] = useState<number>(0);
   const [todaySavedTokens, setTodaySavedTokens] = useState<number>(0);
-  const [agentConfigs, setAgentConfigs] = useState<AgentConfigSummary[]>([]);
   const [proxyLoading, setProxyLoading] = useState(false);
   const [_costLoading, setCostLoading] = useState(false);
+  const [trendDays, setTrendDays] = useState(7);
+  const [costTrend, setCostTrend] = useState<TrendPoint[]>([]);
+  const [tokenTrend, setTokenTrend] = useState<TrendPoint[]>([]);
+
+  // Fetch daily trends
+  useEffect(() => {
+    getCostTrend("", trendDays, "daily")
+      .then(data => {
+        setCostTrend(data);
+        setTokenTrend(data);
+      })
+      .catch(() => {});
+  }, [trendDays]);
 
   const handleToggleProxy = async (): Promise<void> => {
     setProxyLoading(true);
@@ -76,9 +88,6 @@ export default function Dashboard(): React.JSX.Element {
     getProxyStatus()
       .then(setProxy)
       .catch(() => { /* backend not connected yet */ });
-    listAgentConfigs()
-      .then(cfgs => setAgentConfigs(cfgs))
-      .catch(() => {});
   }, []);
 
   // Poll proxy status every 10s
@@ -96,20 +105,6 @@ export default function Dashboard(): React.JSX.Element {
     return () => clearInterval(interval);
   }, []);
 
-  // Poll switch logs every 30s
-  useEffect(() => {
-    const fetch = async (): Promise<void> => {
-      try {
-        const logs = await getSwitchLogs(5);
-        setSwitchLogs(logs);
-      } catch { /* ignore */ }
-    };
-    void fetch();
-    const interval = setInterval(fetch, 30_000);
-    return () => clearInterval(interval);
-  }, []);
-
-  // Poll realtime cost + today stats every 30s
   useEffect(() => {
     const fetch = async (): Promise<void> => {
       try {
@@ -150,7 +145,7 @@ export default function Dashboard(): React.JSX.Element {
     <div className="space-y-6">
       {/* Proxy Status */}
       <div className="rounded-lg border border-slate-800 bg-slate-900/80 px-4 py-3">
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-3">
           <span
             className={`inline-block h-2 w-2 rounded-full ${
               proxy === null
@@ -167,13 +162,6 @@ export default function Dashboard(): React.JSX.Element {
                 ? t("agents.proxyRunning")
                 : t("agents.proxyStopped")}
           </span>
-          {proxy?.running && proxy.port && (
-            <span className="text-xs text-slate-500">
-              :{proxy.port}
-              {proxy.pid && <> · PID {proxy.pid}</>}
-              {proxy.uptimeSecs != null && <> · {Math.floor(proxy.uptimeSecs / 60)}m up</>}
-            </span>
-          )}
           <button
             onClick={handleToggleProxy}
             disabled={proxyLoading}
@@ -186,17 +174,21 @@ export default function Dashboard(): React.JSX.Element {
             {proxyLoading ? "..." : proxy?.running ? "Stop" : "Start"}
           </button>
         </div>
-        {proxy?.running && (
-          <div className="mt-2 flex gap-4 text-xs text-slate-500">
-            <span>
-              {t("dashboard.healthy")}: <span className="text-emerald-400">{proxy.healthyChannels ?? "--"}</span>
-            </span>
-            <span>
-              {t("dashboard.total")}: <span className="text-slate-300">{proxy.totalChannels ?? "--"}</span>
-            </span>
-          </div>
-        )}
       </div>
+
+      {/* Health Cards */}
+      {proxy?.running && (
+        <div className="grid grid-cols-2 gap-3">
+          <div className="rounded-lg border border-slate-700 bg-slate-800/50 px-4 py-3">
+            <p className="text-xs text-slate-400">{t("dashboard.totalChannels")}</p>
+            <p className="text-2xl font-bold text-slate-200">{proxy.totalChannels ?? "--"}</p>
+          </div>
+          <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/5 px-4 py-3">
+            <p className="text-xs text-slate-400">{t("dashboard.healthyChannels")}</p>
+            <p className="text-2xl font-bold text-emerald-400">{proxy.healthyChannels ?? "--"}</p>
+          </div>
+        </div>
+      )}
 
       {/* Realtime Cost */}
       <section>
@@ -235,60 +227,75 @@ export default function Dashboard(): React.JSX.Element {
         </div>
       </section>
 
-      {/* Active Agents */}
+      {/* Trend Charts */}
       <section>
-        <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
-          {t("dashboard.activeAgents", "Active Agents")}
-        </h3>
-        <div className="grid grid-cols-2 gap-2">
-          {agentConfigs.length === 0 ? (
-            <div className="col-span-2 px-4 py-4 text-center text-xs text-slate-500">
-              No agents configured
+        <div className="flex items-center justify-between mb-3">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+            趋势图表
+          </h3>
+          <select
+            value={trendDays}
+            onChange={(e) => setTrendDays(Number(e.target.value))}
+            className="rounded-md border border-slate-700 bg-slate-800 px-2 py-1 text-xs text-slate-300"
+          >
+            <option value={1}>今天</option>
+            <option value={7}>最近 7 天</option>
+            <option value={30}>最近 30 天</option>
+          </select>
+        </div>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {/* Cost Trend */}
+          <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4">
+            <h4 className="text-xs font-medium text-slate-400 mb-3">成本趋势 ($)</h4>
+            <div className="h-40">
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart
+                  data={costTrend.map((t: TrendPoint) => {
+                    const d = new Date(t.ts);
+                    return {
+                      label: `${d.getMonth() + 1}/${d.getDate()}`,
+                      cost: Number(t.cost),
+                      tokens: Number(t.tokens),
+                    };
+                  })}
+                >
+                  <XAxis dataKey="label" tick={{ fontSize: 10, fill: "#94a3b8" }} axisLine={{ stroke: "#334155" }} tickLine={false} />
+                  <YAxis tick={{ fontSize: 10, fill: "#94a3b8" }} axisLine={{ stroke: "#334155" }} tickLine={false} tickFormatter={(v: number) => `$${v.toFixed(2)}`} width={55} />
+                  <Tooltip contentStyle={{ background: "#1e293b", border: "1px solid #334155", borderRadius: 8, fontSize: 12, color: "#e2e8f0" }} formatter={(v: number) => [`$${Number(v).toFixed(4)}`, "Cost"]} />
+                  <Line type="monotone" dataKey="cost" stroke="#3b82f6" strokeWidth={2} dot={{ r: 2, fill: "#3b82f6" }} />
+                </LineChart>
+              </ResponsiveContainer>
             </div>
-          ) : (
-            agentConfigs.map(cfg => (
-              <div key={cfg.agentType} className="flex items-center gap-2 rounded-lg border border-slate-800 bg-slate-900/60 px-3 py-2">
-                {cfg.hooksInstalled
-                  ? <CheckCircle2 className="h-3 w-3 text-emerald-400" />
-                  : <div className="h-3 w-3 rounded-full border border-slate-600" />
-                }
-                <span className="text-xs text-slate-300">{cfg.displayName}</span>
-                <span className="ml-auto text-xs text-slate-500">
-                  {cfg.hooksInstalled ? `${cfg.projectCount} projects` : "hooks not installed"}
-                </span>
-              </div>
-            ))
-          )}
+          </div>
+          {/* Token Trend */}
+          <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4">
+            <h4 className="text-xs font-medium text-slate-400 mb-3">Token 趋势</h4>
+            <div className="h-40">
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart
+                  data={tokenTrend.map((t: TrendPoint) => {
+                    const d = new Date(t.ts);
+                    return {
+                      label: `${d.getMonth() + 1}/${d.getDate()}`,
+                      tokens: Number(t.tokens),
+                    };
+                  })}
+                >
+                  <XAxis dataKey="label" tick={{ fontSize: 10, fill: "#94a3b8" }} axisLine={{ stroke: "#334155" }} tickLine={false} />
+                  <YAxis tick={{ fontSize: 10, fill: "#94a3b8" }} axisLine={{ stroke: "#334155" }} tickLine={false} tickFormatter={(v:number) => v >= 1_000_000 ? `${(v/1_000_000).toFixed(1)}M` : v >= 1_000 ? `${(v/1_000).toFixed(1)}K` : String(v)} width={55} />
+                  <Tooltip contentStyle={{ background: "#1e293b", border: "1px solid #334155", borderRadius: 8, fontSize: 12, color: "#e2e8f0" }} formatter={(v: number) => {
+                      const n = Number(v);
+                      return [n >= 1_000_000 ? `${(n/1_000_000).toFixed(2)}M` : n >= 1_000 ? `${(n/1_000).toFixed(1)}K` : n.toLocaleString(), "Tokens"];
+                    }} />
+                  <Line type="monotone" dataKey="tokens" stroke="#10b981" strokeWidth={2} dot={{ r: 2, fill: "#10b981" }} />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
         </div>
       </section>
 
-      {/* Recent Channel Switches */}
-      <section>
-        <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
-          {t("dashboard.recentSwitches")}
-        </h3>
-        <div className="rounded-xl border border-slate-800 bg-slate-900/60 overflow-hidden">
-          {switchLogs.length === 0 ? (
-            <div className="px-4 py-6 text-center text-xs text-slate-500">
-              No recent switches
-            </div>
-          ) : (
-            <div className="divide-y divide-slate-800">
-              {switchLogs.map((log) => (
-                <div key={log.id} className="flex items-center gap-3 px-4 py-2.5 text-xs">
-                  <span className="text-slate-500 w-16 shrink-0">
-                    {new Date(log.createdAt).toLocaleTimeString()}
-                  </span>
-                  <span className="text-slate-400 truncate">{log.fromChannelId}</span>
-                  <span className="text-slate-600">→</span>
-                  <span className="text-slate-300 truncate">{log.toChannelId}</span>
-                  <span className="ml-auto text-slate-500 truncate">{log.reason}</span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </section>
+      <InviteEntry variant="dashboard-card" />
     </div>
   );
 }

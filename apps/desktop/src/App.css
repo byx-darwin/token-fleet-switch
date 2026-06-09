@@ -15,9 +15,20 @@
 
   --color-slate-850: #1a2236;
   --color-slate-925: #0d1321;
+
+  /* shadcn-style light theme tokens */
+  --light-background: #ffffff;
+  --light-foreground: #0a0a0a;
+  --light-card: #ffffff;
+  --light-card-foreground: #0a0a0a;
+  --light-muted: #f5f5f5;
+  --light-muted-foreground: #737373;
+  --light-border: #e5e5e5;
+  --light-input: #e5e5e5;
+  --light-ring: #3b82f6;
 }
 
-/* Scrollbar styling */
+/* Scrollbar styling (dark) */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -34,4 +45,243 @@
 
 ::-webkit-scrollbar-thumb:hover {
   background-color: rgb(100 116 139);
+}
+
+/* ── Light Theme (shadcn/ui style) ─────────────────────────────────────── */
+
+.light {
+  color-scheme: light;
+  background-color: var(--light-background);
+}
+
+/* Global light background for all containers */
+.light,
+.light body,
+.light #root,
+.light .h-screen,
+.light .flex-1,
+.light main,
+.light aside,
+.light header,
+.light nav {
+  background-color: var(--light-background);
+}
+
+/* ── Sidebar ─────────────────────────────────────────────────────────── */
+
+.light aside {
+  background-color: var(--light-card);
+  border-right-color: var(--light-border);
+}
+
+.light aside .border-b {
+  border-bottom-color: var(--light-border);
+}
+
+.light aside .border-t {
+  border-top-color: var(--light-border);
+}
+
+.light aside .text-white {
+  color: var(--light-foreground);
+}
+
+/* ── Header ─────────────────────────────────────────────────────────── */
+
+.light header {
+  background-color: rgba(255, 255, 255, 0.5);
+  border-bottom-color: var(--light-border);
+}
+
+.light header .rounded-full,
+.light header .rounded-md {
+  background-color: var(--light-muted);
+  border-color: var(--light-input);
+}
+
+.light header .hover\:bg-slate-700\/60:hover {
+  background-color: #e5e5e5;
+}
+
+/* ── Card containers ───────────────────────────────────────────────────── */
+
+.light .rounded-xl.border,
+.light .rounded-lg.border {
+  background-color: var(--light-card);
+  border-color: var(--light-border);
+  box-shadow: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
+}
+
+.light .rounded-xl.border-slate-800,
+.light .rounded-lg.border-slate-800 {
+  border-color: var(--light-border);
+}
+
+.light .rounded-xl.border-slate-925 {
+  border-color: var(--light-border);
+}
+
+/* ── Background colors - all variants ─────────────────────────────────── */
+
+.light .bg-slate-900\/60,
+.light .bg-slate-900\/80,
+.light .bg-slate-900\/50 {
+  background-color: var(--light-card);
+}
+
+.light .bg-slate-900 {
+  background-color: var(--light-background);
+}
+
+.light .bg-slate-800 {
+  background-color: var(--light-muted);
+}
+
+.light .bg-slate-800\/60,
+.light .bg-slate-800\/50,
+.light .bg-slate-800\/40 {
+  background-color: rgba(245, 245, 245, 0.6);
+}
+
+.light .bg-slate-850 {
+  background-color: var(--light-muted);
+}
+
+.light .hover\:bg-slate-800\/40:hover,
+.light .hover\:bg-slate-800\/50:hover {
+  background-color: rgba(245, 245, 245, 0.4);
+}
+
+.light .hover\:bg-slate-700\/60:hover {
+  background-color: #e5e5e5;
+}
+
+/* ── Borders ─────────────────────────────────────────────────────────── */
+
+.light .border-slate-800 {
+  border-color: var(--light-border);
+}
+
+.light .border-slate-700 {
+  border-color: var(--light-input);
+}
+
+.light .border-slate-700\/50 {
+  border-color: rgba(229, 229, 229, 0.5);
+}
+
+.light .border-slate-925 {
+  border-color: var(--light-border);
+}
+
+.light .border-slate-400\/20 {
+  border-color: rgba(82, 82, 91, 0.2);
+}
+
+/* ── Text hierarchy ─────────────────────────────────────────────────── */
+
+.light .text-slate-100,
+.light .text-slate-200 {
+  color: #171717;
+}
+
+.light .text-slate-300 {
+  color: #262626;
+}
+
+.light .text-slate-400 {
+  color: #52525b;
+}
+
+.light .text-slate-500 {
+  color: #737373;
+}
+
+.light .text-slate-600 {
+  color: #a3a3a3;
+}
+
+.light .text-slate-700 {
+  color: #d4d4d4;
+}
+
+.light .text-white {
+  color: #171717;
+}
+
+.light .hover\:text-slate-200:hover,
+.light .hover\:text-slate-300:hover {
+  color: #171717;
+}
+
+/* ── Placeholder ─────────────────────────────────────────────────────── */
+
+.light .placeholder\:text-slate-600::placeholder {
+  color: #a3a3a3;
+}
+
+/* ── Input/select styling ───────────────────────────────────────────── */
+
+.light input,
+.light select,
+.light textarea,
+.light .rounded-md.border,
+.light .rounded.border {
+  background-color: var(--light-background);
+  border-color: var(--light-input);
+  color: var(--light-foreground);
+}
+
+.light input:focus,
+.light select:focus,
+.light textarea:focus {
+  border-color: var(--light-ring);
+  outline: none;
+  box-shadow: 0 0 0 2px rgb(59 130 246 / 0.2);
+}
+
+/* ── Button hover states ─────────────────────────────────────────────── */
+
+.light .hover\:border-slate-600:hover {
+  border-color: #d4d4d4;
+}
+
+.light .hover\:border-slate-500:hover {
+  border-color: #e5e5e5;
+}
+
+.light .hover\:bg-brand-700:hover {
+  background-color: #1d4ed8;
+}
+
+/* ── Table/list rows ─────────────────────────────────────────────────── */
+
+.light .border-b.border-slate-800 {
+  border-bottom-color: var(--light-border);
+}
+
+.light .border-b.border-slate-700\/50 {
+  border-bottom-color: rgba(229, 229, 229, 0.5);
+}
+
+/* ── Checkbox ─────────────────────────────────────────────────────────── */
+
+.light input[type="checkbox"] {
+  background-color: var(--light-background);
+  border-color: var(--light-input);
+}
+
+/* ── Scrollbar (light) ─────────────────────────────────────────────── */
+
+.light ::-webkit-scrollbar-track {
+  background: var(--light-muted);
+}
+
+.light ::-webkit-scrollbar-thumb {
+  background-color: rgb(163 163 163);
+  border-radius: 3px;
+}
+
+.light ::-webkit-scrollbar-thumb:hover {
+  background-color: rgb(115 115 115);
 }

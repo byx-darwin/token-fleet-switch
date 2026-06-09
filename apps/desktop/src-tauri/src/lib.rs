@@ -1109,8 +1109,16 @@ async fn get_project_report(
                         "%Y-%m-%dT%H:%M:%S",
                     )
                     .ok()
+                    // Try daily format "2026-06-09" → "2026-06-09T00:00:00"
                     .or_else(|| {
-                        // Try month format "2026-06" → "2026-06-01T00:00:00"
+                        chrono::NaiveDateTime::parse_from_str(
+                            &format!("{s}T00:00:00"),
+                            "%Y-%m-%dT%H:%M:%S",
+                        )
+                        .ok()
+                    })
+                    // Try month format "2026-06" → "2026-06-01T00:00:00"
+                    .or_else(|| {
                         chrono::NaiveDateTime::parse_from_str(
                             &format!("{s}-01T00:00:00"),
                             "%Y-%m-%dT%H:%M:%S",
@@ -1254,18 +1262,27 @@ async fn get_model_cost_records(
     Ok(filtered)
 }
 
-/// Returns an hourly cost trend for a project via Admin API.
+/// Returns a cost trend (hourly or daily) for a project via Admin API.
 #[tauri::command]
 async fn get_cost_trend(
     project: String,
     days: Option<u32>,
+    group_by: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<Vec<TrendPoint>, String> {
     let days = days.unwrap_or(30);
-    let url = format!(
-        "{}/admin/cost-records/trend?project={project}&days={days}",
-        state.admin_base_url,
-    );
+    let gb = group_by.unwrap_or_else(|| "hourly".to_string());
+    let url = if project.is_empty() {
+        format!(
+            "{}/admin/cost-records/trend?days={days}&group_by={gb}",
+            state.admin_base_url,
+        )
+    } else {
+        format!(
+            "{}/admin/cost-records/trend?project={project}&days={days}&group_by={gb}",
+            state.admin_base_url,
+        )
+    };
     let aggregates: Vec<AdminCostAggregate> = state
         .http
         .get(&url)
@@ -1291,8 +1308,16 @@ async fn get_cost_trend(
                         "%Y-%m-%dT%H:%M:%S",
                     )
                     .ok()
+                    // Try daily format "2026-06-09" → "2026-06-09T00:00:00"
                     .or_else(|| {
-                        // Try month format "2026-06" → "2026-06-01T00:00:00"
+                        chrono::NaiveDateTime::parse_from_str(
+                            &format!("{s}T00:00:00"),
+                            "%Y-%m-%dT%H:%M:%S",
+                        )
+                        .ok()
+                    })
+                    // Try month format "2026-06" → "2026-06-01T00:00:00"
+                    .or_else(|| {
                         chrono::NaiveDateTime::parse_from_str(
                             &format!("{s}-01T00:00:00"),
                             "%Y-%m-%dT%H:%M:%S",
@@ -1632,10 +1657,10 @@ async fn scan_sessions(
         .map_err(|e| format!("scan task panicked: {e}"))?
         .map_err(|e| e.to_string())?;
 
-    // Persist scanned sessions to SQLite
+    // Phase 1: Quick insert all sessions (no summary generation)
     let repo = SqliteSessionMetaRepo::new(state.db.clone());
     for s in &scanned {
-        let mut meta = SessionMeta {
+        let meta = SessionMeta {
             id: uuid::Uuid::parse_str(&s.external_id).unwrap_or_else(|_| uuid::Uuid::now_v7()),
             agent_type: s.agent_type,
             external_id: s.external_id.clone(),
@@ -1650,10 +1675,94 @@ async fn scan_sessions(
             created_at: chrono::Utc::now(),
         };
 
-        // Generate summary stub for new sessions with enough messages
-        if meta.message_count > 1 {
-            if let Ok(content) = std::fs::read_to_string(&meta.file_path) {
-                let lines: Vec<&str> = content.lines().take(200).collect();
+        // Upsert
+        if repo.find_by_id(meta.id).await.ok().flatten().is_none() {
+            let _ = repo.create(meta).await;
+        }
+    }
+    tracing::info!("Scanned {} sessions, persisted to DB", scanned.len());
+
+    // Phase 2: Background async summary generation
+    let db_for_summary = state.db.clone();
+    tokio::spawn(async move {
+        generate_summaries_in_background(db_for_summary).await;
+    });
+
+    Ok(scanned)
+}
+
+/// Background task: generate summaries for sessions that don't have one yet.
+async fn generate_summaries_in_background(db: Arc<r2d2::Pool<SqliteConnectionManager>>) {
+    let repo = SqliteSessionMetaRepo::new(db.clone());
+    let Ok(sessions) = repo.list_all().await else {
+        return;
+    };
+
+    // Check if auto_summary is enabled
+    let auto_enabled = db
+        .get()
+        .ok()
+        .and_then(|c| {
+            c.query_row(
+                "SELECT value FROM settings WHERE key='ai.auto_summary'",
+                [],
+                |r| r.get::<_, String>(0),
+            )
+            .ok()
+        })
+        .unwrap_or_default()
+        == "true";
+
+    if !auto_enabled {
+        return;
+    }
+
+    let proxy_token: String = db
+        .get()
+        .ok()
+        .and_then(|c| {
+            c.query_row(
+                "SELECT value FROM settings WHERE key='proxy.auth_token'",
+                [],
+                |r| r.get(0),
+            )
+            .ok()
+        })
+        .unwrap_or_default();
+
+    let summary_model: String = db
+        .get()
+        .ok()
+        .and_then(|c| {
+            c.query_row(
+                "SELECT value FROM settings WHERE key='ai.summary_model'",
+                [],
+                |r| r.get(0),
+            )
+            .ok()
+        })
+        .unwrap_or_else(|| "deepseek-v4-flash".to_string());
+
+    let summary_lang: String = db
+        .get()
+        .ok()
+        .and_then(|c| {
+            c.query_row(
+                "SELECT value FROM settings WHERE key='ai.summary_lang'",
+                [],
+                |r| r.get(0),
+            )
+            .ok()
+        })
+        .unwrap_or_else(|| "zh".to_string());
+
+    let base_url = "http://127.0.0.1:11837".to_string();
+
+    for s in sessions {
+        if s.summary.is_empty() && s.message_count > 1 {
+            // Read file to build prompt
+            if let Ok(content) = std::fs::read_to_string(&s.file_path) {
+                let lines: Vec<&str> = content.lines().collect();
                 let msg_sample: Vec<String> = lines
                     .iter()
                     .take(10)
@@ -1678,84 +1787,63 @@ async fn scan_sessions(
                     .take(5)
                     .collect();
                 if !msg_sample.is_empty() {
-                    if let Ok(conn) = state.db.get() {
-                        let auto: String = conn
-                            .query_row(
-                                "SELECT value FROM settings WHERE key='ai.auto_summary'",
-                                [],
-                                |r| r.get(0),
-                            )
-                            .unwrap_or_default();
-                        if auto != "true" {
-                            continue;
-                        }
-                        let sample_text = msg_sample.join("\n");
-                        let lang: String = conn
-                            .query_row(
-                                "SELECT value FROM settings WHERE key='ai.summary_lang'",
-                                [],
-                                |r| r.get(0),
-                            )
-                            .unwrap_or_else(|_| "zh".into());
-                        let lang_hint = if lang == "en" {
-                            "(in English)"
-                        } else {
-                            "(用中文)"
-                        };
-                        let prompt = format!(
-                            "Summarize this session in ONE short sentence {lang_hint}. State what \
-                             was done, not the topic:\n{sample_text}"
-                        );
-                        let base_url: String = conn
-                            .query_row(
-                                "SELECT value FROM settings WHERE key='ai.base_url'",
-                                [],
-                                |r| r.get(0),
-                            )
-                            .unwrap_or_else(|_| "https://api.deepseek.com/anthropic".into());
-                        let api_key: String = conn
-                            .query_row(
-                                "SELECT value FROM settings WHERE key='ai.api_key'",
-                                [],
-                                |r| r.get(0),
-                            )
-                            .unwrap_or_default();
-                        let model: String = conn
-                            .query_row(
-                                "SELECT value FROM settings WHERE key='ai.default_model'",
-                                [],
-                                |r| r.get(0),
-                            )
-                            .unwrap_or_else(|_| "deepseek-chat".into());
-                        if !api_key.is_empty() {
-                            let ai = AiClient::new();
-                            let summary_text = ai
-                                .chat(&base_url, &api_key, &model, &prompt)
-                                .await
-                                .unwrap_or_default();
-                            meta.summary = summary_text;
+                    let lang_hint = if summary_lang == "en" {
+                        "(in English)"
+                    } else {
+                        "(用中文)"
+                    };
+                    let prompt = format!(
+                        "Summarize this session in ONE short sentence {lang_hint}. State what was done, \
+                         not the topic:\n{}",
+                        msg_sample.join("\n")
+                    );
 
-                            // Auto-tag from summary
-                            let tag = ai
-                                .classify(&base_url, &api_key, &model, &meta.summary)
-                                .await
-                                .unwrap_or_default();
-                            meta.tags =
-                                serde_json::to_string(&[&tag]).unwrap_or_else(|_| "[]".to_string());
+                    if !proxy_token.is_empty() {
+                        let ai = AiClient::new();
+                        if let Ok(summary_text) =
+                            ai.chat(&base_url, &proxy_token, &summary_model, &prompt).await
+                        {
+                            if !summary_text.is_empty() {
+                                // Save summary
+                                let db_clone = db.clone();
+                                let sid = s.id;
+                                let summary = summary_text.clone();
+                                let _ = db_clone.get().ok().and_then(|c| {
+                                    c.execute(
+                                        "UPDATE sessions SET summary=?1 WHERE id=?2",
+                                        r2d2_sqlite::rusqlite::params![summary, sid.to_string()],
+                                    )
+                                    .ok()
+                                });
+
+                                // Auto-tag
+                                if let Ok(tag) =
+                                    ai.classify(&base_url, &proxy_token, &summary_model, &summary_text)
+                                        .await
+                                {
+                                    if !tag.is_empty() {
+                                        let tags_json =
+                                            serde_json::to_string(&[&tag]).unwrap_or_default();
+                                        let _ = db_clone.get().ok().and_then(|c| {
+                                            c.execute(
+                                                "UPDATE sessions SET tags=?1 WHERE id=?2",
+                                                r2d2_sqlite::rusqlite::params![
+                                                    tags_json,
+                                                    sid.to_string()
+                                                ],
+                                            )
+                                            .ok()
+                                        });
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
         }
-
-        // Upsert: ignore if already exists (by file_path)
-        if repo.find_by_id(meta.id).await.ok().flatten().is_none() {
-            let _ = repo.create(meta).await;
-        }
     }
-    tracing::info!("Scanned {} sessions, persisted to DB", scanned.len());
-
-    Ok(scanned)
+    tracing::info!("Background summary generation completed");
 }
 
 // ── AI Client ─────────────────────────────────────────────────────────────────
@@ -1803,11 +1891,17 @@ impl AiClient {
         if let Some(s) = json["choices"][0]["message"]["content"].as_str() {
             return Ok(s.to_string());
         }
-        // Try Anthropic format: content[0].text
-        if let Some(s) = json["content"][0]["text"].as_str() {
-            return Ok(s.to_string());
+        // Try Anthropic format: iterate content blocks extracting text
+        if let Some(arr) = json["content"].as_array() {
+            let texts: Vec<&str> = arr
+                .iter()
+                .filter_map(|b| b.get("text").and_then(|t| t.as_str()))
+                .collect();
+            if !texts.is_empty() {
+                return Ok(texts.join(""));
+            }
         }
-        // Try simple content field
+        // Try simple content field (non-streaming fallback)
         if let Some(s) = json["content"].as_str() {
             return Ok(s.to_string());
         }
@@ -1982,10 +2076,22 @@ async fn get_session_messages(
                 let text = if let Some(s) = body.and_then(|c| c.as_str()) {
                     s.to_string()
                 } else if let Some(arr) = body.and_then(|c| c.as_array()) {
-                    arr.iter()
-                        .filter_map(|b| b.get("text").and_then(|t| t.as_str()))
-                        .collect::<Vec<_>>()
-                        .join("\n")
+                    let parts: Vec<String> = arr
+                        .iter()
+                        .filter_map(|b| {
+                            // Text blocks
+                            if let Some(t) = b.get("text").and_then(|t| t.as_str()) {
+                                return Some(t.to_string());
+                            }
+                            // Tool use blocks
+                            if b.get("type").and_then(|t| t.as_str()) == Some("tool_use") {
+                                let name = b.get("name").and_then(|n| n.as_str()).unwrap_or("?");
+                                return Some(format!("🔧 {name}"));
+                            }
+                            None
+                        })
+                        .collect();
+                    parts.join("\n")
                 } else {
                     String::new()
                 };
@@ -2174,8 +2280,8 @@ async fn get_proxy_status(state: State<'_, AppState>) -> Result<ProxyStatus, Str
         match health_result {
             Ok(resp) => match resp.json::<serde_json::Value>().await {
                 Ok(json) => {
-                    let h = json["healthy_channels"].as_u64().unwrap_or(0) as u32;
-                    let t = json["total_channels"].as_u64().unwrap_or(0) as u32;
+                    let h = json["healthyChannels"].as_u64().unwrap_or(0) as u32;
+                    let t = json["totalChannels"].as_u64().unwrap_or(0) as u32;
                     (h, t)
                 }
                 Err(_) => (0, 0),
@@ -2857,6 +2963,7 @@ pub struct ModelCostRecord {
 /// commands and starts the event loop.
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let db_dir = app
                 .path()

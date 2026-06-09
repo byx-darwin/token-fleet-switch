@@ -20,6 +20,7 @@ import {
   deleteSessions,
 } from "../invoke";
 import { ACTIVE_AGENTS, type AgentType, type SessionMeta, type SessionMessage } from "../invoke";
+import { useToast } from "../components/Toast";
 
 const ALL_AGENTS = ACTIVE_AGENTS;
 
@@ -60,8 +61,30 @@ function formatDate(iso: string): string {
   });
 }
 
+/** Extract the last 2 path segments for display. */
+function projectDisplayName(projectPath: string): string {
+  // Try to find a known TLD boundary to extract the project part
+  // Patterns: -com-, -org-, -io-, -cn-, -dev-, -ai-, -app-
+  const tlds = ["-com-", "-org-", "-io-", "-cn-", "-dev-", "-ai-", "-app-"];
+  let bestIdx = -1;
+  for (const tld of tlds) {
+    const idx = projectPath.lastIndexOf(tld);
+    if (idx > bestIdx) bestIdx = idx;
+  }
+  if (bestIdx >= 0) {
+    // Return everything after the TLD (e.g. "TokenFleet-AI-token-fleet-switch")
+    // Skip past the TLD separator: "-com-" → length 5
+    const tldLen = projectPath.substring(bestIdx).split("-").slice(0, 2).join("-").length + 1;
+    return projectPath.substring(bestIdx + tldLen);
+  }
+  // Fallback: return last 2 dash-separated segments
+  const segs = projectPath.split("-").filter(Boolean);
+  return segs.length >= 2 ? segs.slice(-2).join("/") : (segs[0] ?? projectPath);
+}
+
 export default function SessionPage(): React.JSX.Element {
   const { t } = useTranslation();
+  const { addToast } = useToast();
   const [sessions, setSessions] = useState<SessionMeta[]>([]);
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
@@ -79,12 +102,13 @@ export default function SessionPage(): React.JSX.Element {
     try {
       const s = await searchSessions("");
       setSessions(s);
-    } catch {
-      // Backend not connected
+    } catch (e) {
+      addToast("error", t("sessions.fetchError", "Failed to load sessions"));
+      console.error("[SessionPage] fetchSessions failed:", e);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [addToast, t]);
 
   useEffect(() => {
     void fetchSessions();
@@ -101,8 +125,9 @@ export default function SessionPage(): React.JSX.Element {
     try {
       const results = await searchSessions(query);
       setSessions(results);
-    } catch {
-      // Backend not connected
+    } catch (e) {
+      addToast("error", t("sessions.searchError", "Search failed"));
+      console.error("[SessionPage] search failed:", e);
     } finally {
       setLoading(false);
     }
@@ -113,8 +138,10 @@ export default function SessionPage(): React.JSX.Element {
     try {
       await scanSessions();
       await fetchSessions();
-    } catch {
-      // Backend not connected
+      addToast("success", t("sessions.scanSuccess", "Scan completed"));
+    } catch (e) {
+      addToast("error", t("sessions.scanError", "Scan failed"));
+      console.error("[SessionPage] scan failed:", e);
     } finally {
       setScanning(false);
     }
@@ -126,7 +153,9 @@ export default function SessionPage(): React.JSX.Element {
     try {
       const msgs = await getSessionMessages(session.id);
       setMessages(msgs);
-    } catch {
+    } catch (e) {
+      addToast("error", t("sessions.loadMessagesError", "Failed to load messages"));
+      console.error("[SessionPage] load messages failed:", e);
       setMessages([]);
     }
   };
@@ -137,9 +166,11 @@ export default function SessionPage(): React.JSX.Element {
     try {
       await resumeSession(session.id);
       setCopiedId(session.id);
+      addToast("success", t("sessions.resumeSuccess", "Resume command copied"));
       setTimeout(() => setCopiedId(null), 2000);
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e);
+      addToast("error", t("sessions.resumeError", "Failed to copy resume command"));
       console.error("[SessionPage] resume failed:", msg);
     }
   };
@@ -155,8 +186,10 @@ export default function SessionPage(): React.JSX.Element {
       setSessions(prev => prev.filter(s => s.id !== session.id));
       setSelectedId(null);
       setMessages([]);
+      addToast("success", t("sessions.deleteSuccess", "Session deleted"));
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e);
+      addToast("error", t("sessions.deleteError", "Failed to delete session"));
       console.error("[SessionPage] delete failed:", msg);
     }
   };
@@ -172,9 +205,7 @@ export default function SessionPage(): React.JSX.Element {
       ? sessions
       : sessions.filter((s) => s.agentType === agentFilter);
   if (projectFilter) {
-    filteredSessions = filteredSessions.filter((s) =>
-      (s.projectPath?.split("/").filter(Boolean).pop() ?? "(unknown)") === projectFilter
-    );
+    filteredSessions = filteredSessions.filter((s) => projectDisplayName(s.projectPath) === projectFilter);
   }
   if (tagFilter) {
     filteredSessions = filteredSessions.filter(s => {
@@ -197,8 +228,8 @@ export default function SessionPage(): React.JSX.Element {
     messages: sessions.filter((s) => s.agentType === agent).reduce((sum, s) => sum + (s.messageCount ?? 0), 0),
   })).filter((a) => a.count > 0);
 
-  // Project list for filter tabs (last folder name only)
-  const projectList = [...new Set(sessions.map((s) => s.projectPath?.split("/").filter(Boolean).pop() ?? "(unknown)"))].sort();
+  // Project list for filter tabs
+  const projectList = [...new Set(sessions.map((s) => projectDisplayName(s.projectPath)))].sort();
 
   return (
     <div className="space-y-6">
@@ -287,7 +318,7 @@ export default function SessionPage(): React.JSX.Element {
       >
         <option value="">All Projects ({sessions.length})</option>
         {projectList.map((p) => (
-          <option key={p} value={p}>{p} ({sessions.filter(s => (s.projectPath?.split("/").filter(Boolean).pop() ?? "(unknown)") === p).length})</option>
+          <option key={p} value={p}>{p} ({sessions.filter(s => projectDisplayName(s.projectPath) === p).length})</option>
         ))}
       </select>
 
@@ -339,7 +370,7 @@ export default function SessionPage(): React.JSX.Element {
                       <div
                         key={s.id}
                         className={`w-full px-4 py-3 text-left transition-colors hover:bg-slate-800/40 cursor-pointer ${
-                          selectedId === s.externalId ? "bg-slate-800/60" : ""
+                          selectedId === s.id ? "bg-slate-800/60" : ""
                         }`}
                       >
                         <div className="flex items-center justify-between">
@@ -382,7 +413,7 @@ export default function SessionPage(): React.JSX.Element {
                           {s.projectPath && (
                             <span className="inline-flex items-center gap-1 truncate">
                               <FolderOpen className="h-3 w-3 shrink-0" />
-                              <span className="truncate">{s.projectPath}</span>
+                              <span className="truncate">{projectDisplayName(s.projectPath)}</span>
                             </span>
                           )}
                         </div>

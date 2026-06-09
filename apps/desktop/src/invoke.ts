@@ -490,6 +490,15 @@ export async function getProjectReport(
   return invoke<ProjectReport>("get_project_report", { project, days });
 }
 
+/** Returns daily or hourly cost trend via Admin API. */
+export async function getCostTrend(
+  project: string,
+  days: number,
+  groupBy?: string,
+): Promise<TrendPoint[]> {
+  return invoke<TrendPoint[]>("get_cost_trend", { project, days, groupBy });
+}
+
 /** Get compression savings. @param days — number of days to look back */
 export async function getCompressionSavings(
   project: string,

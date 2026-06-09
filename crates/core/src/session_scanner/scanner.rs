@@ -141,6 +141,20 @@ impl SessionScanner {
                     continue;
                 }
 
+                // Skip files inside subagent / workflow subdirectories.
+                // Files like `subagents/workflows/wf_xxx/journal.jsonl` are
+                // internal agent state, not user-facing session files.
+                if path
+                    .to_str()
+                    .is_some_and(|p| {
+                        p.contains("/subagents/")
+                            || p.contains("/workflows/")
+                            || p.contains("/.claude-flow/")
+                    })
+                {
+                    continue;
+                }
+
                 // Safety: canonicalize and verify the file is within the root.
                 let Ok(canonical_path) = path.canonicalize() else {
                     continue;
@@ -218,11 +232,11 @@ fn extract_meta(path: &Path) -> Result<ExtractedMeta> {
     let mut title = String::from("untitled");
 
     for line in &head_lines {
-        let parsed: serde_json::Value =
-            serde_json::from_str(line).map_err(|e| SessionScannerError::Json {
-                file: path.to_path_buf(),
-                source: e,
-            })?;
+        // Individual line parse failures should not reject the whole session.
+        // Some lines may contain non-JSON content or be too long.
+        let Ok(parsed) = serde_json::from_str::<serde_json::Value>(line) else {
+            continue;
+        };
 
         if session_id == "unknown" {
             if let Some(sid) = parsed.get("sessionId").and_then(|v| v.as_str()) {
@@ -242,6 +256,25 @@ fn extract_meta(path: &Path) -> Result<ExtractedMeta> {
             && let Some(t) = extract_title(&parsed)
         {
             title = truncate_title(&t);
+        }
+    }
+
+    // Fallback: derive cwd from parent directory when the field is
+    // missing from the session file. Claude Code encodes the project
+    // path in the directory name by replacing `/` with `-`.
+    // Only applies when the parent name follows the CC convention
+    // (starts with `-`), otherwise leaves cwd as "unknown".
+    if cwd == "unknown" {
+        if let Some(parent) = path
+            .parent()
+            .and_then(|p| p.file_name())
+            .and_then(|n| n.to_str())
+            && parent.starts_with('-')
+        {
+            // Use the directory name as-is (encoded format).
+            // The frontend displays the last 2 segments for readability.
+            // e.g. "TokenFleet-AI-token-fleet-switch"
+            cwd = decode_project_dir_name(parent);
         }
     }
 
@@ -286,6 +319,16 @@ fn extract_meta(path: &Path) -> Result<ExtractedMeta> {
 ///
 /// Handles both string content and array-of-blocks content (e.g.,
 /// `[{"type":"text","text":"Hello"}]`).
+/// Returns the Claude Code project directory name as-is (with the leading `-` removed).
+///
+/// Claude Code encodes project paths by replacing all non-alphanumeric characters
+/// (including `/` and `.`) with `-`, which is lossy and cannot be decoded back to
+/// the original path. We keep the encoded directory name for display purposes.
+#[must_use]
+fn decode_project_dir_name(parent: &str) -> String {
+    parent.strip_prefix('-').unwrap_or(parent).to_owned()
+}
+
 fn extract_title(value: &serde_json::Value) -> Option<String> {
     if value.get("type")?.as_str()? != "user" {
         return None;

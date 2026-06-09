@@ -56,6 +56,8 @@ fn parse_agent_type(s: &str) -> AgentType {
         "OpenCode" => AgentType::OpenCode,
         "Hermes" => AgentType::Hermes,
         "Pi" => AgentType::Pi,
+        "Codex" => AgentType::Codex,
+        "Openclaw" => AgentType::Openclaw,
         _ => AgentType::ClaudeCode,
     }
 }
