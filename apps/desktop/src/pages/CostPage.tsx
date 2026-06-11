@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useMemo } from "react";
 import {
   DollarSign,
   TrendingUp,
@@ -11,10 +11,12 @@ import {
   ChevronRight,
   X,
   Clock,
+  RefreshCw,
 } from "lucide-react";
-import { getProjectReport, getCompressionSavings, getModelCostRecords, listProjects } from "../invoke";
-import type { ProjectReport, CompressionSavingsReport, ModelCostRecord } from "../invoke";
+import { getProjectReport, getCompressionSavings, getModelCostRecords, listProjects, getCostTrend } from "../invoke";
+import type { ProjectReport, CompressionSavingsReport, ModelCostRecord, TrendPoint } from "../invoke";
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
+import { buildHourlyChartData } from "./chartUtils";
 
 function formatCost(c: unknown): string {
   return `$${Number(c ?? 0).toFixed(4)}`;
@@ -54,6 +56,18 @@ export default function CostPage(): React.JSX.Element {
   const [modelRecords, setModelRecords] = useState<ModelCostRecord[]>([]);
   const [loadingDetail, setLoadingDetail] = useState(false);
 
+  // Hourly trend — independent of time range, always today
+  const [todayTrend, setTodayTrend] = useState<TrendPoint[]>([]);
+  const [trendLoading, setTrendLoading] = useState(false);
+
+  const fetchTodayTrend = (): void => {
+    setTrendLoading(true);
+    getCostTrend(selectedProject, 1)
+      .then((pts) => setTodayTrend(pts))
+      .catch(() => setTodayTrend([]))
+      .finally(() => setTrendLoading(false));
+  };
+
   // Load project list on mount
   useEffect(() => {
     listProjects()
@@ -76,6 +90,18 @@ export default function CostPage(): React.JSX.Element {
       })
       .finally(() => setLoading(false));
   }, [selectedProject, selectedDays]);
+
+  // Fetch today's hourly trend (only on project change, not on time range change)
+  useEffect(() => {
+    fetchTodayTrend();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedProject]);
+
+  // Memoize chart data so Recharts doesn't re-animate on unrelated re-renders
+  const todayChartData = useMemo(
+    () => buildHourlyChartData(todayTrend, 1),
+    [todayTrend],
+  );
 
   function handleSelectModel(modelName: string): void {
     if (!selectedProject) return; // No detail for All Projects
@@ -142,7 +168,7 @@ export default function CostPage(): React.JSX.Element {
         </select>
       </div>
 
-      {loading ? (
+      {loading && !report ? (
         <div className="flex items-center justify-center py-16">
           <TrendingUp className="h-5 w-5 animate-pulse text-slate-400" />
         </div>
@@ -405,28 +431,25 @@ export default function CostPage(): React.JSX.Element {
             </div>
           </section>
 
-          {/* Hourly Trend Line Chart */}
+          {/* Hourly Trend — always today, independent of time range selector */}
           <section>
-            <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
-              {t("cost.trend")}
-            </h3>
+            <div className="mb-3 flex items-center gap-2">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                今天小时趋势
+              </h3>
+              <button
+                onClick={fetchTodayTrend}
+                disabled={trendLoading}
+                className="ml-auto rounded p-1 text-slate-500 hover:text-slate-300 transition-colors"
+                title="刷新"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${trendLoading ? "animate-spin" : ""}`} />
+              </button>
+            </div>
             <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-6">
               <div className="h-48">
                 <ResponsiveContainer width="100%" height="100%">
-                  <LineChart
-                    data={(() => {
-                      const byHour = new Map<number, number>();
-                      r.trend.forEach((t: { ts: string; cost: number }) => {
-                        const utcH = new Date(t.ts).getUTCHours();
-                        const bjH = (utcH + 8) % 24; // UTC → Beijing
-                        byHour.set(bjH, (byHour.get(bjH) ?? 0) + Number(t.cost));
-                      });
-                      return Array.from({ length: 24 }, (_, h) => ({
-                        hour: `${h.toString().padStart(2, "0")}:00`,
-                        cost: byHour.get(h) ?? 0,
-                      }));
-                    })()}
-                  >
+                  <LineChart data={todayChartData}>
                     <XAxis
                       dataKey="hour"
                       tick={{ fontSize: 10, fill: "#94a3b8" }}

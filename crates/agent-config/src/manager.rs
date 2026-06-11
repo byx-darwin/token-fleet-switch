@@ -3,8 +3,10 @@
 //! The [`AgentManager`] orchestrates environment checks, hook installation,
 //! and CLI dependency management.
 
-use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+};
 
 use token_fleet_switch_core::AgentType;
 use tokio::process::Command as AsyncCommand;
@@ -480,8 +482,8 @@ impl AgentManager {
             let zip_path = temp_path.join(format!("{name}.zip"));
             let ps_script = format!(
                 "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; \
-                 Invoke-WebRequest -Uri '{download_url}' -OutFile '{zip}'; \
-                 Expand-Archive -Path '{zip}' -DestinationPath '{temp}' -Force",
+                 Invoke-WebRequest -Uri '{download_url}' -OutFile '{zip}'; Expand-Archive -Path \
+                 '{zip}' -DestinationPath '{temp}' -Force",
                 zip = zip_path.display(),
                 temp = temp_path.display(),
             );

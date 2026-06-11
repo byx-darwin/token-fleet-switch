@@ -1,4 +1,3 @@
-import { Copy, Check } from "lucide-react";
 import { useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 

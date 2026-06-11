@@ -12,8 +12,8 @@ import {
   ArrowRightLeft,
   Code2,
 } from "lucide-react";
-import { ACTIVE_AGENTS, listAgentConfigs, checkEnvironment, checkAgentBinaries, getClaudeCurrentSettings, applyProxyConfig, applyDirectConfig, listChannels, listChannelModels, listModels, downloadCliDeps } from "../invoke";
-import type { AgentConfigSummary, EnvCheckResult, AgentType, ClaudeConfigResponse, Channel, ChannelModelBinding } from "../invoke";
+import { ACTIVE_AGENTS, listAgentConfigs, checkEnvironment, checkAgentBinaries, getClaudeCurrentSettings, applyProxyConfig, applyDirectConfig, listChannels, listChannelModels, listModels, downloadCliDeps, loadAgentConfig, applyCodexConfig, listModelAliases } from "../invoke";
+import type { AgentConfigSummary, EnvCheckResult, AgentType, ClaudeConfigResponse, Channel, ChannelModelBinding, ModelAlias } from "../invoke";
 
 function maskToken(token: string | undefined): string {
   if (!token) return "--";
@@ -82,6 +82,12 @@ export default function AgentConfigPage(): React.JSX.Element {
   const [claudeMode, setClaudeMode] = useState<"proxy" | "direct">("proxy");
   const [applyStatus, setApplyStatus] = useState<{ type: "success" | "error" | null; message: string }>({ type: null, message: "" });
 
+  // Codex config state
+  const [codexMode, setCodexMode] = useState<"proxy" | "direct">("proxy");
+
+  // Model alias state
+  const [aliases, setAliases] = useState<ModelAlias[]>([]);
+
   // Channel & model state (from Admin API)
   const [channels, setChannels] = useState<Channel[]>([]);
   const [channelModels, setChannelModels] = useState<ChannelModelBinding[]>([]);
@@ -100,7 +106,84 @@ export default function AgentConfigPage(): React.JSX.Element {
   ]);
 
   const selectedChannel = channels.find((c) => c.id === selectedChannelId);
-  const channelBaseUrl = selectedChannel?.baseUrl ?? "";
+
+  /** Protocol each agent type needs for direct-mode channel routing. */
+  const AGENT_PROTOCOL: Partial<Record<AgentType, string>> = {
+    ClaudeCode: "anthropic_messages",
+    Codex: "openai_responses",
+  };
+
+  /** Lower-case protocol name the current agent requires. */
+  const agentProtocol = selectedAgent ? (AGENT_PROTOCOL[selectedAgent] ?? "") : "";
+
+  /** Extract baseUrl from protocols JSON for the current agentProtocol. */
+  const channelBaseUrl = useMemo(() => {
+    if (!selectedChannel?.protocols) return selectedChannel?.baseUrl ?? "";
+    try {
+      const arr = JSON.parse(selectedChannel.protocols) as Array<{ protocol?: string; baseUrl?: string }>;
+      const match = arr.find((p) => p.protocol === agentProtocol) ?? arr[0];
+      return match?.baseUrl || selectedChannel.baseUrl || "";
+    } catch { return selectedChannel.baseUrl || ""; }
+  }, [selectedChannel, agentProtocol]);
+
+  // ── Protocol-aware helpers ──────────────────────────────────────────────
+
+  /** Returns `true` when the channel-level `protocols` JSON string
+   *  (or single `protocol` value) includes the agent's required protocol.
+   *  Empty / null / missing → does NOT support. */
+  const channelSupportsProtocol = (protocols: string | undefined): boolean => {
+    if (!protocols || !agentProtocol) return false;
+    return protocols.includes(agentProtocol);
+  };
+
+  /** Returns `true` when the binding-level `protocols` JSON string supports
+   *  the agent's required protocol.
+   *
+   *  Binding protocols field from proxy:
+   *  - `"[]"` (empty)  → inherits ALL channel protocols → compatible
+   *  - `"[\"openai_chat\"]"` → only openai_chat → check if matches
+   *  - null/undefined → treat as compatible (conservative fallback)
+   */
+  const bindingSupportsProtocol = (protocols: string): boolean => {
+    if (!agentProtocol) return true;
+    if (!protocols || protocols === "[]" || protocols === "null") return true; // inherits channel
+    return protocols.includes(agentProtocol);
+  };
+
+  // ── Direct-mode filtered views (proxy mode shows everything) ────────────
+
+  /** Channels that support the current agent's required protocol. */
+  const directModeChannels = useMemo(
+    () => channels.filter((c) => channelSupportsProtocol(c.protocols || c.protocol)),
+    [channels, agentProtocol],
+  );
+
+  /** Channel IDs that support the current agent's protocol. */
+  const protocolChannelIds = useMemo(
+    () => new Set(directModeChannels.map((c) => c.id)),
+    [directModeChannels],
+  );
+
+  /** Model names from bindings of protocol-compatible channels. */
+  const protocolModelNames = useMemo(
+    () =>
+      new Set(
+        channelModels
+          .filter(
+            (b) =>
+              protocolChannelIds.has(b.channelId) &&
+              bindingSupportsProtocol(b.protocols),
+          )
+          .map((b) => b.upstreamName),
+      ),
+    [channelModels, protocolChannelIds, agentProtocol],
+  );
+
+  /** Model names filtered for direct mode (only protocol-compatible). */
+  const directModeModelNames = useMemo(
+    () => allModelNames.filter((n) => protocolModelNames.has(n)),
+    [allModelNames, protocolModelNames],
+  );
 
   const displayContent = useMemo(() => {
     const env: Record<string, string> = {};
@@ -120,8 +203,7 @@ export default function AgentConfigPage(): React.JSX.Element {
     return JSON.stringify({ env }, null, 2);
   }, [claudeMode, modelMappings, selectedChannel, channelBaseUrl]);
 
-  // TODO: add more agents support
-  const ALL_AGENTS: AgentType[] = ["ClaudeCode"];
+  const ALL_AGENTS: AgentType[] = ["ClaudeCode", "Codex"];
 
   // Initialize: only check the initial agent, then background-check the rest
   useEffect(() => {
@@ -140,6 +222,18 @@ export default function AgentConfigPage(): React.JSX.Element {
       const first = installed.length > 0 ? installed[0].agentType as AgentType : "ClaudeCode";
       setSelectedAgent(first);
       loadClaudeConfig(first);
+      // Load model aliases and model list if initial agent is Codex
+      if (first === "Codex") {
+        listModelAliases().then(setAliases).catch(() => {});
+        Promise.all([
+          listChannels().then((chs) => setChannels(chs.filter((c) => c.enabled && c.healthStatus === "Healthy"))),
+          listChannelModels().then((binds) => setChannelModels(binds)),
+          listModels(undefined, true).then((models) => {
+            const names = models.map((m) => m.clientName).sort();
+            setAllModelNames(names);
+          }),
+        ]).catch(() => {});
+      }
 
       // Check the initial agent
       const results: Record<string, EnvCheckResult> = {};
@@ -187,31 +281,90 @@ export default function AgentConfigPage(): React.JSX.Element {
           setClaudeMode(cfg.mode === "direct" ? "direct" : "proxy");
         })
         .catch(() => {});
-      // Fetch channels + available models + bindings
+      // Restore persisted selections (channel, model mappings) from DB
+      loadAgentConfig(agent).then((saved) => {
+        if (saved.channelId) setSelectedChannelId(saved.channelId);
+        if (saved.model) setModelMappings((prev) => {
+          const next = [...prev];
+          next[0] = { ...next[0], value: saved.model! };
+          return next;
+        });
+        if (saved.haikuModel) setModelMappings((prev) => {
+          const next = [...prev];
+          next[1] = { ...next[1], value: saved.haikuModel! };
+          return next;
+        });
+        if (saved.sonnetModel) setModelMappings((prev) => {
+          const next = [...prev];
+          next[2] = { ...next[2], value: saved.sonnetModel! };
+          return next;
+        });
+        if (saved.opusModel) setModelMappings((prev) => {
+          const next = [...prev];
+          next[3] = { ...next[3], value: saved.opusModel! };
+          return next;
+        });
+      }).catch(() => {});
+      // Fetch channels + available models + bindings (unfiltered)
       Promise.all([
         listChannels().then((chs) => setChannels(chs.filter((c) => c.enabled && c.healthStatus === "Healthy"))),
+        listChannelModels().then((binds) => setChannelModels(binds)),
         listModels(undefined, true).then((models) => {
           const names = models.map((m) => m.clientName).sort();
           setAllModelNames(names);
           setAvailableModels(names);
         }),
-        listChannelModels().then((binds) => setChannelModels(binds)),
       ]).catch(() => {});
     }
   };
 
-  // Filter available models when channel changes (direct mode only)
+  // Filter available models (proxy: all; direct: only anthropic_messages compatible)
   useEffect(() => {
-    if (claudeMode === "proxy" || !selectedChannelId) {
+    if (claudeMode === "proxy") {
       setAvailableModels(allModelNames);
       return;
     }
+    // Direct mode: filter by selected channel (all its bindings are anthropic-compatible
+    // because the channel was already filtered to only anthropic-capable ones).
+    if (!selectedChannelId) {
+      setAvailableModels(directModeModelNames);
+      return;
+    }
     const channelModelNames = channelModels
-      .filter((b) => b.channelId === selectedChannelId)
-      .map((b) => (b as unknown as Record<string, string>).clientName || b.upstreamName)
+      .filter(
+        (b) =>
+          b.channelId === selectedChannelId &&
+          bindingSupportsProtocol(b.protocols),
+      )
+      .map((b) => b.upstreamName)
       .filter(Boolean);
     setAvailableModels(channelModelNames.length > 0 ? channelModelNames.sort() : []);
-  }, [selectedChannelId, channelModels, allModelNames, claudeMode]);
+  }, [selectedChannelId, channelModels, allModelNames, claudeMode, directModeModelNames]);
+
+  // Filter available models for Codex (proxy: all; direct: only openai_responses compatible)
+  useEffect(() => {
+    if (selectedAgent !== "Codex") return;
+    if (codexMode === "proxy") {
+      setAvailableModels(allModelNames);
+      return;
+    }
+    // Direct mode: only models that support openai_responses
+    if (!selectedChannelId) {
+      setAvailableModels(directModeModelNames);
+      return;
+    }
+    const channelModelNames = channelModels
+      .filter(
+        (b) =>
+          b.channelId === selectedChannelId &&
+          bindingSupportsProtocol(b.protocols),
+      )
+      .map((b) => b.upstreamName)
+      .filter(Boolean);
+    setAvailableModels(channelModelNames.length > 0 ? channelModelNames.sort() : []);
+  }, [selectedChannelId, channelModels, allModelNames, codexMode, directModeModelNames, selectedAgent]);
+
+  // Load model aliases on mount (removed — loaded per-agent in handleSelectAgent)
 
   const handleCheckAll = useCallback(async () => {
     setChecking(true);
@@ -232,8 +385,23 @@ export default function AgentConfigPage(): React.JSX.Element {
 
   const handleSelectAgent = (agent: AgentType): void => {
     setSelectedAgent(agent);
+    setSelectedChannelId("");
     setApplyStatus({ type: null, message: "" });
     loadClaudeConfig(agent);
+    // Load model aliases and channel/model list for Codex dropdowns
+    if (agent === "Codex") {
+      listModelAliases().then(setAliases).catch(() => {});
+      // Also load channels + models for alias target dropdown
+      Promise.all([
+        listChannels().then((chs) => setChannels(chs.filter((c) => c.enabled && c.healthStatus === "Healthy"))),
+        listChannelModels().then((binds) => setChannelModels(binds)),
+        listModels(undefined, true).then((models) => {
+          const names = models.map((m) => m.clientName).sort();
+          setAllModelNames(names);
+          // useEffect will filter by protocol for direct mode
+        }),
+      ]).catch(() => {});
+    }
   };
 
   const handleInstallDeps = async (): Promise<void> => {
@@ -384,7 +552,17 @@ export default function AgentConfigPage(): React.JSX.Element {
                     </div>
                     {/* Switch-style toggle */}
                     <button
-                      onClick={() => { setClaudeMode(claudeMode === "proxy" ? "direct" : "proxy"); setSelectedChannelId(""); }}
+                      onClick={() => {
+                        setClaudeMode(claudeMode === "proxy" ? "direct" : "proxy");
+                        setSelectedChannelId("");
+                        // Reset model mappings to defaults for the new mode
+                        setModelMappings([
+                          { label: "主模型", value: "claude-sonnet-4-6" },
+                          { label: "Haiku", value: "claude-haiku-4-5" },
+                          { label: "Sonnet", value: "claude-sonnet-4-6" },
+                          { label: "Opus", value: "claude-opus-4-7" },
+                        ]);
+                      }}
                       className={`relative inline-flex h-5 w-9 shrink-0 rounded-full border-2 transition-colors ${
                         claudeMode === "direct"
                           ? "border-brand-500 bg-brand-500/20"
@@ -433,7 +611,7 @@ export default function AgentConfigPage(): React.JSX.Element {
                         className="w-full rounded-md border border-slate-700 bg-slate-800 px-2 py-1.5 text-xs text-slate-300 focus:border-brand-500 focus:outline-none"
                       >
                         <option value="">{t("agents.selectChannel")}</option>
-                        {channels.map((ch) => (
+                        {directModeChannels.map((ch) => (
                           <option key={ch.id} value={ch.id}>
                             {ch.name} ({ch.healthStatus})
                           </option>
@@ -502,6 +680,176 @@ export default function AgentConfigPage(): React.JSX.Element {
 {maskJsonContent(displayContent)}
                 </pre>
               </div>
+            )}
+
+            {/* ── Codex Config (shown when Codex agent is selected) ────── */}
+            {selectedAgent === "Codex" && (
+              <>
+                {/* Mode Toggle */}
+                <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
+                  <p className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
+                    <Key className="h-3.5 w-3.5" />
+                    Codex 配置
+                  </p>
+
+                  {applyStatus.type && (
+                    <div className={`rounded-lg border px-3 py-2 text-xs ${
+                      applyStatus.type === "success"
+                        ? "border-emerald-800 bg-emerald-900/20 text-emerald-400"
+                        : "border-red-800 bg-red-900/20 text-red-400"
+                    }`}>
+                      {applyStatus.message}
+                    </div>
+                  )}
+
+                  <div className="rounded-lg border border-slate-700 bg-slate-800/40 p-3 space-y-3">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-xs font-medium text-slate-300">
+                          {codexMode === "proxy" ? "代理模式" : "直连模式"}
+                        </p>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          {codexMode === "proxy"
+                            ? "Codex → 本地代理 → 自动选最优渠道"
+                            : "Codex → 直连上游渠道"}
+                        </p>
+                      </div>
+                      <button
+                        onClick={() => {
+                          setCodexMode(codexMode === "proxy" ? "direct" : "proxy");
+                          setSelectedChannelId("");
+                        }}
+                        className={`relative inline-flex h-5 w-9 shrink-0 rounded-full border-2 transition-colors ${
+                          codexMode === "direct"
+                            ? "border-brand-500 bg-brand-500/20"
+                            : "border-slate-600 bg-slate-700/50"
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-3.5 w-3.5 rounded-full transition-transform ${
+                            codexMode === "direct" ? "translate-x-4 bg-brand-400" : "translate-x-0.5 bg-slate-400"
+                          }`}
+                        />
+                      </button>
+                    </div>
+
+                    {/* Proxy Mode */}
+                    {codexMode === "proxy" && (
+                      <div className="space-y-2 pt-1 border-t border-slate-700/50">
+                        <p className="text-xs text-slate-500">
+                          代理地址: http://127.0.0.1:11837
+                        </p>
+                      </div>
+                    )}
+
+                    {/* Direct Mode */}
+                    {codexMode === "direct" && (
+                      <div className="space-y-2 pt-1 border-t border-slate-700/50">
+                        <label className="text-xs text-slate-400">渠道</label>
+                        <select
+                          value={selectedChannelId}
+                          onChange={(e) => setSelectedChannelId(e.target.value)}
+                          className="w-full rounded-md border border-slate-700 bg-slate-800 px-2 py-1.5 text-xs text-slate-300"
+                        >
+                          <option value="">选择渠道...</option>
+                          {directModeChannels.map((ch) => (
+                            <option key={ch.id} value={ch.id}>
+                              {ch.name}
+                            </option>
+                          ))}
+                        </select>
+                        {selectedChannel && (
+                          <div className="text-xs text-slate-500 space-y-1">
+                            <div className="flex items-center gap-1">
+                              <span className="text-slate-600">URL:</span>
+                              <span className="font-mono text-slate-400 truncate">{channelBaseUrl || "(空)"}</span>
+                            </div>
+                            <div className="flex items-center gap-1">
+                              <span className="text-slate-600">协议:</span>
+                              <span className="font-mono text-slate-400">{agentProtocol}</span>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Apply Button */}
+                  <button
+                    onClick={async () => {
+                      setApplyStatus({ type: null, message: "" });
+                      try {
+                        const aliasPayloads = aliases.map((a) => ({
+                          aliasName: a.aliasName,
+                          targetModel: a.targetModel,
+                        }));
+                        const result = await applyCodexConfig(
+                          codexMode,
+                          modelMappings[0].value,
+                          codexMode === "direct" ? selectedChannelId : undefined,
+                          codexMode === "direct" ? channelBaseUrl : undefined,
+                          codexMode === "direct" ? (selectedChannel?.apiKeyRef || undefined) : undefined,
+                          aliasPayloads.length > 0 ? aliasPayloads : undefined,
+                        );
+                        setApplyStatus({ type: "success", message: result });
+                      } catch (e: unknown) {
+                        const msg = e instanceof Error ? e.message : String(e);
+                        setApplyStatus({ type: "error", message: msg });
+                      }
+                    }}
+                    disabled={codexMode === "direct" && !selectedChannelId}
+                    className="w-full rounded-md bg-brand-600/90 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-brand-600 disabled:opacity-50"
+                  >
+                    应用配置
+                  </button>
+                </div>
+              </>
+            )}
+
+            {/* ── Model Alias Management (Codex only) ────── */}
+            {selectedAgent === "Codex" && (
+            <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
+              <p className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
+                模型别名映射
+              </p>
+
+              {aliases.length === 0 ? (
+                <p className="text-xs text-slate-500 text-center py-4">暂无映射</p>
+              ) : (
+                <div className="space-y-2">
+                  {aliases.map((a, i) => (
+                    <div key={a.aliasName} className="flex items-center gap-2">
+                      <span className="font-mono text-xs text-slate-300 w-28 shrink-0 truncate" title={a.aliasName}>
+                        {a.aliasName}
+                      </span>
+                      <span className="text-slate-500 text-xs">→</span>
+                      <select
+                        value={a.targetModel}
+                        onChange={(e) => {
+                          const next = [...aliases];
+                          next[i] = { ...next[i], targetModel: e.target.value };
+                          setAliases(next);
+                        }}
+                        className={`flex-1 rounded-md border px-2 py-1 text-xs font-mono ${
+                          a.targetModel
+                            ? "border-slate-700 bg-slate-900 text-slate-300"
+                            : "border-amber-700 bg-amber-900/20 text-amber-400"
+                        }`}
+                      >
+                        <option value="">(选择目标模型)</option>
+                        {availableModels.map((n) => (
+                          <option key={n} value={n}>{n}</option>
+                        ))}
+                      </select>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <p className="text-xs text-slate-500">
+                {aliases.filter((a) => a.targetModel).length}/{aliases.length} 条已设置 · 点击「应用配置」保存
+              </p>
+            </div>
             )}
 
           </div>

@@ -18,6 +18,7 @@
 #![warn(missing_docs, missing_debug_implementations)]
 
 mod claude_config;
+pub mod codex_config;
 mod config_paths;
 mod manager;
 

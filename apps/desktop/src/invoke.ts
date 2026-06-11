@@ -688,6 +688,73 @@ export async function applyDirectConfig(
   });
 }
 
+/** Codex current config from `~/.codex/config.toml`. */
+export interface CodexCurrentConfig {
+  exists: boolean;
+  model: string | null;
+  modelProvider: string | null;
+  baseUrl: string | null;
+  wireApi: string | null;
+  requiresOpenaiAuth: boolean;
+  raw: string;
+}
+
+/** Reads the current Codex `~/.codex/config.toml`. */
+export async function getCodexConfig(): Promise<CodexCurrentConfig> {
+  return invoke<CodexCurrentConfig>("get_codex_config");
+}
+
+/** Applies Codex configuration to `~/.codex/` and syncs model aliases. */
+export async function applyCodexConfig(
+  mode: "proxy" | "direct",
+  model: string,
+  channelId?: string,
+  baseUrl?: string,
+  apiKey?: string,
+  aliases?: ModelAliasRequest[],
+): Promise<string> {
+  return invoke<string>("apply_codex_config", {
+    mode,
+    model,
+    channelId: channelId ?? null,
+    baseUrl: baseUrl ?? null,
+    apiKey: apiKey ?? null,
+    aliases: aliases ?? null,
+  });
+}
+
+// ── Model Alias Commands ────────────────────────────────────────────────────
+
+export interface ModelAlias {
+  id: number;
+  aliasName: string;
+  targetModel: string;
+  enabled: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ModelAliasRequest {
+  aliasName: string;
+  targetModel: string;
+  enabled?: boolean;
+}
+
+/** List all model alias mappings from Admin API. */
+export async function listModelAliases(): Promise<ModelAlias[]> {
+  return invoke<ModelAlias[]>("list_model_aliases");
+}
+
+/** Create or update a model alias mapping. */
+export async function createModelAlias(request: ModelAliasRequest): Promise<ModelAlias> {
+  return invoke<ModelAlias>("create_model_alias", { request });
+}
+
+/** Delete a model alias mapping by ID. */
+export async function deleteModelAlias(id: number): Promise<void> {
+  return invoke("delete_model_alias", { id });
+}
+
 /** Persisted agent config state (per agent + mode). */
 export interface AgentConfigState {
   mode: string | null;

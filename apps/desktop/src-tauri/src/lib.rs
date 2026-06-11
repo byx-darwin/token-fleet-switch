@@ -15,8 +15,6 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use crate::sidecar::{SidecarConfig, SidecarManager};
-
 use chrono::Utc;
 use r2d2::Pool;
 use r2d2_sqlite::SqliteConnectionManager;
@@ -24,8 +22,9 @@ use serde::{Deserialize, Serialize};
 use tauri::{Manager, State};
 use token_fleet_switch_agent_config::{
     AgentManager, ClaudeConfigMode, ClaudeConfigResponse, ClaudeSettingsError, EnvCheckResult,
-    InstallConfig, InstallResult, generate_auth_token, get_config_paths, read_claude_settings,
-    write_claude_settings,
+    InstallConfig, InstallResult,
+    codex_config::{write_codex_direct, write_codex_proxy},
+    generate_auth_token, get_config_paths, read_claude_settings, write_claude_settings,
 };
 use token_fleet_switch_core::{
     AgentConfig, AgentType, BillingType, Channel, Crud, HealthStatus, Protocol, QuotaPolicy,
@@ -38,6 +37,8 @@ use token_fleet_switch_storage::{
 };
 use tokio;
 use uuid::Uuid;
+
+use crate::sidecar::{SidecarConfig, SidecarManager};
 // ── App State ────────────────────────────────────────────────────────────────
 
 /// Shared application state managed by Tauri.
@@ -140,6 +141,9 @@ struct AdminChannel {
     consecutive_failures: Option<u32>,
     billing_type: Option<String>,
     monthly_quota: Option<u64>,
+    /// JSON array of protocol configs from the proxy, e.g.
+    /// `[{"protocol":"anthropic_messages","baseUrl":"..."}]`.
+    protocols: Option<serde_json::Value>,
 }
 
 impl From<AdminChannel> for Channel {
@@ -153,7 +157,7 @@ impl From<AdminChannel> for Channel {
                 "openai_chat" | "openai_responses" => Protocol::OpenaiResponses,
                 _ => Protocol::AnthropicMessages,
             },
-            protocols: String::new(),
+            protocols: a.protocols.map(|v| v.to_string()).unwrap_or_default(),
             billing_type: match a.billing_type.as_deref() {
                 Some("flatfee") => BillingType::FlatFee,
                 _ => BillingType::Metered,
@@ -847,7 +851,7 @@ async fn list_channel_models(
                 channel_id: ch_id.to_string(),
                 model_id,
                 upstream_name: m["upstreamName"].as_str().unwrap_or("").to_string(),
-                protocols: String::new(),
+                protocols: m["protocols"].as_str().unwrap_or("[]").to_string(),
                 price_input,
                 price_output,
                 currency,
@@ -1003,20 +1007,27 @@ async fn test_channel_connection(
 
 // ── Cost Commands ────────────────────────────────────────────────────────────
 
+/// Returns the local timezone offset in minutes east of UTC (e.g. `480` for
+/// UTC+8 / Beijing).  Falls back to `0` (UTC) when the OS cannot provide it.
+fn local_tz_offset_minutes() -> i32 {
+    chrono::Local::now().offset().local_minus_utc() / 60
+}
+
 /// Helper: fetches cost report aggregates from Admin API.
 async fn fetch_cost_report(
     state: &AppState,
     project: &str,
     days: u32,
 ) -> Result<Vec<AdminCostAggregate>, String> {
+    let tz = local_tz_offset_minutes();
     let url = if project.is_empty() {
         format!(
-            "{}/admin/cost-records/report?days={days}",
+            "{}/admin/cost-records/report?days={days}&tz_offset={tz}",
             state.admin_base_url
         )
     } else {
         format!(
-            "{}/admin/cost-records/report?project={project}&days={days}",
+            "{}/admin/cost-records/report?project={project}&days={days}&tz_offset={tz}",
             state.admin_base_url
         )
     };
@@ -1075,14 +1086,15 @@ async fn get_project_report(
     };
 
     // Fetch hourly trend from Admin API
+    let tz = local_tz_offset_minutes();
     let trend_url = if project.is_empty() {
         format!(
-            "{}/admin/cost-records/trend?days={days}",
+            "{}/admin/cost-records/trend?days={days}&tz_offset={tz}",
             state.admin_base_url
         )
     } else {
         format!(
-            "{}/admin/cost-records/trend?project={project}&days={days}",
+            "{}/admin/cost-records/trend?project={project}&days={days}&tz_offset={tz}",
             state.admin_base_url
         )
     };
@@ -1165,14 +1177,15 @@ async fn get_compression_savings(
     state: State<'_, AppState>,
 ) -> Result<token_fleet_switch_core::CompressionSavings, String> {
     let days = days.unwrap_or(30);
+    let tz = local_tz_offset_minutes();
     let url = if project.is_empty() {
         format!(
-            "{}/admin/cost-records/savings?days={days}",
+            "{}/admin/cost-records/savings?days={days}&tz_offset={tz}",
             state.admin_base_url,
         )
     } else {
         format!(
-            "{}/admin/cost-records/savings?project={project}&days={days}",
+            "{}/admin/cost-records/savings?project={project}&days={days}&tz_offset={tz}",
             state.admin_base_url,
         )
     };
@@ -1224,8 +1237,10 @@ async fn get_model_cost_records(
     state: State<'_, AppState>,
 ) -> Result<Vec<ModelCostRecord>, String> {
     let days = days.unwrap_or(30);
+    let tz = local_tz_offset_minutes();
     let url = format!(
-        "{}/admin/cost-records?project={project}&model_name={model}&days={days}&limit=100",
+        "{}/admin/cost-records?project={project}&model_name={model}&days={days}&tz_offset={tz}&\
+         limit=100",
         state.admin_base_url,
     );
     let records: Vec<AdminCostRecord> = state
@@ -1272,14 +1287,16 @@ async fn get_cost_trend(
 ) -> Result<Vec<TrendPoint>, String> {
     let days = days.unwrap_or(30);
     let gb = group_by.unwrap_or_else(|| "hourly".to_string());
+    let tz = local_tz_offset_minutes();
     let url = if project.is_empty() {
         format!(
-            "{}/admin/cost-records/trend?days={days}&group_by={gb}",
+            "{}/admin/cost-records/trend?days={days}&group_by={gb}&tz_offset={tz}",
             state.admin_base_url,
         )
     } else {
         format!(
-            "{}/admin/cost-records/trend?project={project}&days={days}&group_by={gb}",
+            "{}/admin/cost-records/trend?project={project}&days={days}&group_by={gb}&\
+             tz_offset={tz}",
             state.admin_base_url,
         )
     };
@@ -1793,15 +1810,16 @@ async fn generate_summaries_in_background(db: Arc<r2d2::Pool<SqliteConnectionMan
                         "(用中文)"
                     };
                     let prompt = format!(
-                        "Summarize this session in ONE short sentence {lang_hint}. State what was done, \
-                         not the topic:\n{}",
+                        "Summarize this session in ONE short sentence {lang_hint}. State what was \
+                         done, not the topic:\n{}",
                         msg_sample.join("\n")
                     );
 
                     if !proxy_token.is_empty() {
                         let ai = AiClient::new();
-                        if let Ok(summary_text) =
-                            ai.chat(&base_url, &proxy_token, &summary_model, &prompt).await
+                        if let Ok(summary_text) = ai
+                            .chat(&base_url, &proxy_token, &summary_model, &prompt)
+                            .await
                         {
                             if !summary_text.is_empty() {
                                 // Save summary
@@ -1817,9 +1835,14 @@ async fn generate_summaries_in_background(db: Arc<r2d2::Pool<SqliteConnectionMan
                                 });
 
                                 // Auto-tag
-                                if let Ok(tag) =
-                                    ai.classify(&base_url, &proxy_token, &summary_model, &summary_text)
-                                        .await
+                                if let Ok(tag) = ai
+                                    .classify(
+                                        &base_url,
+                                        &proxy_token,
+                                        &summary_model,
+                                        &summary_text,
+                                    )
+                                    .await
                                 {
                                     if !tag.is_empty() {
                                         let tags_json =
@@ -2401,8 +2424,8 @@ async fn apply_proxy_config(
     // Persist auth token to DB so Settings page can display it
     if let Ok(conn) = state.db.get() {
         let _ = conn.execute(
-            "INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, datetime('now')) \
-             ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')",
+            "INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, datetime('now')) ON \
+             CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')",
             r2d2_sqlite::rusqlite::params!["proxy.auth_token", &auth_token],
         );
     }
@@ -2577,6 +2600,281 @@ async fn apply_direct_config(
     read_claude_settings().map_err(|e| format!("Settings written but read failed: {e}"))
 }
 
+/// Returns the current Codex `~/.codex/config.toml` configuration.
+///
+/// Reads and parses the `model`, `base_url`, and `model_provider` fields.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CodexCurrentConfig {
+    /// Whether the config file exists.
+    exists: bool,
+    /// The `model` field from config.toml (top-level).
+    model: Option<String>,
+    /// The `model_provider` field (e.g. "custom").
+    model_provider: Option<String>,
+    /// The `base_url` from `[model_providers.custom]`.
+    base_url: Option<String>,
+    /// The `wire_api` value (e.g. "responses").
+    wire_api: Option<String>,
+    /// Whether `requires_openai_auth` is set to true.
+    requires_openai_auth: bool,
+    /// Raw TOML content for debugging.
+    raw: String,
+}
+
+/// Reads the current Codex `~/.codex/config.toml` configuration.
+#[tauri::command(rename_all = "camelCase")]
+async fn get_codex_config() -> Result<CodexCurrentConfig, String> {
+    let home = std::env::var("HOME")
+        .or_else(|_| std::env::var("USERPROFILE"))
+        .map_err(|_| "HOME not set".to_string())?;
+    let config_path = std::path::PathBuf::from(home)
+        .join(".codex")
+        .join("config.toml");
+
+    let raw = std::fs::read_to_string(&config_path).unwrap_or_default();
+    if raw.is_empty() {
+        return Ok(CodexCurrentConfig {
+            exists: false,
+            model: None,
+            model_provider: None,
+            base_url: None,
+            wire_api: None,
+            requires_openai_auth: false,
+            raw: String::new(),
+        });
+    }
+
+    let parsed: toml::Value = toml::from_str(&raw).map_err(|e| format!("Invalid TOML: {e}"))?;
+
+    let model = parsed
+        .get("model")
+        .and_then(|v| v.as_str().map(String::from));
+    let model_provider = parsed
+        .get("model_provider")
+        .and_then(|v| v.as_str().map(String::from));
+    let base_url = parsed
+        .get("model_providers")
+        .and_then(|v| v.get("custom"))
+        .and_then(|v| v.get("base_url"))
+        .and_then(|v| v.as_str().map(String::from));
+    let wire_api = parsed
+        .get("model_providers")
+        .and_then(|v| v.get("custom"))
+        .and_then(|v| v.get("wire_api"))
+        .and_then(|v| v.as_str().map(String::from));
+    let requires_openai_auth = parsed
+        .get("model_providers")
+        .and_then(|v| v.get("custom"))
+        .and_then(|v| v.get("requires_openai_auth"))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+
+    Ok(CodexCurrentConfig {
+        exists: true,
+        model,
+        model_provider,
+        base_url,
+        wire_api,
+        requires_openai_auth,
+        raw,
+    })
+}
+
+/// Applies Codex configuration to `~/.codex/`.
+///
+/// Writes `auth.json`, `config.toml`, and syncs model aliases to Admin API.
+#[tauri::command(rename_all = "camelCase")]
+async fn apply_codex_config(
+    mode: String,
+    model: String,
+    channel_id: Option<String>,
+    base_url: Option<String>,
+    api_key: Option<String>,
+    aliases: Option<Vec<serde_json::Value>>,
+    state: State<'_, AppState>,
+) -> Result<String, String> {
+    if model.is_empty() {
+        return Err("model name is required".to_string());
+    }
+
+    let home = std::env::var("HOME")
+        .or_else(|_| std::env::var("USERPROFILE"))
+        .map_err(|_| "HOME not set".to_string())?;
+    let codex_dir = std::path::PathBuf::from(home).join(".codex");
+
+    // Sync model aliases to Admin API (replace-all strategy)
+    if let Some(ref alias_list) = aliases {
+        sync_model_aliases(&state, alias_list)
+            .await
+            .map_err(|e| format!("Failed to sync model aliases: {e}"))?;
+    }
+
+    match mode.as_str() {
+        "proxy" => {
+            let port = state.sidecar.config.port;
+            let auth_token = generate_auth_token();
+
+            if let Ok(conn) = state.db.get() {
+                let _ = conn.execute(
+                    "INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, \
+                     datetime('now')) ON CONFLICT(key) DO UPDATE SET value = excluded.value, \
+                     updated_at = datetime('now')",
+                    r2d2_sqlite::rusqlite::params!["proxy.auth_token", &auth_token],
+                );
+            }
+
+            persist_agent_config(
+                &state,
+                "Codex",
+                "proxy",
+                None,
+                Some(&model),
+                None,
+                None,
+                None,
+            );
+
+            write_codex_proxy(&codex_dir, port, &auth_token, &model)
+                .map_err(|e| format!("Failed to write Codex proxy config: {e}"))?;
+
+            Ok(format!(
+                "Codex proxy mode configured (port {}, model {})",
+                port, model
+            ))
+        }
+        "direct" => {
+            let base_url = base_url.ok_or("base_url required for direct mode")?;
+            let api_key = api_key.ok_or("api_key required for direct mode")?;
+            let channel_id = channel_id.ok_or("channel_id required for direct mode")?;
+
+            persist_agent_config(
+                &state,
+                "Codex",
+                "direct",
+                Some(&channel_id),
+                Some(&model),
+                None,
+                None,
+                None,
+            );
+
+            write_codex_direct(&codex_dir, &base_url, &api_key, &model)
+                .map_err(|e| format!("Failed to write Codex direct config: {e}"))?;
+
+            Ok(format!(
+                "Codex direct mode configured (channel {}, model {})",
+                channel_id, model
+            ))
+        }
+        _ => Err(format!(
+            "Unknown mode: {mode}. Expected 'proxy' or 'direct'."
+        )),
+    }
+}
+
+/// Sync model aliases to Admin API — replace-all: delete existing, create new.
+async fn sync_model_aliases(state: &AppState, aliases: &[serde_json::Value]) -> Result<(), String> {
+    let base = &state.admin_base_url;
+    let key = &state.admin_key;
+
+    // 1. Fetch existing aliases
+    let existing: Vec<serde_json::Value> = state
+        .http
+        .get(format!("{base}/admin/model-aliases"))
+        .header("x-admin-key", key)
+        .send()
+        .await
+        .map_err(|e| format!("fetch aliases: {e}"))?
+        .json()
+        .await
+        .unwrap_or_default();
+
+    // 2. Delete all existing
+    for a in &existing {
+        if let Some(id) = a["id"].as_i64() {
+            let _ = state
+                .http
+                .delete(format!("{base}/admin/model-aliases/{id}"))
+                .header("x-admin-key", key)
+                .send()
+                .await;
+        }
+    }
+
+    // 3. Create new aliases
+    for a in aliases {
+        let _ = state
+            .http
+            .post(format!("{base}/admin/model-aliases"))
+            .header("x-admin-key", key)
+            .header("Content-Type", "application/json")
+            .json(a)
+            .send()
+            .await;
+    }
+
+    Ok(())
+}
+
+// ── Model Alias Commands ─────────────────────────────────────────────────
+
+/// Fetch model aliases from the Admin API.
+#[tauri::command]
+async fn list_model_aliases(state: State<'_, AppState>) -> Result<Vec<serde_json::Value>, String> {
+    let url = format!("{}/admin/model-aliases", state.admin_base_url);
+    state
+        .http
+        .get(&url)
+        .header("x-admin-key", &state.admin_key)
+        .send()
+        .await
+        .map_err(|e| format!("Admin API unreachable: {e}"))?
+        .json()
+        .await
+        .map_err(|e| format!("JSON parse: {e}"))
+}
+
+/// Create or update a model alias via the Admin API.
+#[tauri::command(rename_all = "camelCase")]
+async fn create_model_alias(
+    request: serde_json::Value,
+    state: State<'_, AppState>,
+) -> Result<serde_json::Value, String> {
+    let url = format!("{}/admin/model-aliases", state.admin_base_url);
+    state
+        .http
+        .post(&url)
+        .header("x-admin-key", &state.admin_key)
+        .header("Content-Type", "application/json")
+        .json(&request)
+        .send()
+        .await
+        .map_err(|e| format!("Admin API unreachable: {e}"))?
+        .json()
+        .await
+        .map_err(|e| format!("JSON parse: {e}"))
+}
+
+/// Delete a model alias by ID via the Admin API.
+#[tauri::command]
+async fn delete_model_alias(
+    id: i64,
+    state: State<'_, AppState>,
+) -> Result<serde_json::Value, String> {
+    let url = format!("{}/admin/model-aliases/{id}", state.admin_base_url);
+    state
+        .http
+        .delete(&url)
+        .header("x-admin-key", &state.admin_key)
+        .send()
+        .await
+        .map_err(|e| format!("Admin API unreachable: {e}"))?
+        .json()
+        .await
+        .map_err(|e| format!("JSON parse: {e}"))
+}
+
 // ── Settings Commands ─────────────────────────────────────────────────────
 
 /// Gets a setting value by key.
@@ -2636,9 +2934,8 @@ fn persist_agent_config(
 
     let save = |key: &str, value: &str| {
         if let Err(e) = conn.execute(
-            "INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, \
-             datetime('now')) ON CONFLICT(key) DO UPDATE SET value = excluded.value, \
-             updated_at = datetime('now')",
+            "INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, datetime('now')) ON \
+             CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')",
             r2d2_sqlite::rusqlite::params![key, value],
         ) {
             eprintln!("[persist_agent_config] failed to save {key}: {e}");
@@ -2685,9 +2982,9 @@ async fn save_agent_config(
         if let Some(v) = value {
             let key = agent_config_key(&agent_type, &mode, field);
             conn.execute(
-                "INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, \
-                 datetime('now')) ON CONFLICT(key) DO UPDATE SET value = excluded.value, \
-                 updated_at = datetime('now')",
+                "INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, datetime('now')) \
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = \
+                 datetime('now')",
                 r2d2_sqlite::rusqlite::params![key, v],
             )
             .map_err(|e| e.to_string())?;
@@ -2699,9 +2996,8 @@ async fn save_agent_config(
     {
         let key = agent_config_key(&agent_type, "", "last_mode");
         conn.execute(
-            "INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, \
-             datetime('now')) ON CONFLICT(key) DO UPDATE SET value = excluded.value, \
-             updated_at = datetime('now')",
+            "INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, datetime('now')) ON \
+             CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')",
             r2d2_sqlite::rusqlite::params![key, &mode],
         )
         .map_err(|e| e.to_string())?;
@@ -2719,8 +3015,8 @@ async fn save_agent_config(
 /// Loads agent config, preferring DB settings over local agent config files.
 ///
 /// - DB hit  → returns stored selections (no file read).
-/// - DB miss → reads the agent's local config file for ClaudeCode
-///   (e.g. `~/.claude/settings.json`) and extracts the relevant env vars.
+/// - DB miss → reads the agent's local config file for ClaudeCode (e.g. `~/.claude/settings.json`)
+///   and extracts the relevant env vars.
 #[tauri::command(rename_all = "camelCase")]
 async fn load_agent_config(
     agent_type: String,
@@ -3145,6 +3441,13 @@ pub fn run() {
             get_claude_current_settings,
             apply_proxy_config,
             apply_direct_config,
+            // Codex Config
+            get_codex_config,
+            apply_codex_config,
+            // Model Aliases
+            list_model_aliases,
+            create_model_alias,
+            delete_model_alias,
             // Settings
             get_setting,
             set_setting,

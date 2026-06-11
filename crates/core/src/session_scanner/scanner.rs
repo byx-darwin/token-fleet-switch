@@ -144,14 +144,11 @@ impl SessionScanner {
                 // Skip files inside subagent / workflow subdirectories.
                 // Files like `subagents/workflows/wf_xxx/journal.jsonl` are
                 // internal agent state, not user-facing session files.
-                if path
-                    .to_str()
-                    .is_some_and(|p| {
-                        p.contains("/subagents/")
-                            || p.contains("/workflows/")
-                            || p.contains("/.claude-flow/")
-                    })
-                {
+                if path.to_str().is_some_and(|p| {
+                    p.contains("/subagents/")
+                        || p.contains("/workflows/")
+                        || p.contains("/.claude-flow/")
+                }) {
                     continue;
                 }
 
