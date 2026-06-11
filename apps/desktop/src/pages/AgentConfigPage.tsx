@@ -11,6 +11,7 @@ import {
   Key,
   ArrowRightLeft,
   Code2,
+  Terminal,
 } from "lucide-react";
 import { ACTIVE_AGENTS, listAgentConfigs, checkEnvironment, checkAgentBinaries, getClaudeCurrentSettings, applyProxyConfig, applyDirectConfig, listChannels, listChannelModels, listModels, downloadCliDeps, loadAgentConfig, applyCodexConfig, listModelAliases } from "../invoke";
 import type { AgentConfigSummary, EnvCheckResult, AgentType, ClaudeConfigResponse, Channel, ChannelModelBinding, ModelAlias } from "../invoke";
@@ -96,7 +97,7 @@ export default function AgentConfigPage(): React.JSX.Element {
   const [depsInstalling, setDepsInstalling] = useState(false);
   const [depsMsg, setDepsMsg] = useState("");
 
-  // Model mapping state
+  // Model mapping state (ClaudeCode / hook-based agents)
   const [availableModels, setAvailableModels] = useState<string[]>([]);
   const [modelMappings, setModelMappings] = useState([
     { label: "主模型", value: "claude-sonnet-4-6" },
@@ -105,7 +106,34 @@ export default function AgentConfigPage(): React.JSX.Element {
     { label: "Opus", value: "claude-opus-4-7" },
   ]);
 
+  // Codex model selection (independent from ClaudeCode modelMappings)
+  const [codexModel, setCodexModel] = useState("gpt-5.5");
+
   const selectedChannel = channels.find((c) => c.id === selectedChannelId);
+
+  /** Agent type → tokenless `--agent` argument name */
+  const TOKENLESS_AGENT: Partial<Record<AgentType, string>> = {
+    ClaudeCode: "claude",
+    Cursor: "cursor",
+    Windsurf: "windsurf",
+    Cline: "cline",
+    KiloCode: "kilo-code",
+    Antigravity: "antigravity",
+    Augment: "augment",
+    GeminiCli: "gemini",
+    Copilot: "copilot",
+    OpenCode: "opencode",
+    Hermes: "hermes",
+    Pi: "pi",
+    Codex: "codex",
+    Openclaw: "openclaw",
+  };
+
+  /** Whether the agent uses hooks (vs rules-only like Codex). */
+  const isHookAgent = (agent: AgentType | null): boolean => {
+    if (!agent) return true;
+    return agent !== "Codex";
+  };
 
   /** Protocol each agent type needs for direct-mode channel routing. */
   const AGENT_PROTOCOL: Partial<Record<AgentType, string>> = {
@@ -390,7 +418,7 @@ export default function AgentConfigPage(): React.JSX.Element {
     loadClaudeConfig(agent);
     // Load model aliases and channel/model list for Codex dropdowns
     if (agent === "Codex") {
-      listModelAliases().then(setAliases).catch(() => {});
+      listModelAliases().then((as) => { setAliases(as); if (as.length > 0) setCodexModel(as[0].aliasName); }).catch(() => {});
       // Also load channels + models for alias target dropdown
       Promise.all([
         listChannels().then((chs) => setChannels(chs.filter((c) => c.enabled && c.healthStatus === "Healthy"))),
@@ -742,6 +770,28 @@ export default function AgentConfigPage(): React.JSX.Element {
                       </div>
                     )}
 
+                    {/* Model Selector (shared for both modes) */}
+                    <div className="space-y-2 pt-1 border-t border-slate-700/50">
+                      <label className="text-xs text-slate-400">模型</label>
+                      <select
+                        value={codexModel}
+                        onChange={(e) => setCodexModel(e.target.value)}
+                        className="w-full rounded-md border border-slate-700 bg-slate-800 px-2 py-1.5 text-xs text-slate-300"
+                      >
+                        {aliases.filter(a => a.targetModel).map((a) => (
+                          <option key={a.aliasName} value={a.aliasName}>
+                            {a.aliasName}
+                          </option>
+                        ))}
+                        {aliases.filter(a => a.targetModel).length === 0 && (
+                          <option value={codexModel}>{codexModel}</option>
+                        )}
+                      </select>
+                      <p className="text-xs text-slate-500">
+                        默认 {codexModel} · 支持 5 个官方模型
+                      </p>
+                    </div>
+
                     {/* Direct Mode */}
                     {codexMode === "direct" && (
                       <div className="space-y-2 pt-1 border-t border-slate-700/50">
@@ -785,7 +835,7 @@ export default function AgentConfigPage(): React.JSX.Element {
                         }));
                         const result = await applyCodexConfig(
                           codexMode,
-                          modelMappings[0].value,
+                          codexModel,
                           codexMode === "direct" ? selectedChannelId : undefined,
                           codexMode === "direct" ? channelBaseUrl : undefined,
                           codexMode === "direct" ? (selectedChannel?.apiKeyRef || undefined) : undefined,
@@ -806,8 +856,8 @@ export default function AgentConfigPage(): React.JSX.Element {
               </>
             )}
 
-            {/* ── Model Alias Management (Codex only) ────── */}
-            {selectedAgent === "Codex" && (
+            {/* ── Model Alias Management (Codex proxy mode only) ────── */}
+            {selectedAgent === "Codex" && codexMode === "proxy" && (
             <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
               <p className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
                 模型别名映射
@@ -947,6 +997,57 @@ export default function AgentConfigPage(): React.JSX.Element {
                     </div>
                   ))}
                 </DetailsSection>
+
+                {/* Tokenless usage — last section, collapsed by default */}
+                {(() => {
+                  const tl = check.binary.find(b => b.name === "tokenless");
+                  if (!tl?.installed) return null;
+                  const tokenlessAgent = selectedAgent ? (TOKENLESS_AGENT[selectedAgent] ?? "claude") : "claude";
+                  const hookMode = isHookAgent(selectedAgent);
+                  return (
+                    <DetailsSection icon={Terminal} title={t("agents.tokenlessUsage")}>
+                      <div className="space-y-2 px-3 py-2">
+                        {hookMode ? (
+                          <>
+                            <p className="text-xs text-slate-400">{t("agents.tokenlessInitDesc")}</p>
+                            <div className="rounded-md bg-slate-950 border border-slate-800 px-3 py-2">
+                              <code className="text-xs text-emerald-400 font-mono select-all">
+                                tokenless init --agent {tokenlessAgent}
+                              </code>
+                            </div>
+                            <div className="rounded-md bg-slate-950 border border-slate-800 px-3 py-2">
+                              <code className="text-xs text-amber-400 font-mono select-all">
+                                tokenless init --agent {tokenlessAgent} --passthrough
+                              </code>
+                            </div>
+                            <p className="text-xs text-amber-500">{t("agents.tokenlessPassthrough")}</p>
+                            <div className="rounded-md bg-slate-950 border border-slate-800 px-3 py-2">
+                              <code className="text-xs text-slate-400 font-mono select-all">
+                                tokenless init --agent {tokenlessAgent} --no-compress
+                              </code>
+                            </div>
+                            <p className="text-xs text-slate-500">{t("agents.tokenlessNoCompress")}</p>
+                          </>
+                        ) : (
+                          <>
+                            <p className="text-xs text-slate-400">{t("agents.tokenlessCodexDesc")}</p>
+                            <div className="rounded-md bg-slate-950 border border-slate-800 px-3 py-2">
+                              <code className="text-xs text-emerald-400 font-mono select-all">
+                                tokenless init --agent {tokenlessAgent}
+                              </code>
+                            </div>
+                            <div className="rounded-md bg-slate-950 border border-slate-800 px-3 py-2">
+                              <code className="text-xs text-blue-400 font-mono select-all">
+                                tokenless init -g --agent {tokenlessAgent}
+                              </code>
+                            </div>
+                            <p className="text-xs text-amber-500">{t("agents.tokenlessNotApplicable")}</p>
+                          </>
+                        )}
+                      </div>
+                    </DetailsSection>
+                  );
+                })()}
               </>
             )}
           </div>

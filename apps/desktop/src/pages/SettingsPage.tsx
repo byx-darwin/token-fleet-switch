@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import i18n from "../i18n";
-import { getSetting, setSetting, pruneCostRecords, getDbInfo, testAiConnection, listModels, getProxyAuthToken } from "../invoke";
-import { Trash2, Info, Wifi, Loader2 } from "lucide-react";
+import { getSetting, setSetting, pruneCostRecords, testAiConnection, listModels, getProxyAuthToken } from "../invoke";
+import { Trash2, Wifi, Loader2 } from "lucide-react";
 import InviteEntry from "../components/InviteEntry";
 
 export default function SettingsPage(): React.JSX.Element {
@@ -29,8 +29,6 @@ export default function SettingsPage(): React.JSX.Element {
   const [exchangeRate, setExchangeRate] = useState("7.25");
   // Proxy auth
   const [proxyToken, setProxyToken] = useState("(loading...)");
-  // About
-  const [dbInfo, setDbInfo] = useState<{ dbPath: string; proxyDbPath: string } | null>(null);
 
   useEffect(() => {
     void (async () => {
@@ -55,9 +53,8 @@ export default function SettingsPage(): React.JSX.Element {
       // Sync with i18n
       const currentLang = i18n.language ?? "zh";
       setLanguage(currentLang as "zh" | "en");
-      // Load available models + DB info
+      // Load available models
       listModels(undefined, true).then(ms => setModels(ms.map(m => (m as unknown as {clientName: string}).clientName).sort())).catch(() => {});
-      getDbInfo().then(setDbInfo).catch(() => {});
       getProxyAuthToken().then(setProxyToken).catch(() => {});
     })();
   }, []);
@@ -279,25 +276,6 @@ export default function SettingsPage(): React.JSX.Element {
       {/* Invite */}
       <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-6">
         <InviteEntry variant="settings-section" />
-      </div>
-
-      {/* About */}
-      <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-6 space-y-3">
-        <h2 className="text-sm font-semibold text-slate-200 flex items-center gap-1.5">
-          <Info className="h-4 w-4" />
-          {t("settings.about")}
-        </h2>
-        <div className="text-xs text-slate-400 space-y-1">
-          <p>TokenFleet Switch <span className="text-slate-500">v0.1.0</span></p>
-          <p>Proxy: <span className="text-slate-500">agent-proxy-rust</span></p>
-          {dbInfo && (
-            <>
-              <p className="text-slate-600 mt-2">DB Paths:</p>
-              <p className="font-mono text-[11px] text-slate-600 break-all">{dbInfo.dbPath}</p>
-              <p className="font-mono text-[11px] text-slate-600 break-all">{dbInfo.proxyDbPath}</p>
-            </>
-          )}
-        </div>
       </div>
     </div>
   );

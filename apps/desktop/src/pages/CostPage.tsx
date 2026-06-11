@@ -213,9 +213,6 @@ export default function CostPage(): React.JSX.Element {
 
           {/* By Model / By Project Breakdown */}
           <section>
-            <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
-              {selectedProject ? t("cost.byModel") : t("cost.byProject")}
-            </h3>
             <div className="rounded-xl border border-slate-800 bg-slate-900/60 overflow-hidden">
               {r.byModel.length === 0 ? (
                 <div className="px-4 py-8 text-center text-sm text-slate-500">
@@ -357,9 +354,6 @@ export default function CostPage(): React.JSX.Element {
                               <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-slate-300">
                                 {rec.channelId}
                               </span>
-                            </td>
-                            <td className="px-4 py-2 text-xs text-slate-400">
-                              {rec.upstreamChannel || "--"}
                             </td>
                             <td className="px-4 py-2 text-right tabular-nums text-slate-400" title={t("cost.beforeAfterTitle")}>
                               {formatTokens(rec.beforeTokens || rec.inputTokens)}
