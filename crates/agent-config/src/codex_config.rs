@@ -33,7 +33,14 @@ pub fn write_codex_direct(
     model: &str,
 ) -> Result<(), String> {
     write_auth_json(codex_dir, api_key)?;
-    write_config_toml(codex_dir, base_url, false, model)?;
+    // Ensure /v1 suffix — Codex appends /responses to the base URL,
+    // and the proxy/upstream expects paths under /v1/.
+    let url = if base_url.ends_with("/v1") {
+        base_url.to_string()
+    } else {
+        format!("{base_url}/v1")
+    };
+    write_config_toml(codex_dir, &url, false, model)?;
     Ok(())
 }
 
@@ -196,6 +203,26 @@ mod tests {
             parsed.get("model_provider").and_then(|v| v.as_str()),
             Some("custom")
         );
+    }
+
+    #[test]
+    fn test_direct_auto_appends_v1_suffix() {
+        let env = CodexTestEnv::new();
+        // URL without /v1 — should auto-append
+        write_codex_direct(&env.codex_dir, "https://tf.ai", "sk-key", "glm-5").unwrap();
+        let t = std::fs::read_to_string(env.config_path()).unwrap();
+        assert!(t.contains(r#"base_url = "https://tf.ai/v1""#));
+    }
+
+    #[test]
+    fn test_direct_preserves_existing_v1_suffix() {
+        let env = CodexTestEnv::new();
+        // URL already ends with /v1 — no double-append
+        write_codex_direct(&env.codex_dir, "https://tf.ai/v1", "sk-key", "glm-5").unwrap();
+        let t = std::fs::read_to_string(env.config_path()).unwrap();
+        assert!(t.contains(r#"base_url = "https://tf.ai/v1""#));
+        // Should NOT contain double /v1/v1
+        assert!(!t.contains("/v1/v1"));
     }
 
     #[test]

@@ -149,8 +149,11 @@ impl SidecarManager {
             return Err("sidecar is already running".to_string());
         }
 
+        let log_filter =
+            std::env::var("RUST_LOG").unwrap_or_else(|_| "warn".to_string());
         let child = Command::new(&self.config.binary_path)
             .env("AGENT_PROXY_ADMIN_KEY", admin_key)
+            .env("RUST_LOG", &log_filter)
             .arg("--port")
             .arg(self.config.port.to_string())
             .arg("--db-path")
