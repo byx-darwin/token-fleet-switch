@@ -22,7 +22,6 @@ use serde::{Deserialize, Serialize};
 use tauri::{Manager, State};
 use token_fleet_switch_agent_config::{
     AgentManager, ClaudeConfigMode, ClaudeConfigResponse, ClaudeSettingsError, EnvCheckResult,
-    InstallConfig, InstallResult,
     codex_config::{write_codex_direct, write_codex_proxy},
     generate_auth_token, get_config_paths, read_claude_settings, write_claude_settings,
 };
@@ -1517,48 +1516,6 @@ async fn list_agent_configs(state: State<'_, AppState>) -> Result<Vec<AgentConfi
         .collect();
     summaries.sort_by(|a, b| a.display_name.cmp(&b.display_name));
     Ok(summaries)
-}
-
-/// Installs hooks for a given agent type.
-#[tauri::command]
-async fn install_hooks(
-    agent: String,
-    project_path: Option<String>,
-    global: Option<bool>,
-    state: State<'_, AppState>,
-) -> Result<InstallResult, String> {
-    let agent_type = parse_agent_type(&agent);
-    let config = InstallConfig {
-        global: global.unwrap_or(false),
-    };
-    let path = match project_path {
-        Some(p) => std::path::PathBuf::from(p),
-        None => state
-            .agent_manager
-            .get_project_root(agent_type)
-            .unwrap_or_else(|| std::path::PathBuf::from("")),
-    };
-    let result = state
-        .agent_manager
-        .install_hooks(agent_type, &path, &config)
-        .await
-        .map_err(|e| e.to_string())?;
-
-    // Persist the agent config to DB
-    if result.success {
-        let repo = SqliteAgentConfigRepo::new(state.db.clone());
-        let agent_config = AgentConfig {
-            id: Uuid::now_v7(),
-            agent_type,
-            project_path: path.to_string_lossy().into_owned(),
-            hooks_installed: true,
-            model_mapping: vec![],
-            created_at: Utc::now(),
-        };
-        repo.create(agent_config).await.map_err(|e| e.to_string())?;
-    }
-
-    Ok(result)
 }
 
 /// Checks which agent CLI binaries are installed on PATH.
@@ -3421,7 +3378,6 @@ pub fn run() {
             get_proxy_auth_token,
             // Agent
             list_agent_configs,
-            install_hooks,
             check_environment,
             check_agent_binaries,
             get_installed_agents,

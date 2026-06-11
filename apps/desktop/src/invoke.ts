@@ -283,13 +283,6 @@ export interface EnvCheckResult {
   network: NetworkCheck[];
 }
 
-export interface InstallResult {
-  agent: string;
-  success: boolean;
-  hooks_path?: string;
-  rules_path?: string;
-}
-
 // ── Session Types ────────────────────────────────────────────────────────────
 
 export interface SessionPreview {
@@ -576,19 +569,6 @@ export async function checkEnvironment(
   agentType: AgentType,
 ): Promise<EnvCheckResult> {
   return invoke<EnvCheckResult>("check_environment", { agent: agentType });
-}
-
-/** Install hooks for an agent in a project. */
-export async function installHooks(
-  agent: string,
-  projectPath?: string,
-  global?: boolean,
-): Promise<InstallResult> {
-  return invoke<InstallResult>("install_hooks", {
-    agent,
-    projectPath: projectPath ?? null,
-    global: global ?? false,
-  });
 }
 
 // ── Session Commands ─────────────────────────────────────────────────────────
