@@ -7,6 +7,10 @@ This directory contains reusable project documentation for the template reposito
 - [Ruflo Usage](./ruflo-usage.md) — how this template uses Ruflo for agent workflow and orchestration.
 - [CodeGraph Usage](./codegraph-usage.md) — 通用代码图谱/关系分析教程，用于快速理解仓库结构、调用链和影响面。
 
+## Architecture design
+
+- [Git Dependency Integration](./design/git-dependency-integration.md) — 通过 Cargo git dependency 将 agent-proxy-rust axum server 内嵌入桌面应用，废弃独立 sidecar 进程。
+
 ## Development workflow
 
 - [Pre-commit Usage](./pre-commit-usage.md) — how to install and run repository pre-commit hooks.
