@@ -1,4 +1,4 @@
-//! TokenFleet Switch Desktop — Tauri 2 application entry point.
+//! `TokenFleet` Switch Desktop — Tauri 2 application entry point.
 
 #![forbid(unsafe_code)]
 

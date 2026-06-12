@@ -1,0 +1,4 @@
+# Ignore built sidecar binaries. Directory itself is tracked via .gitkeep.
+/*
+!.gitignore
+!.gitkeep

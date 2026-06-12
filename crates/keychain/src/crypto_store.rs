@@ -7,11 +7,15 @@
 //! # Security
 //!
 //! - Encryption: AES-256-GCM with random 96-bit nonce
-//! - Key derivation: PBKDF2-HMAC-SHA256, 600_000 iterations
+//! - Key derivation: PBKDF2-HMAC-SHA256, `600_000` iterations
 //! - File permissions: 0600 (owner read/write only)
 //! - Nonce is stored prepended to the ciphertext
 
-#![allow(clippy::disallowed_methods)]
+#![allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    clippy::expect_used
+)]
 
 use std::path::{Path, PathBuf};
 
@@ -52,9 +56,6 @@ const PBKDF2_ITERATIONS: u32 = 600_000;
 
 /// Salt for key derivation (stored in the key directory).
 const SALT_FILE: &str = ".salt";
-
-/// Directory name under the data dir.
-const KEY_DIR_NAME: &str = "token-fleet-switch";
 
 /// Length of the derived AES-256 key (32 bytes).
 const KEY_LEN: usize = 32;
@@ -162,10 +163,12 @@ fn derive_key(store_dir: &Path) -> Result<ring::aead::LessSafeKey> {
     ensure_store_dir_internal(store_dir)?;
     let salt = read_or_create_salt(store_dir)?;
 
+    let iterations = std::num::NonZeroU32::new(PBKDF2_ITERATIONS)
+        .expect("PBKDF2_ITERATIONS is a non-zero constant");
     let mut key_bytes = [0u8; KEY_LEN];
     pbkdf2::derive(
         pbkdf2::PBKDF2_HMAC_SHA256,
-        std::num::NonZeroU32::new(PBKDF2_ITERATIONS).unwrap(),
+        iterations,
         &salt,
         &machine_id_bytes(),
         &mut key_bytes,
@@ -213,16 +216,12 @@ fn machine_id_bytes() -> Vec<u8> {
         if let Ok(output) = std::process::Command::new("ioreg")
             .args(["-rd1", "-c", "IOPlatformExpertDevice"])
             .output()
+            && let Ok(s) = String::from_utf8(output.stdout)
+            && let Some(line) = s.lines().find(|l| l.contains("IOPlatformUUID"))
+            && let Some(start) = line.find('"').map(|i| i + 1)
+            && let Some(end) = line.rfind('"')
         {
-            if let Ok(s) = String::from_utf8(output.stdout) {
-                if let Some(line) = s.lines().find(|l| l.contains("IOPlatformUUID")) {
-                    if let Some(start) = line.find('"').map(|i| i + 1) {
-                        if let Some(end) = line.rfind('"') {
-                            return line[start..end].as_bytes().to_vec();
-                        }
-                    }
-                }
-            }
+            return line.as_bytes()[start..end].to_vec();
         }
     }
     // Last resort: random bytes (keys are non-portable but still secure)

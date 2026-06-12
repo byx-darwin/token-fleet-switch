@@ -3,10 +3,7 @@
 //! The [`AgentManager`] orchestrates environment checks, hook installation,
 //! and CLI dependency management.
 
-use std::{
-    collections::HashMap,
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 
 use token_fleet_switch_core::AgentType;
 use tokio::process::Command as AsyncCommand;
@@ -16,8 +13,16 @@ use crate::{
     Result,
 };
 
-/// RTK GitHub release API URL.
+/// GitHub Releases API URL for `rtk`.
 const RTK_RELEASE_API: &str = "https://api.github.com/repos/rtk-ai/rtk/releases/latest";
+
+/// GitHub Releases API URL for `tokenless`.
+const TOKENLESS_RELEASE_API: &str =
+    "https://api.github.com/repos/TokenFleet-AI/tokenless/releases/latest";
+
+/// GitHub Releases API URL for `agent-proxy-rust-server`.
+const AGENT_PROXY_RELEASE_API: &str =
+    "https://api.github.com/repos/TokenFleet-AI/agent-proxy-rust/releases/latest";
 
 /// Configuration for hook installation.
 #[derive(Debug, Clone)]
@@ -231,19 +236,27 @@ impl AgentManager {
 
     /// Attempts to get the version string from a binary.
     ///
-    /// The actual implementation would run `binary --version` and parse the
-    /// output. Currently returns `None` as a stub.
-    #[allow(clippy::unused_async)]
-    async fn try_get_version(&self, _path: &Path) -> Option<String> {
-        // TODO: Implement version parsing with tokio::process::Command.
-        // Example:
-        //   let output = tokio::process::Command::new(path)
-        //       .arg("--version")
-        //       .output()
-        //       .await
-        //       .ok()?;
-        //   String::from_utf8(output.stdout).ok()
-        None
+    /// Runs `{path} --version` and parses the first line's last token
+    /// as the version (e.g. `"tokenless 0.4.0"` → `"0.4.0"`).
+    /// Returns `None` if the binary cannot be executed or produces
+    /// unparsable output.
+    async fn try_get_version(&self, path: &Path) -> Option<String> {
+        let output = AsyncCommand::new(path)
+            .arg("--version")
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .output()
+            .await
+            .ok()?;
+
+        // Some binaries print version to stdout, others to stderr
+        let text = if output.stdout.is_empty() {
+            String::from_utf8_lossy(&output.stderr).into_owned()
+        } else {
+            String::from_utf8_lossy(&output.stdout).into_owned()
+        };
+
+        parse_version_output(&text)
     }
 
     /// Installs tokenless hooks for a given agent type.
@@ -323,31 +336,20 @@ impl AgentManager {
         })
     }
 
-    /// Checks whether the required CLI dependencies (`tokenless`, `rtk`)
-    /// are present on `PATH`.
-    ///
-    /// Uses `which` to locate each binary. Returns `Ok(())` when all
-    /// required binaries are found, or a detailed error listing which
-    /// ones are missing.
-    ///
-    /// Note: This is currently a version-check (not a download). The
-    /// download-from-release-URLs capability is deferred to a later
-    /// implementation phase.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`AgentConfigError::BinaryNotFound`] if one or more
-    /// required binaries are not on `PATH`.
-    #[allow(clippy::unused_async)]
-    /// Downloads and installs missing CLI dependencies (rtk).
+    /// Downloads and installs missing CLI dependencies (`tokenless`, `rtk`).
     ///
     /// Detects OS and architecture, downloads the matching binary from
-    /// GitHub Releases, extracts it, and places it in `~/.local/bin`.
+    /// each project's GitHub Releases, extracts it, and places it in
+    /// `~/.tokenfleet-ai/bin`. After installation, appends the bin
+    /// directory to the user's shell RC files if not already present.
+    ///
+    /// If a binary is already installed and its version matches the latest
+    /// release tag, it is skipped (no redundant download).
     ///
     /// # Errors
     ///
-    /// Returns an error if `curl`, `tar`, or `unzip` are not available,
-    /// if the download fails, or if the binary cannot be placed on PATH.
+    /// Returns an error if `curl` or `tar` are not available, a download
+    /// fails, or the extracted archive does not contain the expected binary.
     pub async fn download_cli_deps(&self) -> Result<String> {
         let mut messages = Vec::new();
         let mut installed_something = false;
@@ -374,7 +376,7 @@ impl AgentManager {
                 };
 
                 let installed_ver = self.try_get_version(path).await.unwrap_or_default();
-                if !latest.is_empty() && installed_ver.contains(&latest.trim_start_matches('v')) {
+                if !latest.is_empty() && installed_ver.contains(latest.trim_start_matches('v')) {
                     messages.push(format!("{name}: up to date ({latest})"));
                     continue;
                 }
@@ -401,19 +403,18 @@ impl AgentManager {
                     let content = tokio::fs::read_to_string(&rc_path)
                         .await
                         .unwrap_or_default();
-                    if !content.contains(".tokenfleet-ai/bin") {
-                        if let Ok(mut f) = tokio::fs::OpenOptions::new()
+                    if !content.contains(".tokenfleet-ai/bin")
+                        && let Ok(mut f) = tokio::fs::OpenOptions::new()
                             .append(true)
                             .open(&rc_path)
                             .await
-                        {
-                            use tokio::io::AsyncWriteExt;
-                            let _ = f
-                                .write_all(
-                                    format!("\n# TokenFleet CLI tools\n{export_line}\n").as_bytes(),
-                                )
-                                .await;
-                        }
+                    {
+                        use tokio::io::AsyncWriteExt;
+                        let _ = f
+                            .write_all(
+                                format!("\n# TokenFleet CLI tools\n{export_line}\n").as_bytes(),
+                            )
+                            .await;
                     }
                 }
             }
@@ -422,13 +423,32 @@ impl AgentManager {
         Ok(messages.join("\n"))
     }
 
+    /// Downloads and installs the `agent-proxy-rust-server` sidecar binary
+    /// from GitHub Releases into `~/.tokenfleet-ai/bin/`.
+    ///
+    /// Returns the path to the installed binary.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the download fails, the platform is unsupported,
+    /// or the archive does not contain the expected binary.
+    pub async fn download_sidecar(&self) -> Result<PathBuf> {
+        self.install_binary("agent-proxy-rust-server").await
+    }
+
     /// Downloads and installs a single binary from its GitHub release.
+    ///
+    /// Uses [`release_repo`] and [`asset_filename`] to route each binary
+    /// to its own repository with the correct platform-specific asset name.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AgentConfigError::BinaryNotFound`] when the binary is
+    /// unknown, the platform is unsupported, the download fails, or the
+    /// extracted archive does not contain the expected binary.
     async fn install_binary(&self, name: &str) -> Result<PathBuf> {
         let os = std::env::consts::OS;
-        let arch = std::env::consts::ARCH;
-
-        // Normalize arch name for RTK releases
-        let arch = match arch {
+        let arch = match std::env::consts::ARCH {
             "aarch64" => "aarch64",
             "x86_64" | "x86" => "x86_64",
             other => {
@@ -437,96 +457,33 @@ impl AgentManager {
                 )));
             }
         };
-        let asset_suffix = match os {
-            "macos" => format!("{arch}-apple-darwin.tar.gz"),
-            "linux" => format!("{arch}-unknown-linux-musl.tar.gz"),
-            "windows" => format!("{arch}-pc-windows-msvc.zip"),
-            _ => unreachable!(),
-        };
 
-        // Fetch latest release tag
-        let tag: String = {
-            let output = AsyncCommand::new("curl")
-                .args(["-sL", RTK_RELEASE_API])
-                .output()
-                .await
-                .map_err(|e| AgentConfigError::BinaryNotFound(format!("curl failed: {e}")))?;
-            let body = String::from_utf8_lossy(&output.stdout);
-            let json: serde_json::Value = serde_json::from_str(&body).map_err(|e| {
-                AgentConfigError::BinaryNotFound(format!("parse release JSON: {e}"))
-            })?;
-            json["tag_name"]
-                .as_str()
-                .ok_or_else(|| {
-                    AgentConfigError::BinaryNotFound("missing tag_name in release".into())
-                })?
-                .to_string()
-        };
+        let asset_name = asset_filename(name, os, arch).ok_or_else(|| {
+            AgentConfigError::BinaryNotFound(format!("no release asset for {name} on {os}/{arch}"))
+        })?;
 
+        let repo = release_repo(name)
+            .ok_or_else(|| AgentConfigError::BinaryNotFound(format!("unknown binary: {name}")))?;
+
+        let tag = fetch_release_tag(name).await?;
         let download_url =
-            format!("https://github.com/rtk-ai/rtk/releases/download/{tag}/{name}-{asset_suffix}");
+            format!("https://github.com/{repo}/releases/download/{tag}/{asset_name}");
 
-        // Temp dir for extraction
         let temp_dir = tempfile::TempDir::new()
             .map_err(|e| AgentConfigError::BinaryNotFound(format!("create temp dir: {e}")))?;
         let temp_path = temp_dir.path().to_path_buf();
 
-        // Install dir
+        extract_archive(&download_url, &temp_path).await?;
+
+        let extracted = find_binary(&temp_path, name).ok_or_else(|| {
+            AgentConfigError::BinaryNotFound(format!("{name} not found in archive"))
+        })?;
+
         let install_dir = home_dir().join(".tokenfleet-ai").join("bin");
         tokio::fs::create_dir_all(&install_dir)
             .await
             .map_err(|e| AgentConfigError::BinaryNotFound(format!("create install dir: {e}")))?;
 
-        if cfg!(windows) {
-            // Windows: use PowerShell to download + expand
-            let zip_path = temp_path.join(format!("{name}.zip"));
-            let ps_script = format!(
-                "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; \
-                 Invoke-WebRequest -Uri '{download_url}' -OutFile '{zip}'; Expand-Archive -Path \
-                 '{zip}' -DestinationPath '{temp}' -Force",
-                zip = zip_path.display(),
-                temp = temp_path.display(),
-            );
-            let output = AsyncCommand::new("powershell")
-                .args(["-NoProfile", "-Command", &ps_script])
-                .output()
-                .await
-                .map_err(|e| AgentConfigError::BinaryNotFound(format!("PowerShell failed: {e}")))?;
-            if !output.status.success() {
-                let stderr = String::from_utf8_lossy(&output.stderr);
-                return Err(AgentConfigError::BinaryNotFound(format!(
-                    "download failed: {stderr}"
-                )));
-            }
-        } else {
-            // macOS/Linux: curl | tar
-            let mut child = AsyncCommand::new("sh")
-                .arg("-c")
-                .arg(format!(
-                    "curl -sL '{download_url}' | tar xz -C '{}'",
-                    temp_path.display()
-                ))
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::piped())
-                .spawn()
-                .map_err(|e| AgentConfigError::BinaryNotFound(format!("curl|tar failed: {e}")))?;
-            let status = child
-                .wait()
-                .await
-                .map_err(|e| AgentConfigError::BinaryNotFound(format!("wait: {e}")))?;
-            if !status.success() {
-                return Err(AgentConfigError::BinaryNotFound(
-                    "download/extract failed".into(),
-                ));
-            }
-        }
-
-        // Find the binary in extracted files
-        let extracted = find_binary(&temp_path, name).ok_or_else(|| {
-            AgentConfigError::BinaryNotFound(format!("{name} not found in archive"))
-        })?;
-
-        // Copy to install dir
         let dest = install_dir.join(if cfg!(windows) {
             format!("{name}.exe")
         } else {
@@ -536,30 +493,19 @@ impl AgentManager {
             .await
             .map_err(|e| AgentConfigError::BinaryNotFound(format!("copy binary: {e}")))?;
 
-        // chmod +x (unix only)
         #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mut perms = tokio::fs::metadata(&dest)
-                .await
-                .map_err(|e| AgentConfigError::BinaryNotFound(format!("stat: {e}")))?
-                .permissions();
-            perms.set_mode(0o755);
-            tokio::fs::set_permissions(&dest, perms)
-                .await
-                .map_err(|e| AgentConfigError::BinaryNotFound(format!("chmod: {e}")))?;
-        }
+        set_executable_permissions(&dest).await?;
 
         Ok(dest)
     }
 }
 
-/// Fetches the latest release tag for a binary from GitHub.
+/// Fetches the latest release tag for a binary from its GitHub repository.
+///
+/// Uses [`release_api_url`] to route each binary to its own repository.
+/// Returns `None` for unknown binaries or network/parse failures.
 async fn fetch_latest_tag(name: &str) -> Option<String> {
-    let api_url = match name {
-        "rtk" => "https://api.github.com/repos/rtk-ai/rtk/releases/latest",
-        _ => return None,
-    };
+    let api_url = release_api_url(name)?;
     let output = AsyncCommand::new("curl")
         .args(["-sL", api_url])
         .output()
@@ -568,6 +514,92 @@ async fn fetch_latest_tag(name: &str) -> Option<String> {
     let body = String::from_utf8_lossy(&output.stdout);
     let json: serde_json::Value = serde_json::from_str(&body).ok()?;
     json["tag_name"].as_str().map(String::from)
+}
+
+/// Fetches the latest release tag for a binary, returning a typed error.
+///
+/// Thin wrapper around [`fetch_latest_tag`] that maps `None` into
+/// [`AgentConfigError::BinaryNotFound`] for use in `?` chains.
+async fn fetch_release_tag(name: &str) -> Result<String> {
+    fetch_latest_tag(name).await.ok_or_else(|| {
+        AgentConfigError::BinaryNotFound(format!("failed to fetch latest release tag for {name}"))
+    })
+}
+
+/// Downloads an archive from `url` and extracts it into `dest_dir`.
+///
+/// Dispatches to `PowerShell` on Windows, `curl | tar` elsewhere.
+async fn extract_archive(url: &str, dest_dir: &Path) -> Result<()> {
+    if cfg!(windows) {
+        extract_archive_windows(url, dest_dir).await
+    } else {
+        extract_archive_unix(url, dest_dir).await
+    }
+}
+
+/// Unix implementation: `curl -sL <url> | tar xz -C <dest>`.
+async fn extract_archive_unix(url: &str, dest_dir: &Path) -> Result<()> {
+    let mut child = AsyncCommand::new("sh")
+        .arg("-c")
+        .arg(format!(
+            "curl -sL '{url}' | tar xz -C '{}'",
+            dest_dir.display()
+        ))
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|e| AgentConfigError::BinaryNotFound(format!("curl|tar failed: {e}")))?;
+    let status = child
+        .wait()
+        .await
+        .map_err(|e| AgentConfigError::BinaryNotFound(format!("wait: {e}")))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(AgentConfigError::BinaryNotFound(
+            "download/extract failed".into(),
+        ))
+    }
+}
+
+/// Windows implementation: `PowerShell` `Invoke-WebRequest` + `Expand-Archive`.
+async fn extract_archive_windows(url: &str, dest_dir: &Path) -> Result<()> {
+    let zip_path = dest_dir.join("download.zip");
+    let script = format!(
+        "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; \
+         Invoke-WebRequest -Uri '{url}' -OutFile '{zip}'; Expand-Archive -Path '{zip}' \
+         -DestinationPath '{dest}' -Force",
+        zip = zip_path.display(),
+        dest = dest_dir.display(),
+    );
+    let output = AsyncCommand::new("powershell")
+        .args(["-NoProfile", "-Command", &script])
+        .output()
+        .await
+        .map_err(|e| AgentConfigError::BinaryNotFound(format!("PowerShell failed: {e}")))?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        Err(AgentConfigError::BinaryNotFound(format!(
+            "download failed: {stderr}"
+        )))
+    }
+}
+
+/// Sets the executable permission bit on a file (Unix only).
+#[cfg(unix)]
+async fn set_executable_permissions(path: &Path) -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let mut perms = tokio::fs::metadata(path)
+        .await
+        .map_err(|e| AgentConfigError::BinaryNotFound(format!("stat: {e}")))?
+        .permissions();
+    perms.set_mode(0o755);
+    tokio::fs::set_permissions(path, perms)
+        .await
+        .map_err(|e| AgentConfigError::BinaryNotFound(format!("chmod: {e}")))?;
+    Ok(())
 }
 
 /// Finds a binary file recursively in a directory.
@@ -579,7 +611,7 @@ fn find_binary(dir: &Path, name: &str) -> Option<PathBuf> {
     };
     for entry in walkdir::WalkDir::new(dir)
         .into_iter()
-        .filter_map(|e| e.ok())
+        .filter_map(std::result::Result::ok)
     {
         if entry.file_name().to_string_lossy() == target && entry.path().is_file() {
             return Some(entry.path().to_path_buf());
@@ -588,12 +620,91 @@ fn find_binary(dir: &Path, name: &str) -> Option<PathBuf> {
     None
 }
 
+/// Returns the GitHub Releases API URL for a known binary name.
+///
+/// Returns `None` for unrecognized names so the caller can skip them.
+fn release_api_url(name: &str) -> Option<&'static str> {
+    match name {
+        "tokenless" => Some(TOKENLESS_RELEASE_API),
+        "rtk" => Some(RTK_RELEASE_API),
+        "agent-proxy-rust-server" => Some(AGENT_PROXY_RELEASE_API),
+        _ => None,
+    }
+}
+
+/// Returns the `owner/repo` slug for GitHub download URLs.
+///
+/// Used to construct asset download URLs of the form
+/// `https://github.com/{slug}/releases/download/{tag}/{asset}`.
+fn release_repo(name: &str) -> Option<&'static str> {
+    match name {
+        "tokenless" => Some("TokenFleet-AI/tokenless"),
+        "rtk" => Some("rtk-ai/rtk"),
+        "agent-proxy-rust-server" => Some("TokenFleet-AI/agent-proxy-rust"),
+        _ => None,
+    }
+}
+
+/// Parses the version string from a `{binary} --version` output line.
+///
+/// Expects the first line to be in the form `"{binary} {version}"`
+/// (or any whitespace-separated tokens where the last token on the
+/// first non-empty line is the version). Returns `None` for empty or
+/// whitespace-only input.
+fn parse_version_output(output: &str) -> Option<String> {
+    output
+        .lines()
+        .find_map(|line| {
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                None
+            } else {
+                trimmed.split_whitespace().last().map(ToString::to_string)
+            }
+        })
+        .filter(|v| !v.is_empty())
+}
+
+/// Returns the expected release asset filename for a binary + platform.
+///
+/// Returns `None` when the binary does not publish an asset for the
+/// given OS/architecture combination.
+///
+/// # Platform support matrix
+///
+/// | binary    | macOS aarch64          | macOS x86_64           | linux x86_64                | linux aarch64               | windows x86_64              |
+/// |-----------|------------------------|------------------------|-----------------------------|-----------------------------|-----------------------------|
+/// | `rtk`     | `*-aarch64-apple-darwin.tar.gz` | `*-x86_64-apple-darwin.tar.gz` | `*-x86_64-unknown-linux-musl.tar.gz` | `*-aarch64-unknown-linux-gnu.tar.gz` | `*-x86_64-pc-windows-msvc.zip` |
+/// | `tokenless` | `*-aarch64-apple-darwin.tar.gz` | `*-x86_64-apple-darwin.tar.gz` | `*-x86_64-unknown-linux-musl.tar.gz` | *(not published)* | `*-x86_64-pc-windows-msvc.zip` |
+fn asset_filename(name: &str, os: &str, arch: &str) -> Option<String> {
+    // Validate that this is a known binary
+    release_repo(name)?;
+
+    let triple = match (os, arch) {
+        ("macos", "aarch64") => "aarch64-apple-darwin",
+        ("macos", "x86_64") => "x86_64-apple-darwin",
+        ("linux", "x86_64") => "x86_64-unknown-linux-musl",
+        ("linux", "aarch64") => {
+            // rtk publishes aarch64 linux with gnu; tokenless does not publish aarch64 linux at all
+            if name == "rtk" {
+                "aarch64-unknown-linux-gnu"
+            } else {
+                return None;
+            }
+        }
+        ("windows", "x86_64") => "x86_64-pc-windows-msvc",
+        _ => return None,
+    };
+
+    let ext = if os == "windows" { "zip" } else { "tar.gz" };
+    Some(format!("{name}-{triple}.{ext}"))
+}
+
 /// Returns the user's home directory.
 fn home_dir() -> PathBuf {
     std::env::var("HOME")
         .or_else(|_| std::env::var("USERPROFILE"))
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("."))
+        .map_or_else(|_| PathBuf::from("."), PathBuf::from)
 }
 
 impl AgentManager {
@@ -981,5 +1092,143 @@ mod tests {
 
         let err = AgentConfigError::DepDownloadError("not ready".into());
         assert!(err.to_string().contains("not ready"));
+    }
+
+    // ── release_api_url tests ────────────────────────────────────────────
+
+    #[test]
+    fn test_release_api_url_tokenless() {
+        let url = release_api_url("tokenless");
+        assert_eq!(
+            url,
+            Some("https://api.github.com/repos/TokenFleet-AI/tokenless/releases/latest")
+        );
+    }
+
+    #[test]
+    fn test_release_api_url_rtk() {
+        let url = release_api_url("rtk");
+        assert_eq!(
+            url,
+            Some("https://api.github.com/repos/rtk-ai/rtk/releases/latest")
+        );
+    }
+
+    #[test]
+    fn test_release_api_url_unknown() {
+        assert_eq!(release_api_url("unknown-binary"), None);
+    }
+
+    // ── release_repo tests ───────────────────────────────────────────────
+
+    #[test]
+    fn test_release_repo_tokenless() {
+        assert_eq!(release_repo("tokenless"), Some("TokenFleet-AI/tokenless"));
+    }
+
+    #[test]
+    fn test_release_repo_rtk() {
+        assert_eq!(release_repo("rtk"), Some("rtk-ai/rtk"));
+    }
+
+    #[test]
+    fn test_release_repo_unknown() {
+        assert_eq!(release_repo("unknown-binary"), None);
+    }
+
+    // ── parse_version_output tests ───────────────────────────────────────
+
+    #[test]
+    fn test_parse_version_output_typical() {
+        assert_eq!(
+            parse_version_output("tokenless 0.4.0"),
+            Some("0.4.0".into())
+        );
+    }
+
+    #[test]
+    fn test_parse_version_output_with_v_prefix() {
+        assert_eq!(parse_version_output("rtk v0.42.3"), Some("v0.42.3".into()));
+    }
+
+    #[test]
+    fn test_parse_version_output_multiline() {
+        assert_eq!(
+            parse_version_output("tokenless 1.0.0\nsome other line"),
+            Some("1.0.0".into())
+        );
+    }
+
+    #[test]
+    fn test_parse_version_output_empty() {
+        assert_eq!(parse_version_output(""), None);
+    }
+
+    #[test]
+    fn test_parse_version_output_whitespace_only() {
+        assert_eq!(parse_version_output("   \n  "), None);
+    }
+
+    // ── asset_filename tests ─────────────────────────────────────────────
+
+    #[test]
+    fn test_asset_filename_rtk_macos_aarch64() {
+        assert_eq!(
+            asset_filename("rtk", "macos", "aarch64"),
+            Some("rtk-aarch64-apple-darwin.tar.gz".into())
+        );
+    }
+
+    #[test]
+    fn test_asset_filename_tokenless_macos_aarch64() {
+        assert_eq!(
+            asset_filename("tokenless", "macos", "aarch64"),
+            Some("tokenless-aarch64-apple-darwin.tar.gz".into())
+        );
+    }
+
+    #[test]
+    fn test_asset_filename_rtk_linux_x86_64() {
+        assert_eq!(
+            asset_filename("rtk", "linux", "x86_64"),
+            Some("rtk-x86_64-unknown-linux-musl.tar.gz".into())
+        );
+    }
+
+    #[test]
+    fn test_asset_filename_rtk_linux_aarch64_uses_gnu() {
+        // rtk publishes aarch64 linux with gnu, not musl
+        assert_eq!(
+            asset_filename("rtk", "linux", "aarch64"),
+            Some("rtk-aarch64-unknown-linux-gnu.tar.gz".into())
+        );
+    }
+
+    #[test]
+    fn test_asset_filename_tokenless_linux_aarch64_unsupported() {
+        // tokenless does not publish aarch64 linux assets
+        assert_eq!(asset_filename("tokenless", "linux", "aarch64"), None);
+    }
+
+    #[test]
+    fn test_asset_filename_windows() {
+        assert_eq!(
+            asset_filename("rtk", "windows", "x86_64"),
+            Some("rtk-x86_64-pc-windows-msvc.zip".into())
+        );
+        assert_eq!(
+            asset_filename("tokenless", "windows", "x86_64"),
+            Some("tokenless-x86_64-pc-windows-msvc.zip".into())
+        );
+    }
+
+    #[test]
+    fn test_asset_filename_unknown_binary() {
+        assert_eq!(asset_filename("foobar", "macos", "aarch64"), None);
+    }
+
+    #[test]
+    fn test_asset_filename_unknown_os() {
+        assert_eq!(asset_filename("rtk", "freebsd", "x86_64"), None);
     }
 }

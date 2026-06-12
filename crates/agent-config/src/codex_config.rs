@@ -1,14 +1,19 @@
-//! Codex configuration management for TokenFleet Switch.
+//! Codex configuration management for `TokenFleet` Switch.
 //!
 //! Reads and writes `~/.codex/auth.json` and `config.toml`.
-//! Merges our model settings into the existing Codex config.toml
+//! Merges our model settings into the existing Codex `config.toml`
 //! to avoid destroying Codex's native configuration.
 
-use std::{fs, path::Path};
+use std::path::Path;
 
 use serde_json::json;
 
 /// Writes proxy mode: `auth.json` + merged `config.toml`.
+///
+/// # Errors
+///
+/// Returns `Err` with a human-readable message if any filesystem
+/// operation or JSON/TOML serialization fails.
 pub fn write_codex_proxy(
     codex_dir: &Path,
     port: u16,
@@ -26,6 +31,11 @@ pub fn write_codex_proxy(
 }
 
 /// Writes direct mode: `auth.json` + merged `config.toml`.
+///
+/// # Errors
+///
+/// Returns `Err` with a human-readable message if any filesystem
+/// operation or JSON/TOML serialization fails.
 pub fn write_codex_direct(
     codex_dir: &Path,
     base_url: &str,
@@ -44,16 +54,22 @@ pub fn write_codex_direct(
     Ok(())
 }
 
+/// These are intentionally sync filesystem helpers called from async Tauri
+/// command handlers via `spawn_blocking`-equivalent contexts. The
+/// `disallowed_methods` lint flags `std::fs` in favour of `tokio::fs`,
+/// but these functions are not async and do not block a runtime thread.
+#[allow(clippy::disallowed_methods)]
 fn write_auth_json(codex_dir: &Path, api_key: &str) -> Result<(), String> {
     let auth_path = codex_dir.join("auth.json");
-    fs::create_dir_all(codex_dir).map_err(|e| format!("mkdir {}: {e}", codex_dir.display()))?;
+    std::fs::create_dir_all(codex_dir)
+        .map_err(|e| format!("mkdir {}: {e}", codex_dir.display()))?;
     let content = json!({ "OPENAI_API_KEY": api_key });
     let text = serde_json::to_string_pretty(&content).map_err(|e| format!("json: {e}"))?;
-    fs::write(&auth_path, text).map_err(|e| format!("write {}: {e}", auth_path.display()))?;
+    std::fs::write(&auth_path, text).map_err(|e| format!("write {}: {e}", auth_path.display()))?;
     Ok(())
 }
 
-/// Merges our model config into the existing Codex config.toml.
+/// Merges our model config into the existing Codex `config.toml`.
 ///
 /// Reads the existing file (preserving Codex native settings like `plugins`,
 /// `mcp_servers`, `marketplaces`, `desktop`, etc.) and sets/updates our
@@ -62,8 +78,14 @@ fn write_auth_json(codex_dir: &Path, api_key: &str) -> Result<(), String> {
 /// # Critical fields
 ///
 /// - `model_provider = "custom"` — **required**. Without this, Codex defaults to the built-in
-///   OpenAI provider and ignores `[model_providers.custom]`.
+///   `OpenAI` provider and ignores `[model_providers.custom]`.
 /// - `model` — sets the default model name used in API requests.
+///
+/// # Errors
+///
+/// Returns `Err` with a human-readable message if the existing config
+/// cannot be parsed, or the merged TOML cannot be serialized/written.
+#[allow(clippy::disallowed_methods)]
 fn write_config_toml(
     codex_dir: &Path,
     base_url: &str,
@@ -123,13 +145,23 @@ fn write_config_toml(
     }
 
     let text = toml::to_string(&root).map_err(|e| format!("serialize TOML: {e}"))?;
-    fs::write(&config_path, text).map_err(|e| format!("write {}: {e}", config_path.display()))?;
+    std::fs::write(&config_path, text)
+        .map_err(|e| format!("write {}: {e}", config_path.display()))?;
     Ok(())
 }
 
 // ── Tests ────────────────────────────────────────────────────────────────
 
 #[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::disallowed_methods,
+    clippy::unused_async,
+    clippy::missing_errors_doc,
+    clippy::needless_raw_string_hashes
+)]
 mod tests {
     use std::path::PathBuf;
 

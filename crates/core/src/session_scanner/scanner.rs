@@ -261,18 +261,17 @@ fn extract_meta(path: &Path) -> Result<ExtractedMeta> {
     // path in the directory name by replacing `/` with `-`.
     // Only applies when the parent name follows the CC convention
     // (starts with `-`), otherwise leaves cwd as "unknown".
-    if cwd == "unknown" {
-        if let Some(parent) = path
+    if cwd == "unknown"
+        && let Some(parent) = path
             .parent()
             .and_then(|p| p.file_name())
             .and_then(|n| n.to_str())
-            && parent.starts_with('-')
-        {
-            // Use the directory name as-is (encoded format).
-            // The frontend displays the last 2 segments for readability.
-            // e.g. "TokenFleet-AI-token-fleet-switch"
-            cwd = decode_project_dir_name(parent);
-        }
+        && parent.starts_with('-')
+    {
+        // Use the directory name as-is (encoded format).
+        // The frontend displays the last 2 segments for readability.
+        // e.g. "TokenFleet-AI-token-fleet-switch"
+        cwd = decode_project_dir_name(parent);
     }
 
     // Parse tail lines for last timestamp (scan in reverse for the last one).

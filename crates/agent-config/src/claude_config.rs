@@ -149,22 +149,11 @@ pub fn read_claude_settings() -> Result<ClaudeConfigResponse, ClaudeSettingsErro
     })
 }
 
-/// The set of env keys that TokenFleet Switch manages.
-/// Only these keys are written; all other existing env vars are preserved.
-const MANAGED_ENV_KEYS: &[&str] = &[
-    "ANTHROPIC_AUTH_TOKEN",
-    "ANTHROPIC_BASE_URL",
-    "ANTHROPIC_MODEL",
-    "ANTHROPIC_DEFAULT_HAIKU_MODEL",
-    "ANTHROPIC_DEFAULT_SONNET_MODEL",
-    "ANTHROPIC_DEFAULT_OPUS_MODEL",
-];
-
 /// Writes a configuration mode to `~/.claude/settings.json` atomically.
 ///
 /// Uses a temp file + `rename` to prevent corruption on interruption.
 /// Preserves all non-env fields and unmanaged env vars in existing settings.
-/// Only the managed keys ([`MANAGED_ENV_KEYS`]) are replaced.
+/// Only the managed keys returned by `mode_to_env` are replaced.
 ///
 /// # Errors
 ///

@@ -1,7 +1,9 @@
 //! HTTP client for the agent-proxy-rust Admin API.
 //!
 //! Wraps all `/admin/*` endpoints so Tauri commands can query the proxy
-//! sidecar instead of reading SQLite directly.
+//! sidecar instead of reading `SQLite` directly.
+
+use std::fmt::Write as _;
 
 use serde::{Deserialize, Serialize};
 
@@ -32,67 +34,77 @@ impl AdminClient {
 
     // ── Providers ────────────────────────────────────────────
 
-    /// GET /admin/providers
+    /// `GET /admin/providers`
+    #[must_use]
     pub fn providers_url(&self) -> String {
         self.url("/admin/providers")
     }
 
-    /// GET /admin/providers/{id}
+    /// `GET /admin/providers/{id}`
+    #[must_use]
     pub fn provider_url(&self, id: &str) -> String {
         self.url(&format!("/admin/providers/{id}"))
     }
 
     // ── Models ───────────────────────────────────────────────
 
-    /// GET /admin/models
+    /// `GET /admin/models`
+    #[must_use]
     pub fn models_url(&self) -> String {
         self.url("/admin/models")
     }
 
-    /// GET /admin/models?provider_id=X
+    /// `GET /admin/models?provider_id=X`
+    #[must_use]
     pub fn models_by_provider_url(&self, provider_id: &str) -> String {
         self.url(&format!("/admin/models?provider_id={provider_id}"))
     }
 
     // ── Channels ─────────────────────────────────────────────
 
-    /// GET /admin/channels
+    /// `GET /admin/channels`
+    #[must_use]
     pub fn channels_url(&self) -> String {
         self.url("/admin/channels")
     }
 
-    /// GET /admin/channels?model_id=X
+    /// `GET /admin/channels?model_id=X`
+    #[must_use]
     pub fn channels_by_model_url(&self, model_id: &str) -> String {
         self.url(&format!("/admin/channels?model_id={model_id}"))
     }
 
-    /// GET /admin/channels/{id}
+    /// `GET /admin/channels/{id}`
+    #[must_use]
     pub fn channel_url(&self, id: &str) -> String {
         self.url(&format!("/admin/channels/{id}"))
     }
 
     // ── Cost ─────────────────────────────────────────────────
 
-    /// GET /admin/cost-records
+    /// `GET /admin/cost-records`
+    #[must_use]
     pub fn cost_records_url(&self) -> String {
         self.url("/admin/cost-records")
     }
 
-    /// GET /admin/cost-records?project=X&limit=N
+    /// `GET /admin/cost-records?project=X&limit=N`
+    #[must_use]
     pub fn cost_records_filtered_url(&self, project: Option<&str>, limit: Option<u32>) -> String {
         let mut url = self.url("/admin/cost-records?");
         if let Some(p) = project {
-            url.push_str(&format!("project={p}&"));
+            let _ = write!(url, "project={p}&");
         }
         if let Some(l) = limit {
-            url.push_str(&format!("limit={l}&"));
+            let _ = write!(url, "limit={l}&");
         }
         url
     }
 
     // ── Health ───────────────────────────────────────────────
 
-    /// GET /admin/health
+    /// `GET /admin/health`
+    #[must_use]
     pub fn health_url(&self) -> String {
         self.url("/admin/health")
     }

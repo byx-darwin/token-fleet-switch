@@ -149,10 +149,25 @@ impl SidecarManager {
             return Err("sidecar is already running".to_string());
         }
 
-        let log_filter =
-            std::env::var("RUST_LOG").unwrap_or_else(|_| "warn".to_string());
-        let child = Command::new(&self.config.binary_path)
-            .env("AGENT_PROXY_ADMIN_KEY", admin_key)
+        // If the configured binary doesn't exist, re-resolve (it may have been
+        // downloaded to ~/.tokenfleet-ai/bin/ since setup).
+        let resolved_path: std::path::PathBuf;
+        let binary_ref = if self.config.binary_path.exists() {
+            &self.config.binary_path
+        } else {
+            resolved_path = crate::resolve_sidecar_binary();
+            if resolved_path.exists() {
+                tracing::info!(
+                    "sidecar binary resolved at runtime: {}",
+                    resolved_path.display()
+                );
+            }
+            &resolved_path
+        };
+
+        let log_filter = std::env::var("RUST_LOG").unwrap_or_else(|_| "warn".to_string());
+        let mut cmd = Command::new(binary_ref);
+        cmd.env("AGENT_PROXY_ADMIN_KEY", admin_key)
             .env("RUST_LOG", &log_filter)
             .arg("--port")
             .arg(self.config.port.to_string())
@@ -163,14 +178,25 @@ impl SidecarManager {
                     .to_str()
                     .unwrap_or("token-fleet-switch.db"),
             )
-            .kill_on_drop(true)
-            .spawn()
-            .map_err(|e| {
-                format!(
-                    "failed to spawn sidecar '{}': {e}",
-                    self.config.binary_path.display()
-                )
-            })?;
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .kill_on_drop(true);
+
+        // Windows: suppress the console window that would pop up for the
+        // spawned sidecar process.
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            // CREATE_NO_WINDOW = 0x08000000
+            cmd.creation_flags(0x0800_0000);
+        }
+
+        let child = cmd.spawn().map_err(|e| {
+            format!(
+                "failed to spawn sidecar '{}': {e}",
+                self.config.binary_path.display()
+            )
+        })?;
 
         let pid = child.id();
         *self.pid.lock().await = pid;
@@ -245,10 +271,10 @@ impl SidecarManager {
 
             let mut last = self.last_restart.lock().await;
             // Check cooldown
-            if let Some(last_time) = *last {
-                if last_time.elapsed() < self.config.restart_cooldown {
-                    return SidecarAction::None; // Still in cooldown
-                }
+            if let Some(last_time) = *last
+                && last_time.elapsed() < self.config.restart_cooldown
+            {
+                return SidecarAction::None; // Still in cooldown
             }
             *last = Some(Instant::now());
             return SidecarAction::Restart;
@@ -262,6 +288,7 @@ impl SidecarManager {
     /// Returns a oneshot sender that cancels the loop when triggered.
     /// The loop periodically checks the sidecar's `/admin/health` endpoint and
     /// triggers restart or permanent stop based on the result.
+    #[must_use]
     pub fn spawn_health_monitor(
         self: &Arc<Self>,
         http_client: reqwest::Client,
@@ -310,7 +337,7 @@ impl SidecarManager {
                         }
 
                         let is_healthy = match http_client
-                            .get(&mgr.health_url())
+                            .get(mgr.health_url())
                             .header("x-admin-key", &admin_key)
                             .timeout(Duration::from_millis(2_000))
                             .send()

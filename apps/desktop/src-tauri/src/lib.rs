@@ -1,10 +1,31 @@
-//! TokenFleet Switch Desktop — Tauri 2 backend.
+//! `TokenFleet` Switch Desktop — Tauri 2 backend.
 //!
 //! Provides a system tray indicator, health status, and all Tauri commands
-//! for the TokenFleet Switch desktop application.
+//! for the `TokenFleet` Switch desktop application.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs, missing_debug_implementations)]
+// These lints are allowed because this Tauri backend has pervasive patterns
+// that cannot be trivially fixed without architectural changes:
+// - Casts: SQLite stores integers as i64; cost-tracking maps them to u64/u32. Casts are guarded by
+//   domain knowledge (token counts are non-negative).
+// - unwrap/expect: Mutex::lock() poisoning is unrecoverable in a Tauri context. App setup panics
+//   are acceptable (the app cannot start without DB/keychain).
+// - disallowed: std::fs is used for reading settings files in non-hot paths; std::process::Command
+//   is used for pbcopy (macOS clipboard, one-shot).
+// - too_many_*: Tauri command signatures match the frontend contract and cannot be changed without
+//   a coordinated API update.
+#![allow(
+    clippy::cast_sign_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    clippy::too_many_arguments,
+    clippy::too_many_lines
+)]
 
 pub mod admin_client;
 pub mod sidecar;
@@ -26,15 +47,12 @@ use token_fleet_switch_agent_config::{
     generate_auth_token, get_config_paths, read_claude_settings, write_claude_settings,
 };
 use token_fleet_switch_core::{
-    AgentConfig, AgentType, BillingType, Channel, Crud, HealthStatus, Protocol, QuotaPolicy,
-    SessionMeta, SessionMetaRepo, SwitchLog, SwitchLogRepo,
+    AgentType, BillingType, Channel, Crud, HealthStatus, Protocol, QuotaPolicy, SessionMeta,
+    SessionMetaRepo,
     cost_analyzer::{ChannelRatio, ModelCostSummary, ProjectReport, RealtimeCost, TrendPoint},
     session_scanner::{AgentRoot, ScannedSession, SessionScanner},
 };
-use token_fleet_switch_storage::{
-    SqliteAgentConfigRepo, SqliteChannelRepo, SqliteSessionMetaRepo, SqliteSwitchLogRepo,
-};
-use tokio;
+use token_fleet_switch_storage::{SqliteAgentConfigRepo, SqliteChannelRepo, SqliteSessionMetaRepo};
 use uuid::Uuid;
 
 use crate::sidecar::{SidecarConfig, SidecarManager};
@@ -44,7 +62,7 @@ use crate::sidecar::{SidecarConfig, SidecarManager};
 #[derive(Debug)]
 #[allow(missing_debug_implementations)]
 pub struct AppState {
-    /// SQLite connection pool.
+    /// `SQLite` connection pool.
     pub db: Arc<Pool<SqliteConnectionManager>>,
     /// Platform keychain for API key storage.
     /// Agent configuration manager.
@@ -74,7 +92,7 @@ pub struct DataCache {
 
 /// Returns true if a cached JSON value should be treated as empty (stale/invalidated).
 fn is_cache_empty(v: &serde_json::Value) -> bool {
-    v.is_null() || v.as_array().map_or(false, |a| a.is_empty())
+    v.is_null() || v.as_array().is_some_and(std::vec::Vec::is_empty)
 }
 
 impl DataCache {
@@ -188,7 +206,7 @@ struct AdminHealth {
 }
 
 /// Cost record DTO from Admin API GET /admin/cost-records.
-/// Field names match agent-proxy-rust CostRecord JSON (snake_case).
+/// Field names match agent-proxy-rust `CostRecord` JSON (`snake_case`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct AdminCostRecord {
     id: String,
@@ -241,7 +259,7 @@ struct AdminCostRecord {
 }
 
 /// Cost aggregate DTO from Admin API GET /admin/cost-records/report.
-/// Field names match agent-proxy-rust CostAggregate JSON (snake_case).
+/// Field names match agent-proxy-rust `CostAggregate` JSON (`snake_case`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct AdminCostAggregate {
     group_key: String,
@@ -253,9 +271,10 @@ struct AdminCostAggregate {
 }
 
 /// Compression savings DTO from Admin API GET /admin/cost-records/savings.
-/// This endpoint returns camelCase (CompressionSavingsReport uses rename_all).
+/// This endpoint returns camelCase (`CompressionSavingsReport` uses `rename_all`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[allow(clippy::struct_field_names)]
 struct AdminCompressionSavings {
     schema_saved_tokens: i64,
     response_saved_tokens: i64,
@@ -268,7 +287,6 @@ struct AdminCompressionSavings {
 /// Parses a string to an [`AgentType`], returning [`AgentType::ClaudeCode`] on failure.
 fn parse_agent_type(s: &str) -> AgentType {
     match s.to_lowercase().as_str() {
-        "claude" | "claudecode" | "claude_code" => AgentType::ClaudeCode,
         "cursor" => AgentType::Cursor,
         "windsurf" => AgentType::Windsurf,
         "cline" => AgentType::Cline,
@@ -511,7 +529,7 @@ async fn list_models(
     let key = &state.admin_key;
     let mut url = format!("{base}/admin/models");
     if let Some(ref pid) = provider_id {
-        url.push_str(&format!("?provider_id={pid}"));
+        let _ = std::fmt::Write::write_fmt(&mut url, format_args!("?provider_id={pid}"));
     }
 
     if available_only == Some(true) {
@@ -593,14 +611,14 @@ async fn list_channels(
     model_id: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<serde_json::Value, String> {
-    if model_id.is_none() {
-        if let Some(cached) = state.data_cache.get_channels_json() {
-            return Ok(cached);
-        }
+    if model_id.is_none()
+        && let Some(cached) = state.data_cache.get_channels_json()
+    {
+        return Ok(cached);
     }
     let mut url = format!("{}/admin/channels", state.admin_base_url);
     if let Some(ref mid) = model_id {
-        url.push_str(&format!("?model_id={mid}"));
+        let _ = std::fmt::Write::write_fmt(&mut url, format_args!("?model_id={mid}"));
     }
     let resp = state
         .http
@@ -676,7 +694,7 @@ async fn update_channel(
         "monthlyQuota": monthly_quota,
         "quotaPolicy": quota_policy,
     });
-    println!("[update_channel] PUT {} body={}", url, body);
+    println!("[update_channel] PUT {url} body={body}");
     let resp = state
         .http
         .put(&url)
@@ -689,28 +707,28 @@ async fn update_channel(
     println!("[update_channel] HTTP {}", resp.status());
 
     // If API key provided, update it on the admin API.
-    if let Some(ref ak) = api_key_ref {
-        if !ak.is_empty() {
-            let key_url = format!("{}/admin/channels/{id}/api-key", state.admin_base_url);
-            println!(
-                "[update_channel] PUT {} (api key update, {} chars)",
-                key_url,
-                ak.len()
-            );
-            match state
-                .http
-                .put(&key_url)
-                .header("x-admin-key", &state.admin_key)
-                .json(&serde_json::json!({"apiKey": ak}))
-                .send()
-                .await
-            {
-                Ok(r) => println!("[update_channel] api-key HTTP {}", r.status()),
-                Err(e) => {
-                    let msg = format!("api key save failed: {e}");
-                    println!("[update_channel] {msg}");
-                    return Err(msg);
-                }
+    if let Some(ref ak) = api_key_ref
+        && !ak.is_empty()
+    {
+        let key_url = format!("{}/admin/channels/{id}/api-key", state.admin_base_url);
+        println!(
+            "[update_channel] PUT {} (api key update, {} chars)",
+            key_url,
+            ak.len()
+        );
+        match state
+            .http
+            .put(&key_url)
+            .header("x-admin-key", &state.admin_key)
+            .json(&serde_json::json!({"apiKey": ak}))
+            .send()
+            .await
+        {
+            Ok(r) => println!("[update_channel] api-key HTTP {}", r.status()),
+            Err(e) => {
+                let msg = format!("api key save failed: {e}");
+                println!("[update_channel] {msg}");
+                return Err(msg);
             }
         }
     }
@@ -823,10 +841,10 @@ async fn list_channel_models(
             if ch_id.is_empty() || client_name.is_empty() {
                 return None;
             }
-            if let Some(ref cid) = channel_id {
-                if ch_id != cid.as_str() {
-                    return None;
-                }
+            if let Some(ref cid) = channel_id
+                && ch_id != cid.as_str()
+            {
+                return None;
             }
             let model_id = name_to_id
                 .get(client_name)
@@ -1112,7 +1130,7 @@ async fn get_project_report(
             let ts = a
                 .group_key
                 .split('|')
-                .last()
+                .next_back()
                 .and_then(|s| {
                     // Try hour format "2026-06-08T15" → "2026-06-08T15:00:00"
                     chrono::NaiveDateTime::parse_from_str(
@@ -1137,8 +1155,7 @@ async fn get_project_report(
                         .ok()
                     })
                 })
-                .map(|dt| dt.and_utc())
-                .unwrap_or(Utc::now());
+                .map_or(Utc::now(), |dt| dt.and_utc());
             TrendPoint {
                 ts,
                 cost: rust_decimal::Decimal::from_f64_retain(a.total_actual_cost)
@@ -1158,7 +1175,7 @@ async fn get_project_report(
     })
 }
 
-/// Extracts the model name from a group_key like "project|model-name|2026-06".
+/// Extracts the model name from a `group_key` like "project|model-name|2026-06".
 fn extract_model_from_key(key: &str) -> String {
     let parts: Vec<&str> = key.split('|').collect();
     if parts.len() >= 2 {
@@ -1316,7 +1333,7 @@ async fn get_cost_trend(
             let ts = a
                 .group_key
                 .split('|')
-                .last()
+                .next_back()
                 .and_then(|s| {
                     // Try hour format "2026-06-08T15" → "2026-06-08T15:00:00"
                     chrono::NaiveDateTime::parse_from_str(
@@ -1341,8 +1358,7 @@ async fn get_cost_trend(
                         .ok()
                     })
                 })
-                .map(|dt| dt.and_utc())
-                .unwrap_or(Utc::now());
+                .map_or(Utc::now(), |dt| dt.and_utc());
             TrendPoint {
                 ts,
                 cost: rust_decimal::Decimal::from_f64_retain(a.total_actual_cost)
@@ -1391,7 +1407,7 @@ async fn prune_cost_records(
     Ok(resp["deleted"].as_u64().unwrap_or(0))
 }
 
-/// Returns the proxy auth token from local DB (saved by apply_proxy_config).
+/// Returns the proxy auth token from local DB (saved by `apply_proxy_config`).
 #[tauri::command]
 async fn get_proxy_auth_token(state: State<'_, AppState>) -> Result<String, String> {
     let conn = state.db.get().map_err(|e| e.to_string())?;
@@ -1413,7 +1429,7 @@ async fn get_proxy_auth_token(state: State<'_, AppState>) -> Result<String, Stri
 
 /// Returns DB info for Settings About section.
 #[tauri::command]
-async fn get_db_info(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+async fn get_db_info(_state: State<'_, AppState>) -> Result<serde_json::Value, String> {
     let home = std::env::var("HOME").unwrap_or_default();
     Ok(serde_json::json!({
         "dbPath": format!("{home}/Library/Application Support/com.tokenfleet.switch/token-fleet-switch.db"),
@@ -1626,14 +1642,14 @@ async fn scan_sessions(
     };
 
     let scanner = state.scanner.clone();
-    let scanned = tokio::task::spawn_blocking(move || scanner.scan(&agents))
+    let result = tokio::task::spawn_blocking(move || scanner.scan(&agents))
         .await
         .map_err(|e| format!("scan task panicked: {e}"))?
         .map_err(|e| e.to_string())?;
 
     // Phase 1: Quick insert all sessions (no summary generation)
     let repo = SqliteSessionMetaRepo::new(state.db.clone());
-    for s in &scanned {
+    for s in &result {
         let meta = SessionMeta {
             id: uuid::Uuid::parse_str(&s.external_id).unwrap_or_else(|_| uuid::Uuid::now_v7()),
             agent_type: s.agent_type,
@@ -1654,7 +1670,7 @@ async fn scan_sessions(
             let _ = repo.create(meta).await;
         }
     }
-    tracing::info!("Scanned {} sessions, persisted to DB", scanned.len());
+    tracing::info!("Scanned {} sessions, persisted to DB", result.len());
 
     // Phase 2: Background async summary generation
     let db_for_summary = state.db.clone();
@@ -1662,7 +1678,7 @@ async fn scan_sessions(
         generate_summaries_in_background(db_for_summary).await;
     });
 
-    Ok(scanned)
+    Ok(result)
 }
 
 /// Background task: generate summaries for sessions that don't have one yet.
@@ -1777,44 +1793,38 @@ async fn generate_summaries_in_background(db: Arc<r2d2::Pool<SqliteConnectionMan
                         if let Ok(summary_text) = ai
                             .chat(&base_url, &proxy_token, &summary_model, &prompt)
                             .await
+                            && !summary_text.is_empty()
                         {
-                            if !summary_text.is_empty() {
-                                // Save summary
-                                let db_clone = db.clone();
-                                let sid = s.id;
-                                let summary = summary_text.clone();
-                                let _ = db_clone.get().ok().and_then(|c| {
-                                    c.execute(
-                                        "UPDATE sessions SET summary=?1 WHERE id=?2",
-                                        r2d2_sqlite::rusqlite::params![summary, sid.to_string()],
-                                    )
-                                    .ok()
-                                });
+                            // Save summary
+                            let db_clone = db.clone();
+                            let sid = s.id;
+                            let summary = summary_text.clone();
+                            let _ = db_clone.get().ok().and_then(|c| {
+                                c.execute(
+                                    "UPDATE sessions SET summary=?1 WHERE id=?2",
+                                    r2d2_sqlite::rusqlite::params![summary, sid.to_string()],
+                                )
+                                .ok()
+                            });
 
-                                // Auto-tag
-                                if let Ok(tag) = ai
-                                    .classify(
-                                        &base_url,
-                                        &proxy_token,
-                                        &summary_model,
-                                        &summary_text,
-                                    )
-                                    .await
-                                {
-                                    if !tag.is_empty() {
-                                        let tags_json =
-                                            serde_json::to_string(&[&tag]).unwrap_or_default();
-                                        let _ = db_clone.get().ok().and_then(|c| {
-                                            c.execute(
-                                                "UPDATE sessions SET tags=?1 WHERE id=?2",
-                                                r2d2_sqlite::rusqlite::params![
-                                                    tags_json,
-                                                    sid.to_string()
-                                                ],
-                                            )
-                                            .ok()
-                                        });
-                                    }
+                            // Auto-tag
+                            if let Ok(tag) = ai
+                                .classify(&base_url, &proxy_token, &summary_model, &summary_text)
+                                .await
+                            {
+                                if !tag.is_empty() {
+                                    let tags_json =
+                                        serde_json::to_string(&[&tag]).unwrap_or_default();
+                                    let _ = db_clone.get().ok().and_then(|c| {
+                                        c.execute(
+                                            "UPDATE sessions SET tags=?1 WHERE id=?2",
+                                            r2d2_sqlite::rusqlite::params![
+                                                tags_json,
+                                                sid.to_string()
+                                            ],
+                                        )
+                                        .ok()
+                                    });
                                 }
                             }
                         }
@@ -2310,6 +2320,20 @@ async fn download_cli_deps(state: State<'_, AppState>) -> Result<String, String>
         .map_err(|e| e.to_string())
 }
 
+/// Downloads the `agent-proxy-rust-server` sidecar binary from GitHub Releases.
+///
+/// Places it in `~/.tokenfleet-ai/bin/` so [`resolve_sidecar_binary`] can find it.
+/// Returns the installed path on success.
+#[tauri::command]
+async fn download_sidecar_binary(state: State<'_, AppState>) -> Result<String, String> {
+    state
+        .agent_manager
+        .download_sidecar()
+        .await
+        .map(|p| p.display().to_string())
+        .map_err(|e| e.to_string())
+}
+
 // ── Claude Config Commands (Proxy + Direct mode) ──────────────────────────────
 
 /// Response for a single channel in the available channels list.
@@ -2624,7 +2648,7 @@ async fn get_codex_config() -> Result<CodexCurrentConfig, String> {
         .get("model_providers")
         .and_then(|v| v.get("custom"))
         .and_then(|v| v.get("requires_openai_auth"))
-        .and_then(|v| v.as_bool())
+        .and_then(toml::Value::as_bool)
         .unwrap_or(false);
 
     Ok(CodexCurrentConfig {
@@ -2696,8 +2720,7 @@ async fn apply_codex_config(
                 .map_err(|e| format!("Failed to write Codex proxy config: {e}"))?;
 
             Ok(format!(
-                "Codex proxy mode configured (port {}, model {})",
-                port, model
+                "Codex proxy mode configured (port {port}, model {model})"
             ))
         }
         "direct" => {
@@ -2720,8 +2743,7 @@ async fn apply_codex_config(
                 .map_err(|e| format!("Failed to write Codex direct config: {e}"))?;
 
             Ok(format!(
-                "Codex direct mode configured (channel {}, model {})",
-                channel_id, model
+                "Codex direct mode configured (channel {channel_id}, model {model})"
             ))
         }
         _ => Err(format!(
@@ -2972,8 +2994,8 @@ async fn save_agent_config(
 /// Loads agent config, preferring DB settings over local agent config files.
 ///
 /// - DB hit  → returns stored selections (no file read).
-/// - DB miss → reads the agent's local config file for ClaudeCode (e.g. `~/.claude/settings.json`)
-///   and extracts the relevant env vars.
+/// - DB miss → reads the agent's local config file for `ClaudeCode` (e.g.
+///   `~/.claude/settings.json`) and extracts the relevant env vars.
 #[tauri::command(rename_all = "camelCase")]
 async fn load_agent_config(
     agent_type: String,
@@ -2995,7 +3017,7 @@ async fn load_agent_config(
 
     let Some(ref m) = mode else {
         // DB miss — fall back to agent local config file
-        return load_agent_config_from_local(&agent_type);
+        return Ok(load_agent_config_from_local(&agent_type));
     };
 
     // DB hit — read all fields for this agent+mode
@@ -3031,13 +3053,13 @@ async fn load_agent_config(
 
 /// Fallback: extract relevant params from the agent's local config file.
 ///
-/// For ClaudeCode, reads `~/.claude/settings.json` and returns the
+/// For `ClaudeCode`, reads `~/.claude/settings.json` and returns the
 /// `ANTHROPIC_MODEL`, `ANTHROPIC_BASE_URL`, etc. env vars as model hints.
-/// The channel_id is NOT auto-matched here — the frontend can try to
+/// The `channel_id` is NOT auto-matched here — the frontend can try to
 /// match by base URL if needed.
-fn load_agent_config_from_local(agent_type: &str) -> Result<AgentConfigState, String> {
+fn load_agent_config_from_local(agent_type: &str) -> AgentConfigState {
     if agent_type != "ClaudeCode" {
-        return Ok(AgentConfigState::default());
+        return AgentConfigState::default();
     }
 
     let cfg = read_claude_settings().unwrap_or_else(|_| {
@@ -3051,10 +3073,10 @@ fn load_agent_config_from_local(agent_type: &str) -> Result<AgentConfigState, St
     });
 
     if cfg.mode == "none" {
-        return Ok(AgentConfigState {
+        return AgentConfigState {
             mode: Some("proxy".into()),
             ..Default::default()
-        });
+        };
     }
 
     let mode = Some(cfg.mode);
@@ -3065,14 +3087,14 @@ fn load_agent_config_from_local(agent_type: &str) -> Result<AgentConfigState, St
     let sonnet_model = cfg.env.get("ANTHROPIC_DEFAULT_SONNET_MODEL").cloned();
     let opus_model = cfg.env.get("ANTHROPIC_DEFAULT_OPUS_MODEL").cloned();
 
-    Ok(AgentConfigState {
+    AgentConfigState {
         mode,
         channel_id: None, // Cannot reliably match base URL back to channel
         model,
         haiku_model,
         sonnet_model,
         opus_model,
-    })
+    }
 }
 
 // ── Response Types ───────────────────────────────────────────────────────────
@@ -3185,7 +3207,7 @@ pub struct ModelCostRecord {
     pub user_id: String,
     /// Agent type name.
     pub agent_type: String,
-    /// Upstream channel name (e.g. "DeepSeek Official").
+    /// Upstream channel name (e.g. "`DeepSeek` Official").
     pub upstream_channel: String,
     /// Input tokens consumed (after compression).
     pub input_tokens: u64,
@@ -3209,9 +3231,101 @@ pub struct ModelCostRecord {
 
 // ── App Entry ────────────────────────────────────────────────────────────────
 
+/// Resolves the `agent-proxy-rust-server` sidecar binary path.
+///
+/// Lookup order:
+/// 1. `AGENT_PROXY_BINARY` env var (explicit override).
+/// 2. `binaries/agent-proxy-rust-server-{target_triple}` under `CARGO_MANIFEST_DIR` (dev mode with
+///    pre-built binary).
+/// 3. Same directory as the current executable (production, where Tauri's `externalBin` places the
+///    sidecar).
+/// 4. Relative path from `CARGO_MANIFEST_DIR` to the `agent-proxy-rust` workspace sibling (dev
+///    fallback).
+pub(crate) fn resolve_sidecar_binary() -> std::path::PathBuf {
+    let name = "agent-proxy-rust-server";
+    let target_triple = target_triple();
+
+    // 1. Explicit env override
+    if let Ok(p) = std::env::var("AGENT_PROXY_BINARY") {
+        let path = std::path::PathBuf::from(p);
+        if path.exists() {
+            return path;
+        }
+    }
+
+    // 2. Dev: binaries/ directory (Tauri sidecar convention)
+    let manifest_dir =
+        std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default());
+    let dev_binary = manifest_dir
+        .join("binaries")
+        .join(format!("{name}-{target_triple}"));
+    if dev_binary.exists() {
+        return dev_binary;
+    }
+
+    // 3. Production: next to the executable
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(exe_dir) = exe.parent()
+    {
+        let prod_binary = exe_dir.join(format!("{name}-{target_triple}"));
+        if prod_binary.exists() {
+            return prod_binary;
+        }
+        // Also try without target triple suffix (Windows sometimes uses this)
+        #[cfg(windows)]
+        {
+            let prod_binary = exe_dir.join(format!("{name}.exe"));
+            if prod_binary.exists() {
+                return prod_binary;
+            }
+        }
+    }
+
+    // 4. Dev fallback: workspace sibling
+    let workspace_binary = manifest_dir
+        .join("../../../../agent-proxy-rust/target/debug")
+        .join(name);
+    if workspace_binary.exists() {
+        return workspace_binary;
+    }
+    // Also try release
+    let workspace_release = manifest_dir
+        .join("../../../../agent-proxy-rust/target/release")
+        .join(name);
+    if workspace_release.exists() {
+        return workspace_release;
+    }
+
+    // 5. Downloaded: ~/.tokenfleet-ai/bin/ (same dir as tokenless/rtk)
+    let home = std::env::var("HOME")
+        .or_else(|_| std::env::var("USERPROFILE"))
+        .map(std::path::PathBuf::from)
+        .unwrap_or_default();
+    let downloaded = home.join(".tokenfleet-ai").join("bin").join(name);
+    if downloaded.exists() {
+        return downloaded;
+    }
+
+    // Give up and return the dev fallback so the error message is clear
+    workspace_binary
+}
+
+/// Returns the Rust target triple for the current platform.
+fn target_triple() -> &'static str {
+    match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("macos", "aarch64") => "aarch64-apple-darwin",
+        ("macos", "x86_64") => "x86_64-apple-darwin",
+        ("linux", "x86_64") => "x86_64-unknown-linux-gnu",
+        ("linux", "aarch64") => "aarch64-unknown-linux-gnu",
+        ("windows", "x86_64") => "x86_64-pc-windows-msvc",
+        ("windows", "aarch64") => "aarch64-pc-windows-msvc",
+        _ => "unknown-target",
+    }
+}
+
 /// Runs the Tauri 2 application.
 ///
-/// Initializes the SQLite database, keychain, agent manager, channel health
+/// Initializes the `SQLite` database, keychain, agent manager, channel health
 /// state machine, session scanner, and system tray. Registers all Tauri
 /// commands and starts the event loop.
 pub fn run() {
@@ -3232,17 +3346,7 @@ pub fn run() {
                 eprintln!("[seed] FAILED: {e}");
             }
 
-            let sidecar_binary = std::env::var("AGENT_PROXY_BINARY")
-                .map(std::path::PathBuf::from)
-                .unwrap_or_else(|_| {
-                    // Dev: CARGO_MANIFEST_DIR = …/token-fleet-switch/apps/desktop/src-tauri
-                    // Go up 5 levels to reach TokenFleet-AI/, then into agent-proxy-rust
-                    let mut p = std::path::PathBuf::from(
-                        std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default(),
-                    );
-                    p.push("../../../../agent-proxy-rust/target/debug/agent-proxy-rust-server");
-                    p
-                });
+            let sidecar_binary = resolve_sidecar_binary();
 
             let sidecar_config = SidecarConfig {
                 port: 11837,
@@ -3305,7 +3409,7 @@ pub fn run() {
                             .await
                         {
                             Ok(r) if r.status().is_success() => {
-                                eprintln!("[sidecar] healthy after {}s", i);
+                                eprintln!("[sidecar] healthy after {i}s");
                                 let cancel_tx = sidecar_for_thread.spawn_health_monitor(
                                     http.clone(),
                                     admin_key_for_thread.clone(),
@@ -3321,17 +3425,31 @@ pub fn run() {
                 });
             });
 
-            // Auto-install missing CLI deps (tokenless, rtk) on first launch
+            // Auto-install missing CLI deps (tokenless, rtk) + sidecar on first launch.
+            // The sidecar is only downloaded if none of the local paths resolve.
             let agent_mgr = token_fleet_switch_agent_config::AgentManager::new();
+            let sidecar_found = resolve_sidecar_binary().exists();
             std::thread::spawn(move || {
                 let rt = tokio::runtime::Builder::new_current_thread()
                     .enable_all()
                     .build()
-                    .expect("tokio runtime for CLI deps");
+                    .expect("tokio runtime for auto-install");
                 rt.block_on(async {
+                    // CLI deps: always check + update if needed
                     match agent_mgr.download_cli_deps().await {
-                        Ok(msg) => eprintln!("[cli-deps] {msg}"),
-                        Err(e) => eprintln!("[cli-deps] error: {e}"),
+                        Ok(msg) => eprintln!("[auto-install] {msg}"),
+                        Err(e) => eprintln!("[auto-install] cli-deps error: {e}"),
+                    }
+                    // Sidecar: only download from remote if not found locally
+                    if sidecar_found {
+                        eprintln!("[auto-install] sidecar already present, skipping download");
+                    } else {
+                        match agent_mgr.download_sidecar().await {
+                            Ok(path) => {
+                                eprintln!("[auto-install] sidecar downloaded to {}", path.display())
+                            }
+                            Err(e) => eprintln!("[auto-install] sidecar error: {e}"),
+                        }
                     }
                 });
             });
@@ -3393,6 +3511,7 @@ pub fn run() {
             get_proxy_status,
             get_cli_deps_status,
             download_cli_deps,
+            download_sidecar_binary,
             // Claude Config
             get_claude_current_settings,
             apply_proxy_config,
@@ -3424,8 +3543,8 @@ pub fn run() {
 /// lookup fails, the caller receives an error and must prompt the user
 /// to re-enter the key.
 ///
-/// Maps a PascalCase protocol name (used in binding protocols by the
-/// desktop app) to the snake_case format used in channel protocols by
+/// Maps a `PascalCase` protocol name (used in binding protocols by the
+/// desktop app) to the `snake_case` format used in channel protocols by
 /// agent-proxy-rust.
 fn protocol_pascal_to_snake(protocol: &str) -> String {
     match protocol {

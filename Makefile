@@ -10,6 +10,23 @@ dev: ## Launch Tauri app with hot reload (pre-flight checks + auto install)
 build: ## Compile the Rust backend
 	@cargo build
 
+build-sidecar: ## Build agent-proxy-rust sidecar and copy to Tauri binaries dir
+	@cd ../agent-proxy-rust && cargo build --release
+	@$(MAKE) copy-sidecar
+
+build-sidecar-debug: ## Build agent-proxy-rust sidecar (debug) and copy
+	@cd ../agent-proxy-rust && cargo build
+	@mkdir -p apps/desktop/src-tauri/binaries
+	@cp -f ../agent-proxy-rust/target/debug/agent-proxy-rust-server \
+		apps/desktop/src-tauri/binaries/agent-proxy-rust-server-$$(rustc -vV | awk '/^host:/{print $$2}')
+
+copy-sidecar: ## Copy pre-built sidecar binary to Tauri binaries dir
+	@mkdir -p apps/desktop/src-tauri/binaries
+	@TARGET=$$(rustc -vV | awk '/^host:/{print $$2}'); \
+	SRC="../agent-proxy-rust/target/release/agent-proxy-rust-server"; \
+	DST="apps/desktop/src-tauri/binaries/agent-proxy-rust-server-$$TARGET"; \
+	cp -f "$$SRC" "$$DST" && echo "sidecar: $$DST"
+
 check: ## Fast compile check (no codegen)
 	@cargo check --workspace --all-targets --all-features
 
@@ -19,7 +36,7 @@ frontend: ## Start Vite dev server only (no Rust)
 frontend-build: ## Build React frontend for production
 	@cd apps/desktop && bun install && bun run build
 
-bundle: ## Build platform installer (dmg/msi/deb)
+bundle: build-sidecar ## Build platform installer (dmg/msi/deb)
 	@cd apps/desktop && bun tauri build
 
 run: dev ## Alias for dev
