@@ -19,6 +19,7 @@ async-trait = "0.1"
 chrono = { version = "0.4", features = ["serde"] }
 dashmap = "6"
 dirs = "6"
+rand = "0.8"
 rust_decimal = { version = "1", features = ["serde"] }
 secrecy = { version = "0.10", features = ["serde"] }
 serde = { version = "1.0.228", features = ["derive"] }
@@ -45,6 +46,21 @@ token-fleet-switch-core = { path = "crates/core" }
 token-fleet-switch-keychain = { path = "crates/keychain" }
 token-fleet-switch-storage = { path = "crates/storage" }
 token-fleet-switch-agent-config = { path = "crates/agent-config" }
+
+# agent-proxy-rust crates — embedded via git dependency (replaces sidecar process)
+agent-proxy-rust-core = { git = "https://github.com/TokenFleet-AI/agent-proxy-rust", tag = "v1.0.1" }
+agent-proxy-rust-storage = { git = "https://github.com/TokenFleet-AI/agent-proxy-rust", tag = "v1.0.1" }
+agent-proxy-rust-storage-sqlite = { git = "https://github.com/TokenFleet-AI/agent-proxy-rust", tag = "v1.0.1" }
+agent-proxy-rust-cost = { git = "https://github.com/TokenFleet-AI/agent-proxy-rust", tag = "v1.0.1" }
+agent-proxy-rust-model-router = { git = "https://github.com/TokenFleet-AI/agent-proxy-rust", tag = "v1.0.1" }
+agent-proxy-rust-bridge = { git = "https://github.com/TokenFleet-AI/agent-proxy-rust", tag = "v1.0.1" }
+agent-proxy-rust-compress = { git = "https://github.com/TokenFleet-AI/agent-proxy-rust", tag = "v1.0.1" }
+
+# Embedded server dependencies (for admin API routes)
+axum = { version = "0.8", features = ["macros"] }
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.6", features = ["cors"] }
+arc-swap = "1"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

@@ -1,0 +1,164 @@
+//! System and proxy management commands.
+
+use tauri::State;
+
+use crate::dtos::{CliDependency, ProxyStatus};
+use crate::state::AppState;
+
+/// Starts the embedded proxy server.
+#[tauri::command]
+pub async fn start_proxy(
+    _db_path: Option<String>,
+    _app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<ProxyStatus, String> {
+    let already_running = {
+        let handle_lock = state
+            .server_handle
+            .lock()
+            .map_err(|e| format!("mutex poisoned: {e}"))?;
+        handle_lock
+            .as_ref()
+            .is_some_and(|h| !h.is_finished())
+    };
+
+    if already_running {
+        return Ok(ProxyStatus {
+            running: true,
+            port: Some(state.port),
+            pid: None,
+            uptime_secs: None,
+            healthy_channels: 0,
+            total_channels: 0,
+        });
+    }
+
+    let home = std::env::var("HOME")
+        .or_else(|_| std::env::var("USERPROFILE"))
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|_| std::path::PathBuf::from("."));
+    let db_path = home
+        .join(".tokenfleet-ai")
+        .join("token-fleet-switch")
+        .join("agent-proxy.db");
+
+    let server_handle = crate::embedded_server::start_embedded_server(&db_path)
+        .await
+        .map_err(|e| format!("Failed to start embedded proxy: {e}"))?;
+
+    *state
+        .server_handle
+        .lock()
+        .map_err(|e| format!("mutex poisoned: {e}"))? = Some(server_handle);
+
+    tracing::info!("embedded proxy started on port {}", state.port);
+
+    Ok(ProxyStatus {
+        running: true,
+        port: Some(state.port),
+        pid: None,
+        uptime_secs: Some(0),
+        healthy_channels: 0,
+        total_channels: 0,
+    })
+}
+
+/// Stops the embedded proxy server gracefully.
+#[tauri::command]
+pub async fn stop_proxy(state: State<'_, AppState>) -> Result<bool, String> {
+    let mut handle_lock = state
+        .server_handle
+        .lock()
+        .map_err(|e| format!("mutex poisoned: {e}"))?;
+
+    if let Some(handle) = handle_lock.take() {
+        handle.abort();
+        tracing::info!("embedded proxy stopped");
+    }
+
+    Ok(true)
+}
+
+/// Returns the current embedded proxy server status.
+#[tauri::command]
+pub async fn get_proxy_status(state: State<'_, AppState>) -> Result<ProxyStatus, String> {
+    let running = {
+        let handle_lock = state
+            .server_handle
+            .lock()
+            .map_err(|e| format!("mutex poisoned: {e}"))?;
+        handle_lock
+            .as_ref()
+            .is_some_and(|h| !h.is_finished())
+    };
+
+    if !running {
+        return Ok(ProxyStatus {
+            running: false,
+            port: None,
+            pid: None,
+            uptime_secs: None,
+            healthy_channels: 0,
+            total_channels: 0,
+        });
+    }
+
+    let health_url = format!("{}/admin/health", state.admin_base_url);
+    let (healthy, total) = match state
+        .http
+        .get(&health_url)
+        .header("x-admin-key", &state.admin_key)
+        .timeout(std::time::Duration::from_millis(2_000))
+        .send()
+        .await
+    {
+        Ok(resp) => match resp.json::<serde_json::Value>().await {
+            Ok(json) => {
+                let h = json["healthyChannels"].as_u64().unwrap_or(0) as u32;
+                let t = json["totalChannels"].as_u64().unwrap_or(0) as u32;
+                (h, t)
+            }
+            Err(_) => (0, 0),
+        },
+        Err(_) => (0, 0),
+    };
+
+    Ok(ProxyStatus {
+        running: true,
+        port: Some(state.port),
+        pid: None,
+        uptime_secs: None,
+        healthy_channels: healthy,
+        total_channels: total,
+    })
+}
+
+/// Returns the status of CLI dependencies (tokenless, rtk).
+#[tauri::command]
+pub async fn get_cli_deps_status(
+    _state: State<'_, AppState>,
+) -> Result<Vec<CliDependency>, String> {
+    let deps = [("tokenless", true), ("rtk", true), ("node", false)];
+    Ok(deps
+        .into_iter()
+        .map(|(name, required)| {
+            let installed = which::which(name).is_ok();
+            CliDependency {
+                name: (*name).into(),
+                installed,
+                version: None,
+                required,
+            }
+        })
+        .collect())
+}
+
+/// Checks and attempts to install CLI dependencies.
+#[tauri::command]
+pub async fn download_cli_deps(state: State<'_, AppState>) -> Result<String, String> {
+    state
+        .agent_manager
+        .download_cli_deps()
+        .await
+        .map_err(|e| e.to_string())
+}

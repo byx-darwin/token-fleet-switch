@@ -1,0 +1,195 @@
+//! Tauri application entry point and builder.
+
+use std::sync::{Arc, Mutex};
+
+use tauri::Manager;
+use token_fleet_switch_agent_config::AgentManager;
+use token_fleet_switch_core::AgentType;
+use token_fleet_switch_core::session_scanner::{AgentRoot, SessionScanner};
+
+use crate::commands;
+use crate::state::{AppState, DataCache};
+
+/// Runs the Tauri 2 application.
+///
+/// Initializes the `SQLite` database, agent manager, session scanner, and
+/// system tray. Registers all Tauri commands and starts the event loop.
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            let db_dir = app
+                .path()
+                .app_data_dir()
+                .unwrap_or_else(|_| std::path::PathBuf::from("."));
+            std::fs::create_dir_all(&db_dir).ok();
+            let pool = token_fleet_switch_storage::open_pool(db_dir.join("token-fleet-switch.db"))
+                .unwrap_or_else(|_| token_fleet_switch_storage::open_pool(":memory:").unwrap());
+            if let Err(e) = token_fleet_switch_storage::run_migrations(&pool) {
+                eprintln!("[migrations] FAILED: {e}");
+            }
+            if let Err(e) = token_fleet_switch_storage::run_seed(&pool) {
+                eprintln!("[seed] FAILED: {e}");
+            }
+
+            let port: u16 = 11837;
+            let admin_base_url = format!("http://127.0.0.1:{port}");
+            let admin_key = std::env::var("AGENT_PROXY_ADMIN_KEY")
+                .unwrap_or_else(|_| "token-fleet-switch-dev-key".into());
+
+            let server_handle: Arc<Mutex<Option<tokio::task::JoinHandle<()>>>> =
+                Arc::new(Mutex::new(None));
+            let server_handle_for_startup = server_handle.clone();
+
+            app.manage(AppState {
+                db: Arc::new(pool),
+                agent_manager: AgentManager::new(),
+                scanner: {
+                    let home = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default());
+                    SessionScanner::new().with_root(
+                        AgentType::ClaudeCode,
+                        AgentRoot::new(home.join(".claude/projects"), vec!["jsonl".to_string()]),
+                    )
+                },
+                server_handle,
+                port,
+                admin_base_url: admin_base_url.clone(),
+                admin_key: admin_key.clone(),
+                http: reqwest::Client::new(),
+                data_cache: Arc::new(DataCache::default()),
+            });
+
+            let admin_key_for_thread = admin_key.clone();
+            let admin_url_for_thread = admin_base_url.clone();
+            let proxy_db_dir = db_dir.clone();
+            std::thread::spawn(move || {
+                let rt = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .expect("tokio runtime for embedded server startup");
+                rt.block_on(async {
+                    let db_path = proxy_db_dir.join("agent-proxy.db");
+                    eprintln!("[embedded-server] auto-starting...");
+                    match crate::embedded_server::start_embedded_server(&db_path).await {
+                        Ok(handle) => {
+                            *server_handle_for_startup.lock().unwrap() = Some(handle);
+                            eprintln!("[embedded-server] spawned, waiting for healthy...");
+                        }
+                        Err(e) => {
+                            eprintln!("[embedded-server] auto-start failed: {e}");
+                            return;
+                        }
+                    }
+                    let http = reqwest::Client::new();
+                    let health_url = format!("{admin_url_for_thread}/admin/health");
+                    for i in 0..15 {
+                        match http
+                            .get(&health_url)
+                            .header("x-admin-key", &admin_key_for_thread)
+                            .timeout(std::time::Duration::from_millis(2000))
+                            .send()
+                            .await
+                        {
+                            Ok(r) if r.status().is_success() => {
+                                eprintln!("[embedded-server] healthy after {i}s");
+                                return;
+                            }
+                            _ => std::thread::sleep(std::time::Duration::from_secs(1)),
+                        }
+                    }
+                    eprintln!("[embedded-server] did not become healthy within 15s");
+                });
+            });
+
+            let agent_mgr = token_fleet_switch_agent_config::AgentManager::new();
+            std::thread::spawn(move || {
+                let rt = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .expect("tokio runtime for auto-install");
+                rt.block_on(async {
+                    match agent_mgr.download_cli_deps().await {
+                        Ok(msg) => eprintln!("[auto-install] {msg}"),
+                        Err(e) => eprintln!("[auto-install] cli-deps error: {e}"),
+                    }
+                });
+            });
+
+            #[cfg(debug_assertions)]
+            {
+                if let Some(window) = app.get_webview_window("main") {
+                    window.open_devtools();
+                }
+            }
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            // Dashboard
+            commands::dashboard::get_health_status,
+            commands::dashboard::get_realtime_cost,
+            commands::dashboard::get_switch_logs,
+            // Channel
+            commands::channel::list_providers,
+            commands::channel::create_provider,
+            commands::channel::delete_provider,
+            commands::channel::list_models,
+            commands::channel::create_model,
+            commands::channel::delete_model,
+            commands::channel::list_channels,
+            commands::channel::create_channel,
+            commands::channel::update_channel,
+            commands::channel::delete_channel,
+            commands::channel::reorder_channels,
+            commands::channel::test_channel_connection,
+            commands::channel::list_channel_models,
+            commands::channel::update_channel_model,
+            commands::channel::create_channel_model,
+            commands::channel::delete_channel_model,
+            // Cost
+            commands::cost::get_project_report,
+            commands::cost::get_compression_savings,
+            commands::cost::get_cost_trend,
+            commands::cost::get_model_cost_records,
+            commands::cost::list_projects,
+            commands::cost::prune_cost_records,
+            commands::cost::get_db_info,
+            commands::cost::test_ai_connection,
+            commands::cost::get_proxy_auth_token,
+            // Agent
+            commands::agent::list_agent_configs,
+            commands::agent::check_environment,
+            commands::agent::check_agent_binaries,
+            commands::agent::get_installed_agents,
+            // Session
+            commands::session::scan_sessions,
+            commands::session::search_sessions,
+            commands::session::get_session_messages,
+            commands::session::delete_sessions,
+            commands::session::resume_session,
+            // System
+            commands::system::start_proxy,
+            commands::system::stop_proxy,
+            commands::system::get_proxy_status,
+            commands::system::get_cli_deps_status,
+            commands::system::download_cli_deps,
+            // Claude Config
+            commands::config::get_claude_current_settings,
+            commands::config::apply_proxy_config,
+            commands::config::apply_direct_config,
+            // Codex Config
+            commands::config::get_codex_config,
+            commands::config::apply_codex_config,
+            // Model Aliases
+            commands::config::list_model_aliases,
+            commands::config::create_model_alias,
+            commands::config::delete_model_alias,
+            // Settings
+            commands::settings::get_setting,
+            commands::settings::set_setting,
+            // Agent config persistence
+            commands::settings::save_agent_config,
+            commands::settings::load_agent_config,
+        ])
+        .run(tauri::generate_context!())
+        .expect("failed to start TokenFleet Switch");
+}

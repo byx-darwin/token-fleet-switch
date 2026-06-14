@@ -13,6 +13,7 @@ homepage.workspace = true
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+anyhow.workspace = true
 async-trait.workspace = true
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-opener = "2"
@@ -35,6 +36,24 @@ reqwest = { version = "0.12", features = ["json"] }
 token-fleet-switch-core = { workspace = true }
 token-fleet-switch-storage = { workspace = true }
 token-fleet-switch-agent-config = { workspace = true }
+
+# agent-proxy-rust crates (embedded server)
+agent-proxy-rust-core = { workspace = true }
+agent-proxy-rust-storage = { workspace = true }
+agent-proxy-rust-storage-sqlite = { workspace = true }
+agent-proxy-rust-cost = { workspace = true }
+agent-proxy-rust-model-router = { workspace = true }
+agent-proxy-rust-bridge = { workspace = true }
+agent-proxy-rust-compress = { workspace = true }
+
+# Embedded server dependencies
+axum = { workspace = true }
+tower = { workspace = true }
+tower-http = { workspace = true }
+dashmap = { workspace = true }
+arc-swap = { workspace = true }
+secrecy = { workspace = true }
+rand = { workspace = true }
 
 [lints]
 workspace = true

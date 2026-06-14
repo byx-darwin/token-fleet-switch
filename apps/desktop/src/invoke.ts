@@ -782,17 +782,17 @@ export interface ProxyStatus {
   totalChannels?: number;
 }
 
-/** Start the agent-proxy-rust sidecar process. */
+/** Start the embedded proxy server. */
 export async function startProxy(dbPath?: string): Promise<ProxyStatus> {
   return invoke<ProxyStatus>("start_proxy", { dbPath: dbPath ?? null });
 }
 
-/** Stop the agent-proxy-rust sidecar process. */
+/** Stop the embedded proxy server. */
 export async function stopProxy(): Promise<boolean> {
   return invoke<boolean>("stop_proxy");
 }
 
-/** Get the current proxy process status. */
+/** Get the current embedded proxy server status. */
 export async function getProxyStatus(): Promise<ProxyStatus> {
   return invoke<ProxyStatus>("get_proxy_status");
 }
