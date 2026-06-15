@@ -85,7 +85,7 @@ pub async fn get_switch_logs(
     state: State<'_, AppState>,
 ) -> Result<serde_json::Value, String> {
     let limit = limit.unwrap_or(20).min(100);
-    let url = format!("{}/admin/switch-logs?limit={limit}", state.admin_base_url,);
+    let url = format!("{}/admin/switch-logs?limit={limit}", state.admin_base_url);
     state
         .http
         .get(&url)

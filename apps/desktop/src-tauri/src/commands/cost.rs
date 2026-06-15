@@ -53,7 +53,7 @@ pub async fn get_project_report(
     let total_requests: u64 = aggregates.iter().map(|a| a.request_count as u64).sum();
 
     let mut by_model: Vec<ModelCostSummary> = model_map.into_values().collect();
-    by_model.sort_by(|a, b| b.cost.cmp(&a.cost));
+    by_model.sort_by_key(|b| std::cmp::Reverse(b.cost));
 
     let avg_cost_per_request = if total_requests > 0 {
         (total_cost / rust_decimal::Decimal::from(total_requests)).round_dp(6)

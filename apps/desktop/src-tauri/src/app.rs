@@ -106,7 +106,7 @@ pub fn run() {
                         match http
                             .get(&health_url)
                             .header("x-admin-key", &admin_key)
-                            .timeout(std::time::Duration::from_millis(2000))
+                            .timeout(std::time::Duration::from_secs(2))
                             .send()
                             .await
                         {

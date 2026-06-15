@@ -249,7 +249,7 @@ impl CostAnalyzer {
         }
 
         let mut summaries: Vec<ModelCostSummary> = model_map.into_values().collect();
-        summaries.sort_by(|a, b| b.cost.cmp(&a.cost));
+        summaries.sort_by_key(|b| std::cmp::Reverse(b.cost));
         summaries
     }
 
