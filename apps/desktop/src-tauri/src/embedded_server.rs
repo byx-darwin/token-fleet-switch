@@ -43,6 +43,39 @@ fn generate_key() -> String {
     key
 }
 
+/// Key file name stored alongside the proxy database.
+const PROXY_KEY_FILE: &str = ".proxy-key";
+
+/// Reads the persisted proxy key, or generates and persists a new one.
+///
+/// Key file is stored next to `agent-proxy.db` with `0o600` permissions.
+fn load_or_create_proxy_key(db_dir: &std::path::Path) -> String {
+    let key_path = db_dir.join(PROXY_KEY_FILE);
+
+    // Try to read existing key
+    if let Ok(key) = std::fs::read_to_string(&key_path) {
+        let key = key.trim().to_string();
+        if !key.is_empty() {
+            eprintln!("[proxy-key] reusing stored key");
+            return key;
+        }
+    }
+
+    // Generate new key and persist
+    let key = generate_key();
+    if let Err(e) = std::fs::write(&key_path, &key) {
+        eprintln!("[proxy-key] failed to persist key: {e}");
+    } else {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&key_path, std::fs::Permissions::from_mode(0o600));
+        }
+        eprintln!("[proxy-key] generated and stored new key");
+    }
+    key
+}
+
 /// 构建并启动嵌入式 axum server。
 ///
 /// 在 `127.0.0.1:11837` 上监听，合并代理中间件栈和 admin API 路由。
@@ -51,23 +84,28 @@ fn generate_key() -> String {
 ///
 /// 当数据库初始化、中间件构建或端口绑定失败时返回错误。
 pub async fn start_embedded_server(db_path: &std::path::Path) -> anyhow::Result<EmbeddedServer> {
-    if let Some(parent) = db_path.parent() {
+    let db_dir = db_path.parent().unwrap_or(std::path::Path::new("."));
+    if db_dir != std::path::Path::new(".") {
         #[allow(
             clippy::disallowed_methods,
             reason = "DB directory creation is a necessary side effect"
         )]
-        std::fs::create_dir_all(parent)?;
+        std::fs::create_dir_all(db_dir)?;
     }
 
-    // ── 生成密钥 ─────────────────────────────────────────────────
+    // ── 生成/读取密钥 ───────────────────────────────────────────
     let admin_key = resolve_admin_key();
-    let proxy_key = generate_key();
+    let proxy_key = load_or_create_proxy_key(db_dir);
 
     eprintln!("╔══════════════════════════════════════════════════════════╗");
     eprintln!("║  嵌入式代理密钥 (Embedded Proxy Keys)                   ║");
     eprintln!("╠══════════════════════════════════════════════════════════╣");
     eprintln!("║  x-admin-key: {admin_key:<44}║");
-    eprintln!("║  x-api-key:   {proxy_key:<44}║");
+    if proxy_key.len() == 64 {
+        eprintln!("║  x-api-key:   {proxy_key:<44}║");
+    } else {
+        eprintln!("║  x-api-key:   {proxy_key:<44} (stored) ║");
+    }
     eprintln!("╚══════════════════════════════════════════════════════════╝");
 
     let db_storage = SqliteStorage::new(db_path)?;
