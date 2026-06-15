@@ -156,6 +156,10 @@ jobs:
         with:
           bun-version: latest
 
+      - name: Install frontend dependencies
+        run: bun install
+        working-directory: apps/desktop
+
       - name: Install system dependencies (Linux)
         if: runner.os == 'Linux'
         run: |
