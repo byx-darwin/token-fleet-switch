@@ -24,7 +24,11 @@
     clippy::disallowed_methods,
     clippy::disallowed_types,
     clippy::too_many_arguments,
-    clippy::too_many_lines
+    clippy::too_many_lines,
+    reason = "pervasive patterns in Tauri backend: casts guarded by domain knowledge \
+              (non-negative token counts), unwrap/expect for mutex poisoning and app setup \
+              (unrecoverable), std::fs/Command in non-hot paths, Tauri command signatures match \
+              frontend contract"
 )]
 
 pub mod admin;
@@ -43,7 +47,12 @@ pub use helpers::*;
 pub use state::AppState;
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "test code uses expect/unwrap/panic for assertions"
+)]
 mod tests {
     use super::*;
 

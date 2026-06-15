@@ -115,7 +115,12 @@ impl token_fleet_switch_core::KeychainRepo for PlatformKeychain {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "unwrap, expect, and panic are acceptable in test code"
+)]
 mod tests {
     use secrecy::ExposeSecret;
     use token_fleet_switch_core::KeychainRepo;

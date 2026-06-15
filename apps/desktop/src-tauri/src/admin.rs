@@ -941,7 +941,11 @@ async fn compress_toggle(
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::expect_used, clippy::unwrap_used)]
+    #![allow(
+        clippy::expect_used,
+        clippy::unwrap_used,
+        reason = "test code uses expect/unwrap for assertions"
+    )]
     use agent_proxy_rust_storage::SeedManager;
     use agent_proxy_rust_storage_sqlite::SqliteStorage;
     use axum::{

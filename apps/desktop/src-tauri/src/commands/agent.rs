@@ -14,6 +14,10 @@ use crate::{
 };
 
 /// Lists all agent configurations.
+///
+/// # Errors
+///
+/// Returns an error string if the database operation fails.
 #[tauri::command]
 pub async fn list_agent_configs(
     state: State<'_, AppState>,
@@ -103,6 +107,10 @@ pub async fn check_agent_binaries() -> Vec<(String, bool)> {
 }
 
 /// Checks the runtime environment for a given agent.
+///
+/// # Errors
+///
+/// Returns an error string if the database operation fails.
 #[tauri::command]
 pub async fn check_environment(
     agent: String,
@@ -117,6 +125,10 @@ pub async fn check_environment(
 }
 
 /// Returns the list of detected/installed agents and their status.
+///
+/// # Errors
+///
+/// Returns an error string if the database operation fails.
 #[tauri::command]
 pub async fn get_installed_agents(state: State<'_, AppState>) -> Result<Vec<AgentStatus>, String> {
     let repo = SqliteAgentConfigRepo::new(state.db.clone());

@@ -8,6 +8,10 @@ use crate::{
 };
 
 /// Starts the embedded proxy server.
+///
+/// # Errors
+///
+/// Returns an error string if the database or HTTP operation fails.
 #[tauri::command]
 pub async fn start_proxy(
     _db_path: Option<String>,
@@ -35,8 +39,7 @@ pub async fn start_proxy(
 
     let home = std::env::var("HOME")
         .or_else(|_| std::env::var("USERPROFILE"))
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|_| std::path::PathBuf::from("."));
+        .map_or_else(|_| std::path::PathBuf::from("."), std::path::PathBuf::from);
     let db_path = home
         .join(".tokenfleet-ai")
         .join("token-fleet-switch")
@@ -64,6 +67,10 @@ pub async fn start_proxy(
 }
 
 /// Stops the embedded proxy server gracefully.
+///
+/// # Errors
+///
+/// Returns an error string if the database or HTTP operation fails.
 #[tauri::command]
 pub async fn stop_proxy(state: State<'_, AppState>) -> Result<bool, String> {
     let mut handle_lock = state
@@ -80,6 +87,10 @@ pub async fn stop_proxy(state: State<'_, AppState>) -> Result<bool, String> {
 }
 
 /// Returns the current embedded proxy server status.
+///
+/// # Errors
+///
+/// Returns an error string if the database or HTTP operation fails.
 #[tauri::command]
 pub async fn get_proxy_status(state: State<'_, AppState>) -> Result<ProxyStatus, String> {
     let running = {
@@ -112,8 +123,14 @@ pub async fn get_proxy_status(state: State<'_, AppState>) -> Result<ProxyStatus,
     {
         Ok(resp) => match resp.json::<serde_json::Value>().await {
             Ok(json) => {
-                let h = json["healthyChannels"].as_u64().unwrap_or(0) as u32;
-                let t = json["totalChannels"].as_u64().unwrap_or(0) as u32;
+                let h = json
+                    .get("healthyChannels")
+                    .and_then(serde_json::Value::as_u64)
+                    .unwrap_or(0) as u32;
+                let t = json
+                    .get("totalChannels")
+                    .and_then(serde_json::Value::as_u64)
+                    .unwrap_or(0) as u32;
                 (h, t)
             }
             Err(_) => (0, 0),
@@ -132,6 +149,10 @@ pub async fn get_proxy_status(state: State<'_, AppState>) -> Result<ProxyStatus,
 }
 
 /// Returns the status of CLI dependencies (tokenless, rtk).
+///
+/// # Errors
+///
+/// Returns an error string if the database or HTTP operation fails.
 #[tauri::command]
 pub async fn get_cli_deps_status(
     _state: State<'_, AppState>,
@@ -152,6 +173,10 @@ pub async fn get_cli_deps_status(
 }
 
 /// Checks and attempts to install CLI dependencies.
+///
+/// # Errors
+///
+/// Returns an error string if the database or HTTP operation fails.
 #[tauri::command]
 pub async fn download_cli_deps(state: State<'_, AppState>) -> Result<String, String> {
     state

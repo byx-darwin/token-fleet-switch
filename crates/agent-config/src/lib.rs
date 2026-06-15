@@ -302,7 +302,8 @@ pub fn aggregate_status(
     clippy::unwrap_used,
     clippy::unwrap_in_result,
     clippy::panic,
-    clippy::pedantic
+    clippy::pedantic,
+    reason = "test module relaxes production lint strictness"
 )]
 mod tests {
     use super::*;

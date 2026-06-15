@@ -18,6 +18,11 @@ use crate::{
 ///
 /// Initializes the `SQLite` database, agent manager, session scanner, and
 /// system tray. Registers all Tauri commands and starts the event loop.
+///
+/// # Panics
+///
+/// Panics if the Tauri runtime fails to start. This is an unrecoverable error
+/// because the application cannot function without the event loop.
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
@@ -65,14 +70,19 @@ pub fn run() {
 
             let admin_key_for_thread = admin_key.clone();
             let admin_url_for_thread = admin_base_url.clone();
-            let proxy_db_dir = db_dir.clone();
+            let proxy_db_path = {
+                let home = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default());
+                home.join(".tokenfleet-ai")
+                    .join("token-fleet-switch")
+                    .join("agent-proxy.db")
+            };
             std::thread::spawn(move || {
                 let rt = tokio::runtime::Builder::new_current_thread()
                     .enable_all()
                     .build()
                     .expect("tokio runtime for embedded server startup");
                 rt.block_on(async {
-                    let db_path = proxy_db_dir.join("agent-proxy.db");
+                    let db_path = proxy_db_path;
                     eprintln!("[embedded-server] auto-starting...");
                     match crate::embedded_server::start_embedded_server(&db_path).await {
                         Ok(handle) => {

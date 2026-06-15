@@ -7,6 +7,10 @@ use token_fleet_switch_storage::SqliteChannelRepo;
 use crate::{dtos::ProxyStatus, helpers::fetch_cost_report, state::AppState};
 
 /// Returns overall system health status including channel health and proxy state.
+///
+/// # Errors
+///
+/// Returns an error string if the database or HTTP operation fails.
 #[tauri::command]
 pub async fn get_health_status(state: State<'_, AppState>) -> Result<ProxyStatus, String> {
     let db_ok = state.db.get().is_ok();
@@ -45,6 +49,10 @@ pub async fn get_health_status(state: State<'_, AppState>) -> Result<ProxyStatus
 }
 
 /// Returns real-time cost snapshot for a project via Admin API.
+///
+/// # Errors
+///
+/// Returns an error string if the database or HTTP operation fails.
 #[tauri::command]
 pub async fn get_realtime_cost(
     project: String,
@@ -66,6 +74,10 @@ pub async fn get_realtime_cost(
 }
 
 /// Returns recent channel switch event logs via Admin API.
+///
+/// # Errors
+///
+/// Returns an error string if the database or HTTP operation fails.
 #[tauri::command]
 pub async fn get_switch_logs(
     limit: Option<u32>,

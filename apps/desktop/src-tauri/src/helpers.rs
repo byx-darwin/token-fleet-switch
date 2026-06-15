@@ -5,6 +5,7 @@ use token_fleet_switch_core::AgentType;
 use crate::{dtos::AdminCostAggregate, state::AppState};
 
 /// Parses a string to an [`AgentType`], returning [`AgentType::ClaudeCode`] on failure.
+#[must_use]
 pub fn parse_agent_type(s: &str) -> AgentType {
     match s.to_lowercase().as_str() {
         "cursor" => AgentType::Cursor,
@@ -24,6 +25,7 @@ pub fn parse_agent_type(s: &str) -> AgentType {
 }
 
 /// Returns a human-readable display name for an [`AgentType`].
+#[must_use]
 pub fn agent_type_display_name(at: AgentType) -> &'static str {
     match at {
         AgentType::ClaudeCode => "Claude Code",
@@ -44,7 +46,15 @@ pub fn agent_type_display_name(at: AgentType) -> &'static str {
 }
 
 /// Helper: fetches JSON from the Admin API.
-#[allow(dead_code)]
+///
+/// # Errors
+///
+/// Returns an error string on HTTP client build failure, network request failure,
+/// or JSON deserialization failure.
+#[allow(
+    dead_code,
+    reason = "admin_get is used via Tauri command registration but clippy does not detect this"
+)]
 pub async fn admin_get<T: serde::de::DeserializeOwned>(
     state: &AppState,
     path: &str,
@@ -65,11 +75,16 @@ pub async fn admin_get<T: serde::de::DeserializeOwned>(
 }
 
 /// Returns the local timezone offset in minutes east of UTC.
+#[must_use]
 pub fn local_tz_offset_minutes() -> i32 {
     chrono::Local::now().offset().local_minus_utc() / 60
 }
 
 /// Helper: fetches cost report aggregates from Admin API.
+///
+/// # Errors
+///
+/// Returns an error string on network request failure or JSON deserialization failure.
 pub async fn fetch_cost_report(
     state: &AppState,
     project: &str,
@@ -100,16 +115,18 @@ pub async fn fetch_cost_report(
 }
 
 /// Extracts the model name from a `group_key` like "project|model-name|2026-06".
+#[must_use]
 pub fn extract_model_from_key(key: &str) -> String {
     let parts: Vec<&str> = key.split('|').collect();
     if parts.len() >= 2 {
-        parts[1].to_string()
+        parts.get(1).map_or_else(String::new, |s| (*s).to_string())
     } else {
         key.to_string()
     }
 }
 
 /// Maps a `PascalCase` protocol name to the `snake_case` format used by agent-proxy-rust.
+#[must_use]
 pub fn protocol_pascal_to_snake(protocol: &str) -> String {
     match protocol {
         "AnthropicMessages" => "anthropic_messages".to_string(),
@@ -120,6 +137,7 @@ pub fn protocol_pascal_to_snake(protocol: &str) -> String {
 }
 
 /// Builds a settings-table key for agent config storage.
+#[must_use]
 pub fn agent_config_key(agent_type: &str, mode: &str, field: &str) -> String {
     if mode.is_empty() {
         format!("agent.{agent_type}.{field}")

@@ -100,7 +100,12 @@ pub async fn admin_auth_middleware(
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "test code uses expect/unwrap/panic for assertions"
+)]
 mod tests {
     use super::*;
 

@@ -13,6 +13,9 @@ use crate::{
 };
 
 /// Reads the current Claude Code `~/.claude/settings.json` configuration.
+///
+/// # Errors
+/// Returns an error string if the database or HTTP operation fails.
 #[tauri::command(rename_all = "camelCase")]
 pub async fn get_claude_current_settings(
     _state: State<'_, AppState>,
@@ -29,6 +32,9 @@ pub async fn get_claude_current_settings(
 }
 
 /// Applies proxy mode configuration to `~/.claude/settings.json`.
+///
+/// # Errors
+/// Returns an error string if the database or HTTP operation fails.
 #[tauri::command(rename_all = "camelCase")]
 pub async fn apply_proxy_config(
     model: String,
@@ -79,6 +85,9 @@ pub async fn apply_proxy_config(
 }
 
 /// Applies direct connect mode to `~/.claude/settings.json`.
+///
+/// # Errors
+/// Returns an error string if the database or HTTP operation fails.
 #[tauri::command(rename_all = "camelCase")]
 pub async fn apply_direct_config(
     channel_id: String,
@@ -107,11 +116,14 @@ pub async fn apply_direct_config(
         .map_err(|e| format!("Admin API: {e}"))?;
     let ch: serde_json::Value = ch_resp.json().await.map_err(|e| format!("JSON: {e}"))?;
 
-    let enabled = ch["enabled"].as_bool().unwrap_or(true);
+    let enabled = ch
+        .get("enabled")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(true);
     if !enabled {
         return Err(format!(
             "channel '{}' is disabled",
-            ch["name"].as_str().unwrap_or("unknown")
+            ch.get("name").and_then(|v| v.as_str()).unwrap_or("unknown")
         ));
     }
 
@@ -157,8 +169,9 @@ pub async fn apply_direct_config(
 
     let proto_snake = protocol_pascal_to_snake(binding_proto_name);
 
-    let channel_protocols: Vec<serde_json::Value> = ch["protocols"]
-        .as_str()
+    let channel_protocols: Vec<serde_json::Value> = ch
+        .get("protocols")
+        .and_then(|v| v.as_str())
         .and_then(|p| serde_json::from_str::<serde_json::Value>(p).ok())
         .and_then(|v| v.as_array().cloned())
         .unwrap_or_default();
@@ -171,9 +184,10 @@ pub async fn apply_direct_config(
         .unwrap_or_default();
 
     let full_base_url = if base_url.is_empty() {
-        let legacy = ch["baseUrl"]
-            .as_str()
-            .or_else(|| ch["url"].as_str())
+        let legacy = ch
+            .get("baseUrl")
+            .and_then(|v| v.as_str())
+            .or_else(|| ch.get("url").and_then(|v| v.as_str()))
             .unwrap_or("");
         format!("{legacy}{path}")
     } else {
@@ -208,6 +222,9 @@ pub async fn apply_direct_config(
 }
 
 /// Reads the current Codex `~/.codex/config.toml` configuration.
+///
+/// # Errors
+/// Returns an error string if the database or HTTP operation fails.
 #[tauri::command(rename_all = "camelCase")]
 pub async fn get_codex_config() -> Result<CodexCurrentConfig, String> {
     let home = std::env::var("HOME")
@@ -267,6 +284,9 @@ pub async fn get_codex_config() -> Result<CodexCurrentConfig, String> {
 }
 
 /// Applies Codex configuration to `~/.codex/`.
+///
+/// # Errors
+/// Returns an error string if the database or HTTP operation fails.
 #[tauri::command(rename_all = "camelCase")]
 pub async fn apply_codex_config(
     mode: String,
@@ -395,6 +415,9 @@ async fn sync_model_aliases(state: &AppState, aliases: &[serde_json::Value]) -> 
 }
 
 /// Fetch model aliases from the Admin API.
+///
+/// # Errors
+/// Returns an error string if the database or HTTP operation fails.
 #[tauri::command]
 pub async fn list_model_aliases(
     state: State<'_, AppState>,
@@ -413,6 +436,9 @@ pub async fn list_model_aliases(
 }
 
 /// Create or update a model alias via the Admin API.
+///
+/// # Errors
+/// Returns an error string if the database or HTTP operation fails.
 #[tauri::command(rename_all = "camelCase")]
 pub async fn create_model_alias(
     request: serde_json::Value,
@@ -434,6 +460,9 @@ pub async fn create_model_alias(
 }
 
 /// Delete a model alias by ID via the Admin API.
+///
+/// # Errors
+/// Returns an error string if the database or HTTP operation fails.
 #[tauri::command]
 pub async fn delete_model_alias(
     id: i64,

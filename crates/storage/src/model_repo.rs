@@ -24,7 +24,10 @@ impl SqliteModelRepo {
 
 #[async_trait]
 impl token_fleet_switch_core::Crud<Model> for SqliteModelRepo {
-    #[allow(clippy::cast_possible_wrap)]
+    #[allow(
+        clippy::cast_possible_wrap,
+        reason = "context_window u64 fits in i64 for typical values"
+    )]
     async fn create(&self, e: Model) -> Result<Model> {
         conn(&self.pool)?
             .execute(
@@ -60,7 +63,10 @@ impl token_fleet_switch_core::Crud<Model> for SqliteModelRepo {
             .transpose()
             .map_err(|e| CoreError::Storage(e.to_string()))
     }
-    #[allow(clippy::cast_possible_wrap)]
+    #[allow(
+        clippy::cast_possible_wrap,
+        reason = "context_window u64 fits in i64 for typical values"
+    )]
     async fn update(&self, e: Model) -> Result<Model> {
         conn(&self.pool)?
             .execute(
@@ -135,7 +141,10 @@ impl token_fleet_switch_core::ModelRepo for SqliteModelRepo {
     }
 }
 
-#[allow(clippy::cast_sign_loss)]
+#[allow(
+    clippy::cast_sign_loss,
+    reason = "context_window i64 from SQLite is non-negative in practice"
+)]
 fn row_to_model(row: &rusqlite::Row) -> std::result::Result<Model, rusqlite::Error> {
     let price_in: f64 = row.get(3)?;
     let price_out: f64 = row.get(4)?;
@@ -158,7 +167,12 @@ fn row_to_model(row: &rusqlite::Row) -> std::result::Result<Model, rusqlite::Err
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::unwrap_in_result, clippy::panic)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::unwrap_in_result,
+    clippy::panic,
+    reason = "test code uses unwrap for concise assertion failures"
+)]
 mod tests {
     use tempfile::TempDir;
     use token_fleet_switch_core::{Crud, ModelRepo};

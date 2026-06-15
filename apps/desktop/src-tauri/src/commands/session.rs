@@ -14,6 +14,10 @@ use uuid::Uuid;
 use crate::{dtos::SessionMessage, helpers::parse_agent_type, state::AppState};
 
 /// Scans the filesystem for agent session files.
+///
+/// # Errors
+///
+/// Returns an error string if the scan task panics, the scanner fails, or the DB operation fails.
 #[tauri::command(rename_all = "camelCase")]
 pub async fn scan_sessions(
     agent: Option<String>,
@@ -133,81 +137,76 @@ async fn generate_summaries_in_background(db: Arc<Pool<SqliteConnectionManager>>
     let base_url = "http://127.0.0.1:11837".to_string();
 
     for s in sessions {
-        if s.summary.is_empty() && s.message_count > 1 {
-            if let Ok(content) = std::fs::read_to_string(&s.file_path) {
-                let lines: Vec<&str> = content.lines().collect();
-                let msg_sample: Vec<String> = lines
-                    .iter()
-                    .take(10)
-                    .chain(lines.iter().rev().take(5))
-                    .filter_map(|l| {
-                        serde_json::from_str::<serde_json::Value>(l)
-                            .ok()
-                            .and_then(|v| {
-                                v.get("message")
-                                    .and_then(|m| m.get("content"))
-                                    .and_then(|c| {
-                                        c.as_str().or_else(|| {
-                                            c.get(0).and_then(|b| {
-                                                b.get("text").and_then(|t| t.as_str())
-                                            })
-                                        })
+        if s.summary.is_empty()
+            && s.message_count > 1
+            && let Ok(content) = std::fs::read_to_string(&s.file_path)
+        {
+            let lines: Vec<&str> = content.lines().collect();
+            let msg_sample: Vec<String> = lines
+                .iter()
+                .take(10)
+                .chain(lines.iter().rev().take(5))
+                .filter_map(|l| {
+                    serde_json::from_str::<serde_json::Value>(l)
+                        .ok()
+                        .and_then(|v| {
+                            v.get("message")
+                                .and_then(|m| m.get("content"))
+                                .and_then(|c| {
+                                    c.as_str().or_else(|| {
+                                        c.get(0)
+                                            .and_then(|b| b.get("text").and_then(|t| t.as_str()))
                                     })
-                                    .map(String::from)
-                            })
-                    })
-                    .filter(|s| !s.is_empty())
-                    .take(5)
-                    .collect();
-                if !msg_sample.is_empty() {
-                    let lang_hint = if summary_lang == "en" {
-                        "(in English)"
-                    } else {
-                        "(用中文)"
-                    };
-                    let prompt = format!(
-                        "Summarize this session in ONE short sentence {lang_hint}. State what was \
-                         done, not the topic:\n{}",
-                        msg_sample.join("\n")
-                    );
+                                })
+                                .map(String::from)
+                        })
+                })
+                .filter(|s| !s.is_empty())
+                .take(5)
+                .collect();
+            if !msg_sample.is_empty() {
+                let lang_hint = if summary_lang == "en" {
+                    "(in English)"
+                } else {
+                    "(用中文)"
+                };
+                let prompt = format!(
+                    "Summarize this session in ONE short sentence {lang_hint}. State what was \
+                     done, not the topic:\n{}",
+                    msg_sample.join("\n")
+                );
 
-                    if !proxy_token.is_empty() {
-                        let ai = AiClient::new();
-                        if let Ok(summary_text) = ai
-                            .chat(&base_url, &proxy_token, &summary_model, &prompt)
+                if !proxy_token.is_empty() {
+                    let ai = AiClient::new();
+                    if let Ok(summary_text) = ai
+                        .chat(&base_url, &proxy_token, &summary_model, &prompt)
+                        .await
+                        && !summary_text.is_empty()
+                    {
+                        let db_clone = db.clone();
+                        let sid = s.id;
+                        let summary = summary_text.clone();
+                        let _ = db_clone.get().ok().and_then(|c| {
+                            c.execute(
+                                "UPDATE sessions SET summary=?1 WHERE id=?2",
+                                r2d2_sqlite::rusqlite::params![summary, sid.to_string()],
+                            )
+                            .ok()
+                        });
+
+                        if let Ok(tag) = ai
+                            .classify(&base_url, &proxy_token, &summary_model, &summary_text)
                             .await
-                            && !summary_text.is_empty()
+                            && !tag.is_empty()
                         {
-                            let db_clone = db.clone();
-                            let sid = s.id;
-                            let summary = summary_text.clone();
+                            let tags_json = serde_json::to_string(&[&tag]).unwrap_or_default();
                             let _ = db_clone.get().ok().and_then(|c| {
                                 c.execute(
-                                    "UPDATE sessions SET summary=?1 WHERE id=?2",
-                                    r2d2_sqlite::rusqlite::params![summary, sid.to_string()],
+                                    "UPDATE sessions SET tags=?1 WHERE id=?2",
+                                    r2d2_sqlite::rusqlite::params![tags_json, sid.to_string()],
                                 )
                                 .ok()
                             });
-
-                            if let Ok(tag) = ai
-                                .classify(&base_url, &proxy_token, &summary_model, &summary_text)
-                                .await
-                            {
-                                if !tag.is_empty() {
-                                    let tags_json =
-                                        serde_json::to_string(&[&tag]).unwrap_or_default();
-                                    let _ = db_clone.get().ok().and_then(|c| {
-                                        c.execute(
-                                            "UPDATE sessions SET tags=?1 WHERE id=?2",
-                                            r2d2_sqlite::rusqlite::params![
-                                                tags_json,
-                                                sid.to_string()
-                                            ],
-                                        )
-                                        .ok()
-                                    });
-                                }
-                            }
                         }
                     }
                 }
@@ -256,10 +255,16 @@ impl AiClient {
         let status = resp.status();
         let json: serde_json::Value = resp.json().await.map_err(|e| format!("JSON error: {e}"))?;
         tracing::debug!("AI response status={status} body={json}");
-        if let Some(s) = json["choices"][0]["message"]["content"].as_str() {
+        if let Some(s) = json
+            .get("choices")
+            .and_then(|c| c.get(0))
+            .and_then(|c| c.get("message"))
+            .and_then(|m| m.get("content"))
+            .and_then(|c| c.as_str())
+        {
             return Ok(s.to_string());
         }
-        if let Some(arr) = json["content"].as_array() {
+        if let Some(arr) = json.get("content").and_then(|c| c.as_array()) {
             let texts: Vec<&str> = arr
                 .iter()
                 .filter_map(|b| b.get("text").and_then(|t| t.as_str()))
@@ -268,7 +273,7 @@ impl AiClient {
                 return Ok(texts.join(""));
             }
         }
-        if let Some(s) = json["content"].as_str() {
+        if let Some(s) = json.get("content").and_then(|c| c.as_str()) {
             return Ok(s.to_string());
         }
         Err(format!("no content in response: {json}"))
@@ -292,6 +297,9 @@ impl AiClient {
 }
 
 /// Searches sessions by keyword.
+///
+/// # Errors
+/// Returns an error string if the database search query fails.
 #[tauri::command]
 pub async fn search_sessions(
     query: String,
@@ -302,6 +310,10 @@ pub async fn search_sessions(
 }
 
 /// Returns messages for a session by reading the underlying `.jsonl` file.
+///
+/// # Errors
+/// Returns an error string if the session ID is invalid, the session is not found,
+/// the session file cannot be read, or the spawned blocking task panics.
 #[tauri::command(rename_all = "camelCase")]
 pub async fn get_session_messages(
     session_id: String,
@@ -352,67 +364,63 @@ pub async fn get_session_messages(
                         .take(5)
                         .collect::<Vec<_>>()
                         .join("\n");
-                    if !sample.is_empty() {
-                        if let Ok(conn) = db2.get() {
-                            let lang: String = conn
-                                .query_row(
-                                    "SELECT value FROM settings WHERE key='ai.summary_lang'",
-                                    [],
-                                    |r| r.get(0),
-                                )
-                                .unwrap_or_else(|_| "zh".into());
-                            let lang_hint = if lang == "en" {
-                                "(in English)"
-                            } else {
-                                "(用中文)"
-                            };
-                            let prompt = format!(
-                                "Summarize this session in ONE short sentence {lang_hint}. State \
-                                 what was done, not the topic:\n{sample}"
-                            );
-                            let base_url: String = conn
-                                .query_row(
-                                    "SELECT value FROM settings WHERE key='ai.base_url'",
-                                    [],
-                                    |r| r.get(0),
-                                )
-                                .unwrap_or_else(|_| "https://api.deepseek.com/anthropic".into());
-                            let api_key: String = conn
-                                .query_row(
-                                    "SELECT value FROM settings WHERE key='ai.api_key'",
-                                    [],
-                                    |r| r.get(0),
-                                )
-                                .unwrap_or_default();
-                            let model: String = conn
-                                .query_row(
-                                    "SELECT value FROM settings WHERE key='ai.default_model'",
-                                    [],
-                                    |r| r.get(0),
-                                )
-                                .unwrap_or_else(|_| "deepseek-chat".into());
-                            if !api_key.is_empty() {
-                                let ai = AiClient::new();
-                                if let Ok(s) = ai.chat(&base_url, &api_key, &model, &prompt).await {
-                                    let _ = conn.execute(
-                                        "UPDATE sessions SET summary=?1 WHERE id=?2",
-                                        r2d2_sqlite::rusqlite::params![s, sid2.to_string()],
-                                    );
-                                    tracing::info!("Lazy summary generated: {s}");
+                    if !sample.is_empty()
+                        && let Ok(conn) = db2.get()
+                    {
+                        let lang: String = conn
+                            .query_row(
+                                "SELECT value FROM settings WHERE key='ai.summary_lang'",
+                                [],
+                                |r| r.get(0),
+                            )
+                            .unwrap_or_else(|_| "zh".into());
+                        let lang_hint = if lang == "en" {
+                            "(in English)"
+                        } else {
+                            "(用中文)"
+                        };
+                        let prompt = format!(
+                            "Summarize this session in ONE short sentence {lang_hint}. State what \
+                             was done, not the topic:\n{sample}"
+                        );
+                        let base_url: String = conn
+                            .query_row(
+                                "SELECT value FROM settings WHERE key='ai.base_url'",
+                                [],
+                                |r| r.get(0),
+                            )
+                            .unwrap_or_else(|_| "https://api.deepseek.com/anthropic".into());
+                        let api_key: String = conn
+                            .query_row(
+                                "SELECT value FROM settings WHERE key='ai.api_key'",
+                                [],
+                                |r| r.get(0),
+                            )
+                            .unwrap_or_default();
+                        let model: String = conn
+                            .query_row(
+                                "SELECT value FROM settings WHERE key='ai.default_model'",
+                                [],
+                                |r| r.get(0),
+                            )
+                            .unwrap_or_else(|_| "deepseek-chat".into());
+                        if !api_key.is_empty() {
+                            let ai = AiClient::new();
+                            if let Ok(s) = ai.chat(&base_url, &api_key, &model, &prompt).await {
+                                let _ = conn.execute(
+                                    "UPDATE sessions SET summary=?1 WHERE id=?2",
+                                    r2d2_sqlite::rusqlite::params![s, sid2.to_string()],
+                                );
+                                tracing::info!("Lazy summary generated: {s}");
 
-                                    if let Ok(tag) =
-                                        ai.classify(&base_url, &api_key, &model, &s).await
-                                    {
-                                        let tags_json = serde_json::to_string(&[&tag])
-                                            .unwrap_or_else(|_| "[]".to_string());
-                                        let _ = conn.execute(
-                                            "UPDATE sessions SET tags=?1 WHERE id=?2",
-                                            r2d2_sqlite::rusqlite::params![
-                                                tags_json,
-                                                sid2.to_string()
-                                            ],
-                                        );
-                                    }
+                                if let Ok(tag) = ai.classify(&base_url, &api_key, &model, &s).await
+                                {
+                                    let tags_json = serde_json::to_string(&[&tag])
+                                        .unwrap_or_else(|_| "[]".to_string());
+                                    let _ = conn.execute(
+                                        "UPDATE sessions SET tags=?1 WHERE id=?2",
+                                        r2d2_sqlite::rusqlite::params![tags_json, sid2.to_string()],
+                                    );
                                 }
                             }
                         }
@@ -477,6 +485,9 @@ pub async fn get_session_messages(
 }
 
 /// Deletes session records by ID.
+///
+/// # Errors
+/// Returns an error string if an ID is invalid or a database operation fails.
 #[tauri::command]
 pub async fn delete_sessions(ids: Vec<String>, state: State<'_, AppState>) -> Result<bool, String> {
     let repo = SqliteSessionMetaRepo::new(state.db.clone());
@@ -491,6 +502,10 @@ pub async fn delete_sessions(ids: Vec<String>, state: State<'_, AppState>) -> Re
 }
 
 /// Opens a terminal and resumes a Claude Code session.
+///
+/// # Errors
+/// Returns an error string if the session ID is invalid, the session is not found,
+/// the agent type is not supported, or the clipboard operation fails.
 #[tauri::command]
 pub async fn resume_session(
     session_id: String,

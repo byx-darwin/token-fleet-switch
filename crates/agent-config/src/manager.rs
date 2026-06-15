@@ -31,7 +31,10 @@ pub struct InstallConfig {
     pub global: bool,
 }
 
-#[allow(clippy::derivable_impls)]
+#[allow(
+    clippy::derivable_impls,
+    reason = "explicit Default provides better documentation of the default global flag value"
+)]
 impl Default for InstallConfig {
     fn default() -> Self {
         Self { global: false }
@@ -274,7 +277,12 @@ impl AgentManager {
     ///
     /// Returns [`AgentConfigError::HookInstallError`] if the command fails
     /// with a non-zero exit status.
-    #[allow(clippy::unused_async, clippy::disallowed_types)]
+    #[allow(
+        clippy::unused_async,
+        clippy::disallowed_types,
+        reason = "async required by Tauri command trait; std::process::Command used for sync hook \
+                  installation"
+    )]
     pub async fn install_hooks(
         &self,
         agent: AgentType,
@@ -513,7 +521,9 @@ async fn fetch_latest_tag(name: &str) -> Option<String> {
         .ok()?;
     let body = String::from_utf8_lossy(&output.stdout);
     let json: serde_json::Value = serde_json::from_str(&body).ok()?;
-    json["tag_name"].as_str().map(String::from)
+    json.get("tag_name")
+        .and_then(|v| v.as_str())
+        .map(String::from)
 }
 
 /// Fetches the latest release tag for a binary, returning a typed error.
@@ -740,7 +750,9 @@ impl AgentManager {
     clippy::unwrap_used,
     clippy::unwrap_in_result,
     clippy::panic,
-    clippy::pedantic
+    clippy::pedantic,
+    clippy::expect_used,
+    reason = "test module relaxes production lint strictness"
 )]
 mod tests {
     use super::*;
@@ -758,7 +770,10 @@ mod tests {
     fn test_agent_manager_default_is_same_as_new() {
         // Default and new() should be equivalent
         let mgr1 = AgentManager::new();
-        #[allow(clippy::default_constructed_unit_structs)]
+        #[allow(
+            clippy::default_constructed_unit_structs,
+            reason = "explicitly test that Default and new() produce equivalent state"
+        )]
         let mgr2 = AgentManager::default();
         // Both are zero-size types, so this is trivially true
         let _ = (mgr1, mgr2);
@@ -909,12 +924,13 @@ mod tests {
         ];
         for i in 0..agents.len() {
             for j in (i + 1)..agents.len() {
-                let root_i = mgr.get_project_root(agents[i]).unwrap();
-                let root_j = mgr.get_project_root(agents[j]).unwrap();
+                let agent_i = agents.get(i).expect("i in bounds");
+                let agent_j = agents.get(j).expect("j in bounds");
+                let root_i = mgr.get_project_root(*agent_i).unwrap();
+                let root_j = mgr.get_project_root(*agent_j).unwrap();
                 assert_ne!(
                     root_i, root_j,
-                    "agents {:?} and {:?} share the same project root: {root_i:?}",
-                    agents[i], agents[j]
+                    "agents {agent_i:?} and {agent_j:?} share the same project root: {root_i:?}",
                 );
             }
         }

@@ -15,6 +15,10 @@ use crate::{
 };
 
 /// Returns an aggregated project cost report via Admin API.
+///
+/// # Errors
+///
+/// Returns an error string if the database or HTTP operation fails.
 #[tauri::command]
 pub async fn get_project_report(
     project: String,
@@ -127,6 +131,10 @@ pub async fn get_project_report(
 }
 
 /// Returns compression savings for a project via Admin API.
+///
+/// # Errors
+///
+/// Returns an error string if the database or HTTP operation fails.
 #[tauri::command]
 pub async fn get_compression_savings(
     project: String,
@@ -185,6 +193,10 @@ pub async fn get_compression_savings(
 }
 
 /// Returns individual cost records for a specific model in a project via Admin API.
+///
+/// # Errors
+///
+/// Returns an error string if the database or HTTP operation fails.
 #[tauri::command(rename_all = "camelCase")]
 pub async fn get_model_cost_records(
     project: String,
@@ -234,6 +246,10 @@ pub async fn get_model_cost_records(
 }
 
 /// Returns a cost trend (hourly or daily) for a project via Admin API.
+///
+/// # Errors
+///
+/// Returns an error string if the database or HTTP operation fails.
 #[tauri::command]
 pub async fn get_cost_trend(
     project: String,
@@ -308,6 +324,10 @@ pub async fn get_cost_trend(
 }
 
 /// Lists distinct project paths that have cost records via Admin API.
+///
+/// # Errors
+///
+/// Returns an error string if the database or HTTP operation fails.
 #[tauri::command]
 pub async fn list_projects(state: State<'_, AppState>) -> Result<Vec<String>, String> {
     let url = format!("{}/admin/projects", state.admin_base_url);
@@ -324,6 +344,10 @@ pub async fn list_projects(state: State<'_, AppState>) -> Result<Vec<String>, St
 }
 
 /// Prunes cost records older than N days via Admin API.
+///
+/// # Errors
+///
+/// Returns an error string if the database or HTTP operation fails.
 #[tauri::command]
 pub async fn prune_cost_records(
     older_than_days: u32,
@@ -341,10 +365,17 @@ pub async fn prune_cost_records(
         .json()
         .await
         .map_err(|e| format!("JSON parse: {e}"))?;
-    Ok(resp["deleted"].as_u64().unwrap_or(0))
+    Ok(resp
+        .get("deleted")
+        .and_then(serde_json::Value::as_u64)
+        .unwrap_or(0))
 }
 
 /// Returns the proxy auth token from local DB (saved by `apply_proxy_config`).
+///
+/// # Errors
+///
+/// Returns an error string if the database or HTTP operation fails.
 #[tauri::command]
 pub async fn get_proxy_auth_token(state: State<'_, AppState>) -> Result<String, String> {
     let conn = state.db.get().map_err(|e| e.to_string())?;
@@ -365,6 +396,10 @@ pub async fn get_proxy_auth_token(state: State<'_, AppState>) -> Result<String, 
 }
 
 /// Returns DB info for Settings About section.
+///
+/// # Errors
+///
+/// Returns an error string if the database or HTTP operation fails.
 #[tauri::command]
 pub async fn get_db_info(_state: State<'_, AppState>) -> Result<serde_json::Value, String> {
     let home = std::env::var("HOME").unwrap_or_default();
@@ -375,6 +410,10 @@ pub async fn get_db_info(_state: State<'_, AppState>) -> Result<serde_json::Valu
 }
 
 /// Tests the AI connection with a minimal request.
+///
+/// # Errors
+///
+/// Returns an error string if the database or HTTP operation fails.
 #[tauri::command(rename_all = "camelCase")]
 pub async fn test_ai_connection(
     base_url: String,

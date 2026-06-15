@@ -152,7 +152,10 @@ impl token_fleet_switch_core::SwitchLogRepo for SqliteSwitchLogRepo {
     clippy::unwrap_used,
     clippy::unwrap_in_result,
     clippy::panic,
-    clippy::pedantic
+    clippy::expect_used,
+    clippy::pedantic,
+    reason = "test code uses unwrap/expect for concise assertion failures; pedantic rules relaxed \
+              for test clarity"
 )]
 mod tests {
     use chrono::{Duration, Utc};
@@ -237,9 +240,18 @@ mod tests {
         let recent = repo.list_recent(10).await.unwrap();
         assert_eq!(recent.len(), 3);
         // Newest first
-        assert_eq!(recent[0].reason, "third");
-        assert_eq!(recent[1].reason, "second");
-        assert_eq!(recent[2].reason, "first");
+        assert_eq!(
+            recent.first().expect("should have first entry").reason,
+            "third"
+        );
+        assert_eq!(
+            recent.get(1).expect("should have second entry").reason,
+            "second"
+        );
+        assert_eq!(
+            recent.get(2).expect("should have third entry").reason,
+            "first"
+        );
     }
 
     #[tokio::test]
@@ -256,8 +268,14 @@ mod tests {
         let recent = repo.list_recent(3).await.unwrap();
         assert_eq!(recent.len(), 3);
         // Should be the 3 newest
-        assert_eq!(recent[0].reason, "log_4");
-        assert_eq!(recent[2].reason, "log_2");
+        assert_eq!(
+            recent.first().expect("should have first entry").reason,
+            "log_4"
+        );
+        assert_eq!(
+            recent.get(2).expect("should have third entry").reason,
+            "log_2"
+        );
     }
 
     // ── list_by_channel tests ──────────────────────────────────────────
@@ -297,7 +315,10 @@ mod tests {
         // ch_a appears as from_channel_id in log1 only
         let by_a = repo.list_by_channel(ch_a).await.unwrap();
         assert_eq!(by_a.len(), 1);
-        assert_eq!(by_a[0].reason, "switch_ab");
+        assert_eq!(
+            by_a.first().expect("should have first entry").reason,
+            "switch_ab"
+        );
 
         // ch_b appears in both logs (as to in log1, as from in log2)
         let by_b = repo.list_by_channel(ch_b).await.unwrap();
@@ -306,7 +327,10 @@ mod tests {
         // ch_c appears as to_channel_id in log2 only
         let by_c = repo.list_by_channel(ch_c).await.unwrap();
         assert_eq!(by_c.len(), 1);
-        assert_eq!(by_c[0].reason, "switch_bc");
+        assert_eq!(
+            by_c.first().expect("should have first entry").reason,
+            "switch_bc"
+        );
     }
 
     #[tokio::test]

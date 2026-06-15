@@ -58,7 +58,10 @@ pub fn write_codex_direct(
 /// command handlers via `spawn_blocking`-equivalent contexts. The
 /// `disallowed_methods` lint flags `std::fs` in favour of `tokio::fs`,
 /// but these functions are not async and do not block a runtime thread.
-#[allow(clippy::disallowed_methods)]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "sync fs helpers called from spawn_blocking-equivalent contexts"
+)]
 fn write_auth_json(codex_dir: &Path, api_key: &str) -> Result<(), String> {
     let auth_path = codex_dir.join("auth.json");
     std::fs::create_dir_all(codex_dir)
@@ -85,7 +88,10 @@ fn write_auth_json(codex_dir: &Path, api_key: &str) -> Result<(), String> {
 ///
 /// Returns `Err` with a human-readable message if the existing config
 /// cannot be parsed, or the merged TOML cannot be serialized/written.
-#[allow(clippy::disallowed_methods)]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "sync fs helpers called from spawn_blocking-equivalent contexts"
+)]
 fn write_config_toml(
     codex_dir: &Path,
     base_url: &str,
@@ -160,7 +166,9 @@ fn write_config_toml(
     clippy::disallowed_methods,
     clippy::unused_async,
     clippy::missing_errors_doc,
-    clippy::needless_raw_string_hashes
+    clippy::needless_raw_string_hashes,
+    clippy::indexing_slicing,
+    reason = "test module relaxes production lint strictness"
 )]
 mod tests {
     use std::path::PathBuf;

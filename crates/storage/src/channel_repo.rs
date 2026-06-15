@@ -19,7 +19,10 @@ fn protocol_to_str(p: Protocol) -> &'static str {
     }
 }
 
-#[allow(clippy::match_same_arms)]
+#[allow(
+    clippy::match_same_arms,
+    reason = "unknown values gracefully degrade to the default protocol"
+)]
 fn str_to_protocol(s: &str) -> Protocol {
     match s {
         "AnthropicMessages" => Protocol::AnthropicMessages,
@@ -36,7 +39,10 @@ fn billing_type_to_str(b: BillingType) -> &'static str {
     }
 }
 
-#[allow(clippy::match_same_arms)]
+#[allow(
+    clippy::match_same_arms,
+    reason = "unknown values gracefully degrade to the default billing type"
+)]
 fn str_to_billing_type(s: &str) -> BillingType {
     match s {
         "FlatFee" => BillingType::FlatFee,
@@ -54,7 +60,10 @@ fn health_status_to_str(h: HealthStatus) -> &'static str {
     }
 }
 
-#[allow(clippy::match_same_arms)]
+#[allow(
+    clippy::match_same_arms,
+    reason = "unknown values gracefully degrade to the default health status"
+)]
 fn str_to_health_status(s: &str) -> HealthStatus {
     match s {
         "Healthy" => HealthStatus::Healthy,
@@ -72,7 +81,10 @@ fn quota_policy_to_str(q: QuotaPolicy) -> &'static str {
     }
 }
 
-#[allow(clippy::match_same_arms)]
+#[allow(
+    clippy::match_same_arms,
+    reason = "unknown values gracefully degrade to the default quota policy"
+)]
 fn str_to_quota_policy(s: &str) -> QuotaPolicy {
     match s {
         "FallbackToMetered" => QuotaPolicy::FallbackToMetered,
@@ -99,7 +111,10 @@ impl SqliteChannelRepo {
 
 #[async_trait]
 impl token_fleet_switch_core::Crud<Channel> for SqliteChannelRepo {
-    #[allow(clippy::cast_possible_wrap)]
+    #[allow(
+        clippy::cast_possible_wrap,
+        reason = "u32 priority fits in i64; bool enabled is 0 or 1"
+    )]
     async fn create(&self, e: Channel) -> Result<Channel> {
         conn(&self.pool)?
             .execute(
@@ -144,7 +159,10 @@ impl token_fleet_switch_core::Crud<Channel> for SqliteChannelRepo {
             .transpose()
             .map_err(|e| CoreError::Storage(e.to_string()))
     }
-    #[allow(clippy::cast_possible_wrap)]
+    #[allow(
+        clippy::cast_possible_wrap,
+        reason = "u32 priority fits in i64; bool enabled is 0 or 1"
+    )]
     async fn update(&self, e: Channel) -> Result<Channel> {
         conn(&self.pool)?
             .execute(
@@ -236,7 +254,11 @@ impl token_fleet_switch_core::ChannelRepo for SqliteChannelRepo {
         tx.commit().map_err(|e| CoreError::Storage(e.to_string()))?;
         Ok(())
     }
-    #[allow(clippy::cast_sign_loss, clippy::cast_possible_truncation)]
+    #[allow(
+        clippy::cast_sign_loss,
+        clippy::cast_possible_truncation,
+        reason = "COUNT(*) returns non-negative, fits in u32"
+    )]
     async fn count_enabled_by_model(&self, model_id: uuid::Uuid) -> Result<u32> {
         let c = conn(&self.pool)?;
         let count: i64 = c
@@ -251,7 +273,11 @@ impl token_fleet_switch_core::ChannelRepo for SqliteChannelRepo {
     }
 }
 
-#[allow(clippy::cast_sign_loss, clippy::cast_possible_truncation)]
+#[allow(
+    clippy::cast_sign_loss,
+    clippy::cast_possible_truncation,
+    reason = "i64 values from SQLite are known non-negative and within u32/u64 range"
+)]
 fn row_to_channel(row: &rusqlite::Row) -> std::result::Result<Channel, rusqlite::Error> {
     let cooldown: Option<String> = row.get(10)?;
     let quota: Option<i64> = row.get(12)?;
@@ -278,7 +304,13 @@ fn row_to_channel(row: &rusqlite::Row) -> std::result::Result<Channel, rusqlite:
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::unwrap_in_result, clippy::panic)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::unwrap_in_result,
+    clippy::panic,
+    clippy::expect_used,
+    reason = "test code uses unwrap/expect for concise assertion failures"
+)]
 mod tests {
     use tempfile::TempDir;
     use token_fleet_switch_core::{ChannelRepo, Crud};
@@ -377,9 +409,27 @@ mod tests {
         }
         let chain = repo.list_chain(mid).await.unwrap();
         assert_eq!(chain.len(), 3);
-        assert_eq!(chain[0].priority, 1);
-        assert_eq!(chain[1].priority, 2);
-        assert_eq!(chain[2].priority, 3);
+        assert_eq!(
+            chain
+                .first()
+                .expect("should have first chain element")
+                .priority,
+            1
+        );
+        assert_eq!(
+            chain
+                .get(1)
+                .expect("should have second chain element")
+                .priority,
+            2
+        );
+        assert_eq!(
+            chain
+                .get(2)
+                .expect("should have third chain element")
+                .priority,
+            3
+        );
     }
 
     #[tokio::test]

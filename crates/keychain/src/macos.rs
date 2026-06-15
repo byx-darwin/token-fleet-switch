@@ -1,5 +1,10 @@
 //! macOS Keychain integration via security-framework.
-#![allow(clippy::disallowed_methods, clippy::unused_async)]
+#![allow(
+    clippy::disallowed_methods,
+    clippy::unused_async,
+    reason = "FFI calls to macOS Security framework are required; async signatures match the \
+              KeychainRepo trait"
+)]
 
 use secrecy::{ExposeSecret, SecretString};
 use token_fleet_switch_core::{CoreError, Result};

@@ -9,7 +9,10 @@ use token_fleet_switch_core::session_scanner::SessionScanner;
 
 /// Shared application state managed by Tauri.
 #[derive(Debug)]
-#[allow(missing_debug_implementations)]
+#[allow(
+    missing_debug_implementations,
+    reason = "DataCache contains Mutex which cannot implement Debug"
+)]
 pub struct AppState {
     /// `SQLite` connection pool.
     pub db: Arc<Pool<SqliteConnectionManager>>,
@@ -46,6 +49,10 @@ impl DataCache {
     const TTL: std::time::Duration = std::time::Duration::from_secs(30);
 
     /// Returns the cached providers JSON if valid and not expired.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the providers cache mutex is poisoned.
     pub fn get_providers_json(&self) -> Option<serde_json::Value> {
         self.providers_json.lock().unwrap().as_ref().and_then(|e| {
             if e.1.elapsed() < Self::TTL && !is_cache_empty(&e.0) {
@@ -56,14 +63,26 @@ impl DataCache {
         })
     }
     /// Stores a JSON value in the providers cache.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the providers cache mutex is poisoned.
     pub fn set_providers_json(&self, v: serde_json::Value) {
         *self.providers_json.lock().unwrap() = Some((v, std::time::Instant::now()));
     }
     /// Clears the providers cache.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the providers cache mutex is poisoned.
     pub fn invalidate_providers_cache(&self) {
         *self.providers_json.lock().unwrap() = None;
     }
     /// Returns the cached channels JSON if valid and not expired.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the channels cache mutex is poisoned.
     pub fn get_channels_json(&self) -> Option<serde_json::Value> {
         self.channels_json.lock().unwrap().as_ref().and_then(|e| {
             if e.1.elapsed() < Self::TTL && !is_cache_empty(&e.0) {
@@ -74,10 +93,18 @@ impl DataCache {
         })
     }
     /// Stores a JSON value in the channels cache.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the channels cache mutex is poisoned.
     pub fn set_channels_json(&self, v: serde_json::Value) {
         *self.channels_json.lock().unwrap() = Some((v, std::time::Instant::now()));
     }
     /// Clears the channels cache.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the channels cache mutex is poisoned.
     pub fn invalidate_channels_cache(&self) {
         *self.channels_json.lock().unwrap() = None;
     }

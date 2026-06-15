@@ -195,7 +195,11 @@ pub struct AdminCostAggregate {
 /// This endpoint returns camelCase (`CompressionSavingsReport` uses `rename_all`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[allow(clippy::struct_field_names)]
+#[allow(
+    clippy::struct_field_names,
+    reason = "these DTO field names mirror the JSON schema from agent-proxy to ensure consistent \
+              serialization"
+)]
 pub struct AdminCompressionSavings {
     /// Schema compression savings.
     pub schema_saved_tokens: i64,

@@ -97,7 +97,12 @@ fn row_to_provider(row: &rusqlite::Row) -> std::result::Result<Provider, rusqlit
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::unwrap_in_result, clippy::panic)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::unwrap_in_result,
+    clippy::panic,
+    reason = "test code uses unwrap for concise assertion failures"
+)]
 mod tests {
     use tempfile::TempDir;
     use token_fleet_switch_core::{Crud, ProviderRepo};

@@ -12,6 +12,10 @@ use crate::{
 };
 
 /// Lists all AI model providers via Admin API.
+///
+/// # Errors
+///
+/// Returns an error string if the Admin API is unreachable or returns invalid JSON.
 #[tauri::command]
 pub async fn list_providers(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
     if let Some(cached) = state.data_cache.get_providers_json() {
@@ -31,6 +35,10 @@ pub async fn list_providers(state: State<'_, AppState>) -> Result<serde_json::Va
 }
 
 /// Creates a new AI model provider via Admin API.
+///
+/// # Errors
+///
+/// Returns an error string if the Admin API operation fails or returns invalid JSON.
 #[tauri::command]
 pub async fn create_provider(
     name: String,
@@ -50,6 +58,10 @@ pub async fn create_provider(
 }
 
 /// Deletes a provider by ID via Admin API.
+///
+/// # Errors
+///
+/// Returns an error string if the Admin API operation fails.
 #[tauri::command]
 pub async fn delete_provider(id: String, state: State<'_, AppState>) -> Result<bool, String> {
     let url = format!("{}/admin/providers/{id}", state.admin_base_url);
@@ -65,6 +77,10 @@ pub async fn delete_provider(id: String, state: State<'_, AppState>) -> Result<b
 }
 
 /// Creates a new AI model under a provider via Admin API.
+///
+/// # Errors
+///
+/// Returns an error string if the Admin API operation fails or returns invalid JSON.
 #[tauri::command(rename_all = "camelCase")]
 pub async fn create_model(
     client_name: String,
@@ -93,6 +109,10 @@ pub async fn create_model(
 }
 
 /// Deletes a model by ID via Admin API.
+///
+/// # Errors
+///
+/// Returns an error string if the Admin API operation fails.
 #[tauri::command]
 pub async fn delete_model(id: String, state: State<'_, AppState>) -> Result<bool, String> {
     let url = format!("{}/admin/models/{id}", state.admin_base_url);
@@ -107,6 +127,10 @@ pub async fn delete_model(id: String, state: State<'_, AppState>) -> Result<bool
 }
 
 /// Lists AI models via Admin API, optionally filtered by provider.
+///
+/// # Errors
+///
+/// Returns an error string if the Admin API is unreachable or returns invalid JSON.
 #[tauri::command(rename_all = "camelCase")]
 pub async fn list_models(
     provider_id: Option<String>,
@@ -190,6 +214,10 @@ pub async fn list_models(
 }
 
 /// Lists channels via Admin API, optionally filtered by model.
+///
+/// # Errors
+///
+/// Returns an error string if the Admin API is unreachable or returns invalid JSON.
 #[tauri::command]
 pub async fn list_channels(
     model_id: Option<String>,
@@ -219,8 +247,16 @@ pub async fn list_channels(
 }
 
 /// Creates a new channel via Admin API.
+///
+/// # Errors
+///
+/// Returns an error string if the Admin API operation fails or returns invalid JSON.
 #[tauri::command]
-#[allow(unused_variables)]
+#[allow(
+    unused_variables,
+    reason = "Tauri command signatures must match the frontend contract; some parameters are \
+              required by the framework"
+)]
 pub async fn create_channel(
     model_id: String,
     name: String,
@@ -257,8 +293,15 @@ pub async fn create_channel(
 }
 
 /// Updates an existing channel's configuration.
+///
+/// # Errors
+///
+/// Returns an error string if the Admin API operation fails or returns invalid JSON.
 #[tauri::command(rename_all = "camelCase")]
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Tauri command parameters mirror the frontend contract and cannot be reduced"
+)]
 pub async fn update_channel(
     id: String,
     name: Option<String>,
@@ -321,6 +364,10 @@ pub async fn update_channel(
 }
 
 /// Deletes a channel by ID via Admin API.
+///
+/// # Errors
+///
+/// Returns an error string if the Admin API operation fails.
 #[tauri::command]
 pub async fn delete_channel(id: String, state: State<'_, AppState>) -> Result<bool, String> {
     let url = format!("{}/admin/channels/{id}", state.admin_base_url);
@@ -336,6 +383,10 @@ pub async fn delete_channel(id: String, state: State<'_, AppState>) -> Result<bo
 }
 
 /// Reorders channels via Admin API (batch priority update).
+///
+/// # Errors
+///
+/// Returns an error string if the Admin API operation fails.
 #[tauri::command(rename_all = "camelCase")]
 pub async fn reorder_channels(
     _model_id: String,
@@ -359,6 +410,10 @@ pub async fn reorder_channels(
 }
 
 /// Lists all channel-model bindings, or filtered by channel.
+///
+/// # Errors
+///
+/// Returns an error string if the Admin API operation fails or returns invalid JSON.
 #[tauri::command]
 pub async fn list_channel_models(
     channel_id: Option<String>,
@@ -446,6 +501,10 @@ pub async fn list_channel_models(
 }
 
 /// Updates a channel-model binding via Admin API.
+///
+/// # Errors
+///
+/// Returns an error string if the Admin API operation fails or returns invalid JSON.
 #[tauri::command(rename_all = "camelCase")]
 pub async fn update_channel_model(
     channel_id: String,
@@ -479,6 +538,10 @@ pub async fn update_channel_model(
 }
 
 /// Deletes a channel-model binding via Admin API.
+///
+/// # Errors
+///
+/// Returns an error string if the Admin API operation fails.
 #[tauri::command(rename_all = "camelCase")]
 pub async fn delete_channel_model(
     channel_id: String,
@@ -500,6 +563,10 @@ pub async fn delete_channel_model(
 }
 
 /// Creates a new channel-model binding via Admin API.
+///
+/// # Errors
+///
+/// Returns an error string if the Admin API operation fails or returns invalid JSON.
 #[tauri::command(rename_all = "camelCase")]
 pub async fn create_channel_model(
     channel_id: String,
@@ -532,6 +599,10 @@ pub async fn create_channel_model(
 }
 
 /// Tests connectivity to a channel's upstream API by sending an actual HTTP request.
+///
+/// # Errors
+///
+/// Returns an error string if the connection test HTTP request fails or times out.
 #[tauri::command(rename_all = "camelCase")]
 pub async fn test_channel_connection(
     id: String,

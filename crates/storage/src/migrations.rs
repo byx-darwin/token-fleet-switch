@@ -1,7 +1,11 @@
 //! Schema migration — runs numbered SQL scripts on startup.
 //!
 //! `usize` → `i32` casts are safe because migration count is bounded.
-#![allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    reason = "migration count is bounded; usize-to-i32 casts are safe"
+)]
 
 use rusqlite::Connection;
 

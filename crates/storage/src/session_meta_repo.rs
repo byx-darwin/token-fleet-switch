@@ -1,4 +1,8 @@
-#![allow(clippy::cast_sign_loss, clippy::cast_possible_wrap)]
+#![allow(
+    clippy::cast_sign_loss,
+    clippy::cast_possible_wrap,
+    reason = "u64-to-i64 casts are safe for message_count/total_tokens which fit in i64 range"
+)]
 use std::{path::PathBuf, sync::Arc};
 
 use async_trait::async_trait;
@@ -266,7 +270,13 @@ fn row_to_session_meta(row: &rusqlite::Row) -> std::result::Result<SessionMeta, 
 // ── Tests ───────────────────────────────────────────────────────────────
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::unwrap_in_result, clippy::panic)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::unwrap_in_result,
+    clippy::panic,
+    clippy::expect_used,
+    reason = "test code uses unwrap/expect for concise assertion failures"
+)]
 mod tests {
     use tempfile::TempDir;
     use uuid::Uuid;
@@ -384,7 +394,10 @@ mod tests {
 
         let results = repo.search("payment", 50).await.unwrap();
         assert_eq!(results.len(), 1);
-        assert_eq!(results[0].title, "fix payment bug");
+        assert_eq!(
+            results.first().expect("should have first result").title,
+            "fix payment bug"
+        );
     }
 
     #[tokio::test]

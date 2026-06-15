@@ -205,7 +205,13 @@ fn row_to_agent_config(row: &rusqlite::Row) -> std::result::Result<AgentConfig, 
 // ── Tests ───────────────────────────────────────────────────────────────
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::unwrap_in_result, clippy::panic)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::unwrap_in_result,
+    clippy::panic,
+    clippy::expect_used,
+    reason = "test code uses unwrap/expect for concise assertion failures"
+)]
 mod tests {
     use tempfile::TempDir;
     use uuid::Uuid;
@@ -249,7 +255,14 @@ mod tests {
         assert_eq!(created.project_path, "/project/a");
         assert!(created.hooks_installed);
         assert_eq!(created.model_mapping.len(), 1);
-        assert_eq!(created.model_mapping[0].client_model, "claude-sonnet");
+        assert_eq!(
+            created
+                .model_mapping
+                .first()
+                .expect("should have first model mapping")
+                .client_model,
+            "claude-sonnet"
+        );
 
         let found = repo.find_by_id(created.id).await.unwrap().unwrap();
         assert_eq!(found.project_path, "/project/a");

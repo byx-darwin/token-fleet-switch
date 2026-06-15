@@ -14,7 +14,9 @@
 #![allow(
     clippy::disallowed_methods,
     clippy::disallowed_types,
-    clippy::expect_used
+    clippy::expect_used,
+    reason = "low-level file I/O and system commands required for cryptographic key storage; \
+              expect is used only for constant assertions"
 )]
 
 use std::path::{Path, PathBuf};
@@ -220,8 +222,9 @@ fn machine_id_bytes() -> Vec<u8> {
             && let Some(line) = s.lines().find(|l| l.contains("IOPlatformUUID"))
             && let Some(start) = line.find('"').map(|i| i + 1)
             && let Some(end) = line.rfind('"')
+            && let Some(bytes) = line.as_bytes().get(start..end)
         {
-            return line.as_bytes()[start..end].to_vec();
+            return bytes.to_vec();
         }
     }
     // Last resort: random bytes (keys are non-portable but still secure)
@@ -281,7 +284,12 @@ fn decrypt(key: &ring::aead::LessSafeKey, ciphertext: &[u8]) -> Result<Vec<u8>> 
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "unwrap, expect, and panic are acceptable in test code"
+)]
 mod tests {
     use tempfile::TempDir;
 

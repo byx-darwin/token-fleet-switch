@@ -58,7 +58,10 @@ pub fn get_config_paths(agent: AgentType) -> Vec<PathBuf> {
     clippy::unwrap_used,
     clippy::unwrap_in_result,
     clippy::panic,
-    clippy::pedantic
+    clippy::pedantic,
+    clippy::expect_used,
+    clippy::get_first,
+    reason = "test module relaxes production lint strictness"
 )]
 mod tests {
     use super::*;
@@ -79,7 +82,9 @@ mod tests {
     #[test]
     fn test_get_config_paths_claude_code_settings() {
         let paths = get_config_paths(AgentType::ClaudeCode);
-        let settings = &paths[0];
+        let settings = paths
+            .get(0)
+            .expect("ClaudeCode should have at least 1 config path");
         assert!(settings.to_string_lossy().contains(".claude"));
         assert!(settings.to_string_lossy().ends_with("settings.json"));
     }
@@ -87,7 +92,9 @@ mod tests {
     #[test]
     fn test_get_config_paths_claude_code_md() {
         let paths = get_config_paths(AgentType::ClaudeCode);
-        let claude_md = &paths[1];
+        let claude_md = paths
+            .get(1)
+            .expect("ClaudeCode should have settings.json and CLAUDE.md");
         assert!(claude_md.to_string_lossy().contains(".claude"));
         assert!(claude_md.to_string_lossy().ends_with("CLAUDE.md"));
     }
@@ -98,8 +105,20 @@ mod tests {
     fn test_get_config_paths_cursor() {
         let paths = get_config_paths(AgentType::Cursor);
         assert_eq!(paths.len(), 1);
-        assert!(paths[0].to_string_lossy().contains(".cursor"));
-        assert!(paths[0].to_string_lossy().ends_with("settings.json"));
+        assert!(
+            paths
+                .get(0)
+                .expect("expected at least 1 config path")
+                .to_string_lossy()
+                .contains(".cursor")
+        );
+        assert!(
+            paths
+                .get(0)
+                .expect("expected at least 1 config path")
+                .to_string_lossy()
+                .ends_with("settings.json")
+        );
     }
 
     // ── Windsurf ────────────────────────────────────────────────────────
@@ -108,7 +127,13 @@ mod tests {
     fn test_get_config_paths_windsurf() {
         let paths = get_config_paths(AgentType::Windsurf);
         assert_eq!(paths.len(), 1);
-        assert!(paths[0].to_string_lossy().contains(".windsurf"));
+        assert!(
+            paths
+                .get(0)
+                .expect("expected at least 1 config path")
+                .to_string_lossy()
+                .contains(".windsurf")
+        );
     }
 
     // ── Cline ───────────────────────────────────────────────────────────
@@ -117,8 +142,20 @@ mod tests {
     fn test_get_config_paths_cline() {
         let paths = get_config_paths(AgentType::Cline);
         assert_eq!(paths.len(), 2);
-        assert!(paths[0].to_string_lossy().contains(".cline"));
-        assert!(paths[1].to_string_lossy().contains(".cline"));
+        assert!(
+            paths
+                .get(0)
+                .expect("expected at least 1 config path")
+                .to_string_lossy()
+                .contains(".cline")
+        );
+        assert!(
+            paths
+                .get(1)
+                .expect("expected at least 2 config paths")
+                .to_string_lossy()
+                .contains(".cline")
+        );
     }
 
     // ── KiloCode ────────────────────────────────────────────────────────
@@ -127,7 +164,13 @@ mod tests {
     fn test_get_config_paths_kilo_code() {
         let paths = get_config_paths(AgentType::KiloCode);
         assert_eq!(paths.len(), 1);
-        assert!(paths[0].to_string_lossy().contains(".kilo-code"));
+        assert!(
+            paths
+                .get(0)
+                .expect("expected at least 1 config path")
+                .to_string_lossy()
+                .contains(".kilo-code")
+        );
     }
 
     // ── Antigravity ─────────────────────────────────────────────────────
@@ -136,7 +179,13 @@ mod tests {
     fn test_get_config_paths_antigravity() {
         let paths = get_config_paths(AgentType::Antigravity);
         assert_eq!(paths.len(), 1);
-        assert!(paths[0].to_string_lossy().contains(".antigravity"));
+        assert!(
+            paths
+                .get(0)
+                .expect("expected at least 1 config path")
+                .to_string_lossy()
+                .contains(".antigravity")
+        );
     }
 
     // ── Augment ─────────────────────────────────────────────────────────
@@ -145,7 +194,13 @@ mod tests {
     fn test_get_config_paths_augment() {
         let paths = get_config_paths(AgentType::Augment);
         assert_eq!(paths.len(), 1);
-        assert!(paths[0].to_string_lossy().contains(".augment"));
+        assert!(
+            paths
+                .get(0)
+                .expect("expected at least 1 config path")
+                .to_string_lossy()
+                .contains(".augment")
+        );
     }
 
     // ── Gemini CLI ──────────────────────────────────────────────────────
@@ -154,7 +209,13 @@ mod tests {
     fn test_get_config_paths_gemini_cli() {
         let paths = get_config_paths(AgentType::GeminiCli);
         assert_eq!(paths.len(), 1);
-        assert!(paths[0].to_string_lossy().contains(".gemini"));
+        assert!(
+            paths
+                .get(0)
+                .expect("expected at least 1 config path")
+                .to_string_lossy()
+                .contains(".gemini")
+        );
     }
 
     // ── Copilot ─────────────────────────────────────────────────────────
@@ -163,7 +224,13 @@ mod tests {
     fn test_get_config_paths_copilot() {
         let paths = get_config_paths(AgentType::Copilot);
         assert_eq!(paths.len(), 1);
-        assert!(paths[0].to_string_lossy().contains(".github-copilot"));
+        assert!(
+            paths
+                .get(0)
+                .expect("expected at least 1 config path")
+                .to_string_lossy()
+                .contains(".github-copilot")
+        );
     }
 
     // ── OpenCode ────────────────────────────────────────────────────────
@@ -172,7 +239,13 @@ mod tests {
     fn test_get_config_paths_opencode() {
         let paths = get_config_paths(AgentType::OpenCode);
         assert_eq!(paths.len(), 1);
-        assert!(paths[0].to_string_lossy().contains(".opencode"));
+        assert!(
+            paths
+                .get(0)
+                .expect("expected at least 1 config path")
+                .to_string_lossy()
+                .contains(".opencode")
+        );
     }
 
     // ── Hermes ──────────────────────────────────────────────────────────
@@ -181,7 +254,13 @@ mod tests {
     fn test_get_config_paths_hermes() {
         let paths = get_config_paths(AgentType::Hermes);
         assert_eq!(paths.len(), 1);
-        assert!(paths[0].to_string_lossy().contains(".hermes"));
+        assert!(
+            paths
+                .get(0)
+                .expect("expected at least 1 config path")
+                .to_string_lossy()
+                .contains(".hermes")
+        );
     }
 
     // ── Pi ──────────────────────────────────────────────────────────────
@@ -190,7 +269,13 @@ mod tests {
     fn test_get_config_paths_pi() {
         let paths = get_config_paths(AgentType::Pi);
         assert_eq!(paths.len(), 1);
-        assert!(paths[0].to_string_lossy().contains(".pi"));
+        assert!(
+            paths
+                .get(0)
+                .expect("expected at least 1 config path")
+                .to_string_lossy()
+                .contains(".pi")
+        );
     }
 
     // ── Cross-agent invariants ──────────────────────────────────────────
@@ -266,15 +351,24 @@ mod tests {
         ];
         for i in 0..agents.len() {
             for j in (i + 1)..agents.len() {
-                let paths_i = get_config_paths(agents[i]);
-                let paths_j = get_config_paths(agents[j]);
+                let agent_i = agents.get(i).expect("i in bounds");
+                let agent_j = agents.get(j).expect("j in bounds");
+                let paths_i = get_config_paths(*agent_i);
+                let paths_j = get_config_paths(*agent_j);
                 // At minimum, the parent directories should differ
-                let dir_i = paths_i[0].parent().unwrap();
-                let dir_j = paths_j[0].parent().unwrap();
+                let dir_i = paths_i
+                    .get(0)
+                    .expect("each agent type has at least 1 config path")
+                    .parent()
+                    .unwrap();
+                let dir_j = paths_j
+                    .get(0)
+                    .expect("each agent type has at least 1 config path")
+                    .parent()
+                    .unwrap();
                 assert_ne!(
                     dir_i, dir_j,
-                    "agent {:?} and {:?} share config directory: {dir_i:?}",
-                    agents[i], agents[j]
+                    "agent {agent_i:?} and {agent_j:?} share config directory: {dir_i:?}",
                 );
             }
         }

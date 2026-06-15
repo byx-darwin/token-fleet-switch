@@ -8,6 +8,10 @@ use token_fleet_switch_agent_config::{ClaudeConfigResponse, read_claude_settings
 use crate::{dtos::AgentConfigState, helpers::agent_config_key, state::AppState};
 
 /// Gets a setting value by key.
+///
+/// # Errors
+///
+/// Returns an error string if the database operation fails.
 #[tauri::command]
 pub async fn get_setting(
     key: String,
@@ -27,6 +31,10 @@ pub async fn get_setting(
 }
 
 /// Sets a setting value by key.
+///
+/// # Errors
+///
+/// Returns an error string if the database operation fails.
 #[tauri::command]
 pub async fn set_setting(
     key: String,
@@ -94,6 +102,10 @@ pub fn persist_agent_config(
 }
 
 /// Saves agent config selections to the settings table.
+///
+/// # Errors
+///
+/// Returns an error string if the database operation fails.
 #[tauri::command(rename_all = "camelCase")]
 pub async fn save_agent_config(
     agent_type: String,
@@ -141,6 +153,10 @@ pub async fn save_agent_config(
 }
 
 /// Loads agent config, preferring DB settings over local agent config files.
+///
+/// # Errors
+///
+/// Returns an error string if the database operation fails.
 #[tauri::command(rename_all = "camelCase")]
 pub async fn load_agent_config(
     agent_type: String,
@@ -168,13 +184,11 @@ pub async fn load_agent_config(
         let mut s = conn
             .prepare("SELECT value FROM settings WHERE key = ?1")
             .map_err(|e| e.to_string())?;
-        Ok(
-            s.query_map(r2d2_sqlite::rusqlite::params![&key], |row| row.get(0))
-                .map_err(|e| e.to_string())?
-                .next()
-                .transpose()
-                .map_err(|e| e.to_string())?,
-        )
+        s.query_map(r2d2_sqlite::rusqlite::params![&key], |row| row.get(0))
+            .map_err(|e| e.to_string())?
+            .next()
+            .transpose()
+            .map_err(|e| e.to_string())
     };
 
     let channel_id = read_field("channel_id")?;

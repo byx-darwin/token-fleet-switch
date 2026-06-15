@@ -348,7 +348,9 @@ fn mode_to_env(mode: &ClaudeConfigMode) -> BTreeMap<String, String> {
     clippy::unwrap_in_result,
     clippy::panic,
     clippy::pedantic,
-    clippy::disallowed_methods
+    clippy::disallowed_methods,
+    clippy::indexing_slicing,
+    reason = "test module relaxes production lint strictness"
 )]
 mod tests {
     use std::io::Write;
