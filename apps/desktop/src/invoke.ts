@@ -780,6 +780,8 @@ export interface ProxyStatus {
   uptimeSecs?: number;
   healthyChannels?: number;
   totalChannels?: number;
+  /** The proxy API key for /v1/* forwarding requests. */
+  proxyKey?: string;
 }
 
 /** Start the embedded proxy server. */

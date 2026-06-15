@@ -13,7 +13,7 @@ import {
   Code2,
   Terminal,
 } from "lucide-react";
-import { ACTIVE_AGENTS, listAgentConfigs, checkEnvironment, checkAgentBinaries, getClaudeCurrentSettings, applyProxyConfig, applyDirectConfig, listChannels, listChannelModels, listModels, downloadCliDeps, loadAgentConfig, applyCodexConfig, listModelAliases } from "../invoke";
+import { ACTIVE_AGENTS, listAgentConfigs, checkEnvironment, checkAgentBinaries, getClaudeCurrentSettings, applyProxyConfig, applyDirectConfig, listChannels, listChannelModels, listModels, downloadCliDeps, loadAgentConfig, applyCodexConfig, listModelAliases, getProxyStatus } from "../invoke";
 import type { AgentConfigSummary, EnvCheckResult, AgentType, ClaudeConfigResponse, Channel, ChannelModelBinding, ModelAlias } from "../invoke";
 
 function maskToken(token: string | undefined): string {
@@ -213,12 +213,19 @@ export default function AgentConfigPage(): React.JSX.Element {
     [allModelNames, protocolModelNames],
   );
 
+  const [proxyKey, setProxyKey] = useState<string>("");
+
+  // Fetch the real proxy x-api-key for display and auto-fill
+  useEffect(() => {
+    getProxyStatus().then((s) => setProxyKey(s.proxyKey ?? "")).catch(() => {});
+  }, []);
+
   const displayContent = useMemo(() => {
     const env: Record<string, string> = {};
 
     if (claudeMode === "proxy") {
       env["ANTHROPIC_BASE_URL"] = "http://127.0.0.1:11837";
-      env["ANTHROPIC_AUTH_TOKEN"] = "(点击应用后生成)";
+      env["ANTHROPIC_AUTH_TOKEN"] = proxyKey || "(代理未启动)";
     } else {
       env["ANTHROPIC_BASE_URL"] = selectedChannel ? channelBaseUrl : "(请选择渠道)";
       env["ANTHROPIC_AUTH_TOKEN"] = selectedChannel ? `(渠道: ${selectedChannel.name})` : "(请选择渠道)";
@@ -229,7 +236,7 @@ export default function AgentConfigPage(): React.JSX.Element {
     env["ANTHROPIC_DEFAULT_OPUS_MODEL"] = modelMappings[3]?.value ?? "";
 
     return JSON.stringify({ env }, null, 2);
-  }, [claudeMode, modelMappings, selectedChannel, channelBaseUrl]);
+  }, [claudeMode, modelMappings, selectedChannel, channelBaseUrl, proxyKey]);
 
   const ALL_AGENTS: AgentType[] = ["ClaudeCode", "Codex"];
 

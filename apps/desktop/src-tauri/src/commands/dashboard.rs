@@ -45,6 +45,7 @@ pub async fn get_health_status(state: State<'_, AppState>) -> Result<ProxyStatus
         uptime_secs: None,
         healthy_channels: healthy,
         total_channels: total,
+        proxy_key: None,
     })
 }
 

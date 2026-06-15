@@ -19,6 +19,8 @@ pub struct ProxyStatus {
     pub healthy_channels: u32,
     /// Total number of configured channels.
     pub total_channels: u32,
+    /// The proxy API key for `/v1/*` forwarding requests.
+    pub proxy_key: Option<String>,
 }
 
 /// Channel DTO from Admin API GET /admin/channels.

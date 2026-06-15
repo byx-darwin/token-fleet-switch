@@ -36,6 +36,7 @@ pub async fn start_proxy(
             uptime_secs: None,
             healthy_channels: 0,
             total_channels: 0,
+            proxy_key: None,
         });
     }
 
@@ -51,6 +52,8 @@ pub async fn start_proxy(
         .await
         .map_err(|e| format!("Failed to start embedded proxy: {e}"))?;
 
+    let proxy_key = embedded.proxy_key.clone();
+
     *state
         .server_handle
         .lock()
@@ -65,6 +68,7 @@ pub async fn start_proxy(
         uptime_secs: Some(0),
         healthy_channels: 0,
         total_channels: 0,
+        proxy_key: Some(proxy_key),
     })
 }
 
@@ -113,6 +117,7 @@ pub async fn get_proxy_status(state: State<'_, AppState>) -> Result<ProxyStatus,
             uptime_secs: None,
             healthy_channels: 0,
             total_channels: 0,
+            proxy_key: None,
         });
     }
 
@@ -158,6 +163,7 @@ pub async fn get_proxy_status(state: State<'_, AppState>) -> Result<ProxyStatus,
         uptime_secs: None,
         healthy_channels: healthy,
         total_channels: total,
+        proxy_key: Some(state.active_proxy_key()),
     })
 }
 

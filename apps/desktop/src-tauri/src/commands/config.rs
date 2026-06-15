@@ -4,7 +4,7 @@ use tauri::State;
 use token_fleet_switch_agent_config::{
     ClaudeConfigMode, ClaudeConfigResponse, ClaudeSettingsError,
     codex_config::{write_codex_direct, write_codex_proxy},
-    generate_auth_token, read_claude_settings, write_claude_settings,
+    read_claude_settings, write_claude_settings,
 };
 
 use crate::{
@@ -49,7 +49,9 @@ pub async fn apply_proxy_config(
 
     let port = state.port;
 
-    let auth_token = generate_auth_token();
+    // Use the proxy's actual x-api-key instead of generating a random one,
+    // so the agent's ANTHROPIC_AUTH_TOKEN matches what the proxy expects.
+    let auth_token = state.active_proxy_key();
 
     if let Ok(conn) = state.db.get() {
         let _ = conn.execute(
@@ -315,7 +317,7 @@ pub async fn apply_codex_config(
     match mode.as_str() {
         "proxy" => {
             let port = state.port;
-            let auth_token = generate_auth_token();
+            let auth_token = state.active_proxy_key();
 
             if let Ok(conn) = state.db.get() {
                 let _ = conn.execute(
