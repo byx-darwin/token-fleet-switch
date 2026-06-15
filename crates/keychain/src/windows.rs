@@ -27,7 +27,7 @@ fn store_dir() -> PathBuf {
 /// # Errors
 ///
 /// Returns `CoreError::Storage` on I/O or encryption failure.
-pub async fn store(_service_name: &str, key_ref: &str, secret: SecretString) -> Result<()> {
+pub fn store(_service_name: &str, key_ref: &str, secret: SecretString) -> Result<()> {
     crypto_store::store(&store_dir(), key_ref, &secret)
         .map_err(|e| CoreError::Storage(format!("Windows keychain store failed: {e}")))
 }
@@ -37,12 +37,12 @@ pub async fn store(_service_name: &str, key_ref: &str, secret: SecretString) -> 
 /// # Errors
 ///
 /// Returns `CoreError::Storage` if the key is not found or decryption fails.
-pub async fn resolve(_service_name: &str, key_ref: &str) -> Result<SecretString> {
+pub fn resolve(_service_name: &str, key_ref: &str) -> Result<SecretString> {
     crypto_store::resolve(&store_dir(), key_ref)
 }
 
 /// Deletes a secret from the encrypted file store.
-pub async fn delete(_service_name: &str, key_ref: &str) -> Result<()> {
+pub fn delete(_service_name: &str, key_ref: &str) -> Result<()> {
     crypto_store::delete(&store_dir(), key_ref);
     Ok(())
 }

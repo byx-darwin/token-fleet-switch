@@ -63,11 +63,11 @@ impl token_fleet_switch_core::KeychainRepo for PlatformKeychain {
         }
         #[cfg(windows)]
         {
-            windows::store(&self.service_name, key_ref, secret).await
+            windows::store(&self.service_name, key_ref, secret)
         }
         #[cfg(target_os = "linux")]
         {
-            linux::store(&self.service_name, key_ref, secret).await
+            linux::store(&self.service_name, key_ref, secret)
         }
         #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
         {
@@ -82,11 +82,11 @@ impl token_fleet_switch_core::KeychainRepo for PlatformKeychain {
         }
         #[cfg(windows)]
         {
-            windows::resolve(&self.service_name, key_ref).await
+            windows::resolve(&self.service_name, key_ref)
         }
         #[cfg(target_os = "linux")]
         {
-            linux::resolve(&self.service_name, key_ref).await
+            linux::resolve(&self.service_name, key_ref)
         }
         #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
         {
@@ -101,11 +101,11 @@ impl token_fleet_switch_core::KeychainRepo for PlatformKeychain {
         }
         #[cfg(windows)]
         {
-            windows::delete(&self.service_name, key_ref).await
+            windows::delete(&self.service_name, key_ref)
         }
         #[cfg(target_os = "linux")]
         {
-            linux::delete(&self.service_name, key_ref).await
+            linux::delete(&self.service_name, key_ref)
         }
         #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
         {
@@ -122,9 +122,12 @@ impl token_fleet_switch_core::KeychainRepo for PlatformKeychain {
     reason = "unwrap, expect, and panic are acceptable in test code"
 )]
 mod tests {
+    #[cfg(target_os = "macos")]
     use secrecy::ExposeSecret;
+    #[cfg(target_os = "macos")]
     use token_fleet_switch_core::KeychainRepo;
 
+    #[cfg(target_os = "macos")]
     use super::*;
 
     #[cfg(target_os = "macos")]

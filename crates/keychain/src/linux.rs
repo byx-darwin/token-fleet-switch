@@ -27,7 +27,7 @@ fn store_dir() -> PathBuf {
 /// # Errors
 ///
 /// Returns `CoreError::Storage` on I/O or encryption failure.
-pub async fn store(_service_name: &str, key_ref: &str, secret: SecretString) -> Result<()> {
+pub fn store(_service_name: &str, key_ref: &str, secret: SecretString) -> Result<()> {
     // Note: service_name is used as a namespace; on Linux we ignore it
     // and use the same store directory for all services.
     crypto_store::store(&store_dir(), key_ref, &secret)
@@ -39,12 +39,12 @@ pub async fn store(_service_name: &str, key_ref: &str, secret: SecretString) -> 
 /// # Errors
 ///
 /// Returns `CoreError::Storage` if the key is not found or decryption fails.
-pub async fn resolve(_service_name: &str, key_ref: &str) -> Result<SecretString> {
+pub fn resolve(_service_name: &str, key_ref: &str) -> Result<SecretString> {
     crypto_store::resolve(&store_dir(), key_ref)
 }
 
 /// Deletes a secret from the encrypted file store.
-pub async fn delete(_service_name: &str, key_ref: &str) -> Result<()> {
+pub fn delete(_service_name: &str, key_ref: &str) -> Result<()> {
     crypto_store::delete(&store_dir(), key_ref);
     Ok(())
 }
@@ -56,32 +56,26 @@ mod tests {
 
     use super::*;
 
-    #[tokio::test]
-    async fn test_linux_store_and_resolve() {
+    #[test]
+    fn test_linux_store_and_resolve() {
         let secret = SecretString::new("linux-test-secret-12345".into());
-        store("com.tokenfleet.test", "linux-test-key", secret.clone())
-            .await
-            .unwrap();
+        store("com.tokenfleet.test", "linux-test-key", secret.clone()).unwrap();
 
-        let resolved = resolve("com.tokenfleet.test", "linux-test-key")
-            .await
-            .unwrap();
+        let resolved = resolve("com.tokenfleet.test", "linux-test-key").unwrap();
         assert_eq!(resolved.expose_secret(), secret.expose_secret());
 
-        delete("com.tokenfleet.test", "linux-test-key")
-            .await
-            .unwrap();
+        delete("com.tokenfleet.test", "linux-test-key").unwrap();
     }
 
-    #[tokio::test]
-    async fn test_linux_resolve_nonexistent() {
-        let result = resolve("com.tokenfleet.test", "linux-nonexistent-key").await;
+    #[test]
+    fn test_linux_resolve_nonexistent() {
+        let result = resolve("com.tokenfleet.test", "linux-nonexistent-key");
         assert!(result.is_err(), "resolving nonexistent key must fail");
     }
 
-    #[tokio::test]
-    async fn test_linux_delete_is_noop_for_missing() {
-        let result = delete("com.tokenfleet.test", "does-not-exist-key").await;
+    #[test]
+    fn test_linux_delete_is_noop_for_missing() {
+        let result = delete("com.tokenfleet.test", "does-not-exist-key");
         assert!(result.is_ok(), "delete of missing key should not error");
     }
 }
