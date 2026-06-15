@@ -7,10 +7,10 @@ use token_fleet_switch_agent_config::{
     generate_auth_token, read_claude_settings, write_claude_settings,
 };
 
-use crate::commands::settings::persist_agent_config;
-use crate::dtos::CodexCurrentConfig;
-use crate::helpers::protocol_pascal_to_snake;
-use crate::state::AppState;
+use crate::{
+    commands::settings::persist_agent_config, dtos::CodexCurrentConfig,
+    helpers::protocol_pascal_to_snake, state::AppState,
+};
 
 /// Reads the current Claude Code `~/.claude/settings.json` configuration.
 #[tauri::command(rename_all = "camelCase")]
@@ -232,7 +232,9 @@ pub async fn get_codex_config() -> Result<CodexCurrentConfig, String> {
 
     let parsed: toml::Value = toml::from_str(&raw).map_err(|e| format!("Invalid TOML: {e}"))?;
 
-    let model = parsed.get("model").and_then(|v| v.as_str().map(String::from));
+    let model = parsed
+        .get("model")
+        .and_then(|v| v.as_str().map(String::from));
     let model_provider = parsed
         .get("model_provider")
         .and_then(|v| v.as_str().map(String::from));
@@ -352,10 +354,7 @@ pub async fn apply_codex_config(
 }
 
 /// Sync model aliases to Admin API — replace-all: delete existing, create new.
-async fn sync_model_aliases(
-    state: &AppState,
-    aliases: &[serde_json::Value],
-) -> Result<(), String> {
+async fn sync_model_aliases(state: &AppState, aliases: &[serde_json::Value]) -> Result<(), String> {
     let base = &state.admin_base_url;
     let key = &state.admin_key;
 

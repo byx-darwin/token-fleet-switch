@@ -7,9 +7,11 @@ use token_fleet_switch_agent_config::get_config_paths;
 use token_fleet_switch_core::{AgentType, Crud};
 use token_fleet_switch_storage::SqliteAgentConfigRepo;
 
-use crate::dtos::{AgentConfigSummary, AgentStatus};
-use crate::helpers::{agent_type_display_name, parse_agent_type};
-use crate::state::AppState;
+use crate::{
+    dtos::{AgentConfigSummary, AgentStatus},
+    helpers::{agent_type_display_name, parse_agent_type},
+    state::AppState,
+};
 
 /// Lists all agent configurations.
 #[tauri::command]
@@ -116,9 +118,7 @@ pub async fn check_environment(
 
 /// Returns the list of detected/installed agents and their status.
 #[tauri::command]
-pub async fn get_installed_agents(
-    state: State<'_, AppState>,
-) -> Result<Vec<AgentStatus>, String> {
+pub async fn get_installed_agents(state: State<'_, AppState>) -> Result<Vec<AgentStatus>, String> {
     let repo = SqliteAgentConfigRepo::new(state.db.clone());
     let configs = repo.list_all().await.map_err(|e| e.to_string())?;
 

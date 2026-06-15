@@ -6,9 +6,10 @@ use tauri::State;
 use token_fleet_switch_core::Crud;
 use uuid::Uuid;
 
-use crate::dtos::ChannelModelBinding;
-use crate::dtos::ConnectionTestResult;
-use crate::state::AppState;
+use crate::{
+    dtos::{ChannelModelBinding, ConnectionTestResult},
+    state::AppState,
+};
 
 /// Lists all AI model providers via Admin API.
 #[tauri::command]
@@ -194,7 +195,9 @@ pub async fn list_channels(
     model_id: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<serde_json::Value, String> {
-    if model_id.is_none() && let Some(cached) = state.data_cache.get_channels_json() {
+    if model_id.is_none()
+        && let Some(cached) = state.data_cache.get_channels_json()
+    {
         return Ok(cached);
     }
     let mut url = format!("{}/admin/channels", state.admin_base_url);
@@ -416,8 +419,12 @@ pub async fn list_channel_models(
             let model = models
                 .iter()
                 .find(|mo| mo["clientName"].as_str() == Some(client_name));
-            let price_input = model.and_then(|mo| mo["priceInput"].as_f64()).unwrap_or(0.0);
-            let price_output = model.and_then(|mo| mo["priceOutput"].as_f64()).unwrap_or(0.0);
+            let price_input = model
+                .and_then(|mo| mo["priceInput"].as_f64())
+                .unwrap_or(0.0);
+            let price_output = model
+                .and_then(|mo| mo["priceOutput"].as_f64())
+                .unwrap_or(0.0);
             let currency = model
                 .and_then(|mo| mo["currency"].as_str())
                 .unwrap_or("CNY")

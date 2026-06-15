@@ -4,11 +4,15 @@ use std::collections::HashMap;
 
 use chrono::Utc;
 use tauri::State;
-use token_fleet_switch_core::cost_analyzer::{ChannelRatio, ModelCostSummary, ProjectReport, TrendPoint};
+use token_fleet_switch_core::cost_analyzer::{
+    ChannelRatio, ModelCostSummary, ProjectReport, TrendPoint,
+};
 
-use crate::dtos::{AdminCostAggregate, ModelCostRecord, AdminCostRecord};
-use crate::helpers::{extract_model_from_key, fetch_cost_report, local_tz_offset_minutes};
-use crate::state::AppState;
+use crate::{
+    dtos::{AdminCostAggregate, AdminCostRecord, ModelCostRecord},
+    helpers::{extract_model_from_key, fetch_cost_report, local_tz_offset_minutes},
+    state::AppState,
+};
 
 /// Returns an aggregated project cost report via Admin API.
 #[tauri::command]
@@ -28,12 +32,14 @@ pub async fn get_project_report(
     let mut model_map: HashMap<String, ModelCostSummary> = HashMap::new();
     for a in &aggregates {
         let model = extract_model_from_key(&a.group_key);
-        let entry = model_map.entry(model.clone()).or_insert_with(|| ModelCostSummary {
-            model: String::new(),
-            cost: rust_decimal::Decimal::ZERO,
-            input_tokens: 0,
-            output_tokens: 0,
-        });
+        let entry = model_map
+            .entry(model.clone())
+            .or_insert_with(|| ModelCostSummary {
+                model: String::new(),
+                cost: rust_decimal::Decimal::ZERO,
+                input_tokens: 0,
+                output_tokens: 0,
+            });
         entry.model = model;
         entry.cost += rust_decimal::Decimal::from_f64_retain(a.total_actual_cost)
             .unwrap_or(rust_decimal::Decimal::ZERO);

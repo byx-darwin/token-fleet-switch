@@ -2,8 +2,7 @@
 
 use token_fleet_switch_core::AgentType;
 
-use crate::dtos::AdminCostAggregate;
-use crate::state::AppState;
+use crate::{dtos::AdminCostAggregate, state::AppState};
 
 /// Parses a string to an [`AgentType`], returning [`AgentType::ClaudeCode`] on failure.
 pub fn parse_agent_type(s: &str) -> AgentType {
@@ -134,9 +133,7 @@ pub fn agent_config_key(agent_type: &str, mode: &str, field: &str) -> String {
 /// # Errors
 ///
 /// Returns a user-facing error string if `apiKeyRef` is missing or empty.
-pub fn extract_channel_api_key(
-    channel_json: &serde_json::Value,
-) -> Result<String, String> {
+pub fn extract_channel_api_key(channel_json: &serde_json::Value) -> Result<String, String> {
     let key = channel_json["apiKeyRef"].as_str().unwrap_or("").to_string();
     if key.is_empty() {
         return Err(

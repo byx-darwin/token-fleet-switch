@@ -14,8 +14,7 @@ use agent_proxy_rust_model_router::ModelRouterMiddleware;
 use agent_proxy_rust_storage::{SeedManager, Storage};
 use agent_proxy_rust_storage_sqlite::SqliteStorage;
 
-use crate::admin::admin_routes;
-use crate::admin_auth::resolve_admin_key;
+use crate::{admin::admin_routes, admin_auth::resolve_admin_key};
 
 /// 构建并启动嵌入式 axum server。
 ///
@@ -29,7 +28,10 @@ pub async fn start_embedded_server(
     db_path: &std::path::Path,
 ) -> anyhow::Result<tokio::task::JoinHandle<()>> {
     if let Some(parent) = db_path.parent() {
-        #[allow(clippy::disallowed_methods, reason = "DB directory creation is a necessary side effect")]
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "DB directory creation is a necessary side effect"
+        )]
         std::fs::create_dir_all(parent)?;
     }
 
@@ -75,7 +77,10 @@ pub async fn start_embedded_server(
         ..Default::default()
     };
 
-    let cost_middleware = Arc::new(CostMiddleware::new(storage.clone(), "switch-gui".to_string()));
+    let cost_middleware = Arc::new(CostMiddleware::new(
+        storage.clone(),
+        "switch-gui".to_string(),
+    ));
 
     // Build model alias map from DB (only enabled aliases)
     let aliases = storage.list_model_aliases().await.unwrap_or_default();

@@ -41,7 +41,10 @@ fn resolve_admin_key_with(env_lookup: impl Fn(&str) -> Option<String>) -> String
         }
     }
     // Generate random key
-    #[allow(clippy::format_collect, reason = "hex formatting is the most readable approach for key generation")]
+    #[allow(
+        clippy::format_collect,
+        reason = "hex formatting is the most readable approach for key generation"
+    )]
     let key: String = (0..32)
         .map(|_| format!("{:02x}", rand::random::<u8>()))
         .collect();
@@ -49,7 +52,10 @@ fn resolve_admin_key_with(env_lookup: impl Fn(&str) -> Option<String>) -> String
 }
 
 /// Axum middleware that validates the `x-admin-key` header.
-#[allow(clippy::missing_docs_in_private_items, reason = "single private field is self-explanatory")]
+#[allow(
+    clippy::missing_docs_in_private_items,
+    reason = "single private field is self-explanatory"
+)]
 #[derive(Debug, Clone)]
 pub struct AdminAuthLayer {
     expected_key: String,

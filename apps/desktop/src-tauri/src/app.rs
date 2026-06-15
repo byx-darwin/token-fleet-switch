@@ -4,11 +4,15 @@ use std::sync::{Arc, Mutex};
 
 use tauri::Manager;
 use token_fleet_switch_agent_config::AgentManager;
-use token_fleet_switch_core::AgentType;
-use token_fleet_switch_core::session_scanner::{AgentRoot, SessionScanner};
+use token_fleet_switch_core::{
+    AgentType,
+    session_scanner::{AgentRoot, SessionScanner},
+};
 
-use crate::commands;
-use crate::state::{AppState, DataCache};
+use crate::{
+    commands,
+    state::{AppState, DataCache},
+};
 
 /// Runs the Tauri 2 application.
 ///

@@ -1,19 +1,17 @@
 //! Session management commands and AI client for summary generation.
 
-use std::io::Write;
-use std::sync::Arc;
+use std::{io::Write, sync::Arc};
 
 use r2d2::Pool;
 use r2d2_sqlite::SqliteConnectionManager;
 use tauri::State;
-use token_fleet_switch_core::session_scanner::ScannedSession;
-use token_fleet_switch_core::{AgentType, Crud, SessionMeta, SessionMetaRepo};
+use token_fleet_switch_core::{
+    AgentType, Crud, SessionMeta, SessionMetaRepo, session_scanner::ScannedSession,
+};
 use token_fleet_switch_storage::SqliteSessionMetaRepo;
 use uuid::Uuid;
 
-use crate::dtos::SessionMessage;
-use crate::helpers::parse_agent_type;
-use crate::state::AppState;
+use crate::{dtos::SessionMessage, helpers::parse_agent_type, state::AppState};
 
 /// Scans the filesystem for agent session files.
 #[tauri::command(rename_all = "camelCase")]
@@ -480,10 +478,7 @@ pub async fn get_session_messages(
 
 /// Deletes session records by ID.
 #[tauri::command]
-pub async fn delete_sessions(
-    ids: Vec<String>,
-    state: State<'_, AppState>,
-) -> Result<bool, String> {
+pub async fn delete_sessions(ids: Vec<String>, state: State<'_, AppState>) -> Result<bool, String> {
     let repo = SqliteSessionMetaRepo::new(state.db.clone());
     for id in &ids {
         let uid = Uuid::parse_str(id).map_err(|e| format!("invalid id: {e}"))?;

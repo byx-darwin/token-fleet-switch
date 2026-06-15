@@ -5,9 +5,7 @@ use std::collections::BTreeMap;
 use tauri::State;
 use token_fleet_switch_agent_config::{ClaudeConfigResponse, read_claude_settings};
 
-use crate::dtos::AgentConfigState;
-use crate::helpers::agent_config_key;
-use crate::state::AppState;
+use crate::{dtos::AgentConfigState, helpers::agent_config_key, state::AppState};
 
 /// Gets a setting value by key.
 #[tauri::command]

@@ -2,8 +2,10 @@
 
 use tauri::State;
 
-use crate::dtos::{CliDependency, ProxyStatus};
-use crate::state::AppState;
+use crate::{
+    dtos::{CliDependency, ProxyStatus},
+    state::AppState,
+};
 
 /// Starts the embedded proxy server.
 #[tauri::command]
@@ -17,9 +19,7 @@ pub async fn start_proxy(
             .server_handle
             .lock()
             .map_err(|e| format!("mutex poisoned: {e}"))?;
-        handle_lock
-            .as_ref()
-            .is_some_and(|h| !h.is_finished())
+        handle_lock.as_ref().is_some_and(|h| !h.is_finished())
     };
 
     if already_running {
@@ -87,9 +87,7 @@ pub async fn get_proxy_status(state: State<'_, AppState>) -> Result<ProxyStatus,
             .server_handle
             .lock()
             .map_err(|e| format!("mutex poisoned: {e}"))?;
-        handle_lock
-            .as_ref()
-            .is_some_and(|h| !h.is_finished())
+        handle_lock.as_ref().is_some_and(|h| !h.is_finished())
     };
 
     if !running {
