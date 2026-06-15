@@ -109,7 +109,7 @@ export default function SettingsPage(): React.JSX.Element {
 
   const handleLanguageChange = (lang: "zh" | "en"): void => {
     setLanguage(lang);
-    i18n.changeLanguage(lang);
+    void i18n.changeLanguage(lang);
   };
 
   const modelOptions = models.length > 0 ? models : [model];
