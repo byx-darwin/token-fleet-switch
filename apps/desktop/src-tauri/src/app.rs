@@ -106,7 +106,9 @@ pub fn run() {
                         {
                             Ok(r) if r.status().is_success() => {
                                 eprintln!("[embedded-server] healthy after {i}s");
-                                return;
+                                // Keep the runtime alive so the axum server
+                                // continues to run. This future never completes.
+                                std::future::pending::<()>().await;
                             }
                             _ => std::thread::sleep(std::time::Duration::from_secs(1)),
                         }
