@@ -27,11 +27,20 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
-            let db_dir = app
-                .path()
-                .app_data_dir()
-                .unwrap_or_else(|_| std::path::PathBuf::from("."));
-            std::fs::create_dir_all(&db_dir).ok();
+            // Use TOKENFLEET_DATA_DIR env var for dev isolation when set;
+            // otherwise fall back to Tauri's default app data directory.
+            let db_dir = if let Ok(dev_dir) = std::env::var("TOKENFLEET_DATA_DIR") {
+                let p = std::path::PathBuf::from(&dev_dir);
+                std::fs::create_dir_all(&p).ok();
+                p
+            } else {
+                let p = app
+                    .path()
+                    .app_data_dir()
+                    .unwrap_or_else(|_| std::path::PathBuf::from("."));
+                std::fs::create_dir_all(&p).ok();
+                p
+            };
             let pool = token_fleet_switch_storage::open_pool(db_dir.join("token-fleet-switch.db"))
                 .unwrap_or_else(|_| token_fleet_switch_storage::open_pool(":memory:").unwrap());
             if let Err(e) = token_fleet_switch_storage::run_migrations(&pool) {
@@ -41,7 +50,10 @@ pub fn run() {
                 eprintln!("[seed] FAILED: {e}");
             }
 
-            let port: u16 = 11837;
+            let port: u16 = std::env::var("TOKENFLEET_PROXY_PORT")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(11837);
             let admin_base_url = format!("http://127.0.0.1:{port}");
             let admin_key = std::env::var("AGENT_PROXY_ADMIN_KEY")
                 .unwrap_or_else(|_| "token-fleet-switch-dev-key".into());
@@ -70,7 +82,9 @@ pub fn run() {
             });
 
             let admin_url_for_thread = admin_base_url.clone();
-            let proxy_db_path = {
+            let proxy_db_path = if let Ok(dev_dir) = std::env::var("TOKENFLEET_DATA_DIR") {
+                std::path::PathBuf::from(dev_dir).join("agent-proxy.db")
+            } else {
                 let home = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default());
                 home.join(".tokenfleet-ai")
                     .join("token-fleet-switch")

@@ -404,10 +404,23 @@ pub async fn get_proxy_auth_token(state: State<'_, AppState>) -> Result<String, 
 /// Returns an error string if the database or HTTP operation fails.
 #[tauri::command]
 pub async fn get_db_info(_state: State<'_, AppState>) -> Result<serde_json::Value, String> {
-    let home = std::env::var("HOME").unwrap_or_default();
+    let (db_path, proxy_db_path) = if let Ok(dev_dir) = std::env::var("TOKENFLEET_DATA_DIR") {
+        (
+            format!("{dev_dir}/token-fleet-switch.db"),
+            format!("{dev_dir}/agent-proxy.db"),
+        )
+    } else {
+        let home = std::env::var("HOME").unwrap_or_default();
+        (
+            format!(
+                "{home}/Library/Application Support/com.tokenfleet.switch/token-fleet-switch.db"
+            ),
+            format!("{home}/.tokenfleet-ai/token-fleet-switch/agent-proxy.db"),
+        )
+    };
     Ok(serde_json::json!({
-        "dbPath": format!("{home}/Library/Application Support/com.tokenfleet.switch/token-fleet-switch.db"),
-        "proxyDbPath": format!("{home}/.tokenfleet-ai/token-fleet-switch/agent-proxy.db"),
+        "dbPath": db_path,
+        "proxyDbPath": proxy_db_path,
     }))
 }
 

@@ -7,6 +7,9 @@ help: ## Show this help
 dev: ## Launch Tauri app with hot reload (pre-flight checks + auto install)
 	@./scripts/dev.sh
 
+dev-isolated: ## Launch dev app with isolated port + data dir (coexists with installed app)
+	@./scripts/dev-isolated.sh
+
 build: ## Compile the Rust backend
 	@cargo build
 
@@ -105,6 +108,6 @@ release: ## Tag and publish a release
 	@git push origin master
 	@cargo release push --execute
 
-.PHONY: help dev build check frontend frontend-build bundle run test test-watch \
+.PHONY: help dev dev-isolated build check frontend frontend-build bundle run test test-watch \
         fmt clippy lint audit install-tools watch bench coverage docs \
         release-dry-run update-submodule check-agent-sync release
