@@ -105,7 +105,7 @@ pub async fn fetch_cost_report(
     state
         .http
         .get(&url)
-        .header("x-admin-key", &state.admin_key)
+        .header("x-admin-key", &state.active_admin_key())
         .send()
         .await
         .map_err(|e| format!("Admin API unreachable: {e}"))?

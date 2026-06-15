@@ -107,12 +107,12 @@ pub async fn apply_direct_config(
     }
 
     let base = &state.admin_base_url;
-    let key = &state.admin_key;
+    let key = state.active_admin_key();
     let ch_url = format!("{base}/admin/channels/{channel_id}");
     let ch_resp = state
         .http
         .get(&ch_url)
-        .header("x-admin-key", key)
+        .header("x-admin-key", &key)
         .send()
         .await
         .map_err(|e| format!("Admin API: {e}"))?;
@@ -133,7 +133,7 @@ pub async fn apply_direct_config(
     let mp_resp = state
         .http
         .get(&mp_url)
-        .header("x-admin-key", key)
+        .header("x-admin-key", &key)
         .send()
         .await
         .map_err(|e| format!("Admin API: {e}"))?;
@@ -378,12 +378,12 @@ pub async fn apply_codex_config(
 /// Sync model aliases to Admin API — replace-all: delete existing, create new.
 async fn sync_model_aliases(state: &AppState, aliases: &[serde_json::Value]) -> Result<(), String> {
     let base = &state.admin_base_url;
-    let key = &state.admin_key;
+    let key = state.active_admin_key();
 
     let existing: Vec<serde_json::Value> = state
         .http
         .get(format!("{base}/admin/model-aliases"))
-        .header("x-admin-key", key)
+        .header("x-admin-key", &key)
         .send()
         .await
         .map_err(|e| format!("fetch aliases: {e}"))?
@@ -396,7 +396,7 @@ async fn sync_model_aliases(state: &AppState, aliases: &[serde_json::Value]) -> 
             let _ = state
                 .http
                 .delete(format!("{base}/admin/model-aliases/{id}"))
-                .header("x-admin-key", key)
+                .header("x-admin-key", &key)
                 .send()
                 .await;
         }
@@ -406,7 +406,7 @@ async fn sync_model_aliases(state: &AppState, aliases: &[serde_json::Value]) -> 
         let _ = state
             .http
             .post(format!("{base}/admin/model-aliases"))
-            .header("x-admin-key", key)
+            .header("x-admin-key", &key)
             .header("Content-Type", "application/json")
             .json(a)
             .send()
@@ -428,7 +428,7 @@ pub async fn list_model_aliases(
     state
         .http
         .get(&url)
-        .header("x-admin-key", &state.admin_key)
+        .header("x-admin-key", &state.active_admin_key())
         .send()
         .await
         .map_err(|e| format!("Admin API unreachable: {e}"))?
@@ -450,7 +450,7 @@ pub async fn create_model_alias(
     state
         .http
         .post(&url)
-        .header("x-admin-key", &state.admin_key)
+        .header("x-admin-key", &state.active_admin_key())
         .header("Content-Type", "application/json")
         .json(&request)
         .send()
@@ -474,7 +474,7 @@ pub async fn delete_model_alias(
     state
         .http
         .delete(&url)
-        .header("x-admin-key", &state.admin_key)
+        .header("x-admin-key", &state.active_admin_key())
         .send()
         .await
         .map_err(|e| format!("Admin API unreachable: {e}"))?

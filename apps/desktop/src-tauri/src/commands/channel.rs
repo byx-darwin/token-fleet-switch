@@ -25,7 +25,7 @@ pub async fn list_providers(state: State<'_, AppState>) -> Result<serde_json::Va
     let resp = state
         .http
         .get(&url)
-        .header("x-admin-key", &state.admin_key)
+        .header("x-admin-key", &state.active_admin_key())
         .send()
         .await
         .map_err(|e| format!("Admin API unreachable: {e}"))?;
@@ -48,7 +48,7 @@ pub async fn create_provider(
     let resp = state
         .http
         .post(&url)
-        .header("x-admin-key", &state.admin_key)
+        .header("x-admin-key", &state.active_admin_key())
         .json(&serde_json::json!({"name": name}))
         .send()
         .await
@@ -68,7 +68,7 @@ pub async fn delete_provider(id: String, state: State<'_, AppState>) -> Result<b
     state
         .http
         .delete(&url)
-        .header("x-admin-key", &state.admin_key)
+        .header("x-admin-key", &state.active_admin_key())
         .send()
         .await
         .map_err(|e| format!("Admin API: {e}"))?;
@@ -94,7 +94,7 @@ pub async fn create_model(
     let resp = state
         .http
         .post(&url)
-        .header("x-admin-key", &state.admin_key)
+        .header("x-admin-key", &state.active_admin_key())
         .json(&serde_json::json!({
             "clientName": client_name,
             "providerId": provider_id,
@@ -119,7 +119,7 @@ pub async fn delete_model(id: String, state: State<'_, AppState>) -> Result<bool
     state
         .http
         .delete(&url)
-        .header("x-admin-key", &state.admin_key)
+        .header("x-admin-key", &state.active_admin_key())
         .send()
         .await
         .map_err(|e| format!("Admin API: {e}"))?;
@@ -138,7 +138,7 @@ pub async fn list_models(
     state: State<'_, AppState>,
 ) -> Result<serde_json::Value, String> {
     let base = &state.admin_base_url;
-    let key = &state.admin_key;
+    let key = state.active_admin_key();
     let mut url = format!("{base}/admin/models");
     if let Some(ref pid) = provider_id {
         let _ = std::fmt::Write::write_fmt(&mut url, format_args!("?provider_id={pid}"));
@@ -146,16 +146,16 @@ pub async fn list_models(
 
     if available_only == Some(true) {
         let (models_resp, mappings_resp, channels_resp) = tokio::join!(
-            state.http.get(&url).header("x-admin-key", key).send(),
+            state.http.get(&url).header("x-admin-key", &key).send(),
             state
                 .http
                 .get(format!("{base}/admin/model-mappings"))
-                .header("x-admin-key", key)
+                .header("x-admin-key", &key)
                 .send(),
             state
                 .http
                 .get(format!("{base}/admin/channels"))
-                .header("x-admin-key", key)
+                .header("x-admin-key", &key)
                 .send(),
         );
 
@@ -205,7 +205,7 @@ pub async fn list_models(
         let resp = state
             .http
             .get(&url)
-            .header("x-admin-key", key)
+            .header("x-admin-key", &key)
             .send()
             .await
             .map_err(|e| format!("Admin API unreachable: {e}"))?;
@@ -235,7 +235,7 @@ pub async fn list_channels(
     let resp = state
         .http
         .get(&url)
-        .header("x-admin-key", &state.admin_key)
+        .header("x-admin-key", &state.active_admin_key())
         .send()
         .await
         .map_err(|e| format!("Admin API unreachable: {e}"))?;
@@ -273,7 +273,7 @@ pub async fn create_channel(
     let resp = state
         .http
         .post(&url)
-        .header("x-admin-key", &state.admin_key)
+        .header("x-admin-key", &state.active_admin_key())
         .json(&serde_json::json!({
             "name": name,
             "baseUrl": base_url,
@@ -324,7 +324,7 @@ pub async fn update_channel(
     let resp = state
         .http
         .put(&url)
-        .header("x-admin-key", &state.admin_key)
+        .header("x-admin-key", &state.active_admin_key())
         .header("Content-Type", "application/json")
         .json(&body)
         .send()
@@ -344,7 +344,7 @@ pub async fn update_channel(
         match state
             .http
             .put(&key_url)
-            .header("x-admin-key", &state.admin_key)
+            .header("x-admin-key", &state.active_admin_key())
             .json(&serde_json::json!({"apiKey": ak}))
             .send()
             .await
@@ -374,7 +374,7 @@ pub async fn delete_channel(id: String, state: State<'_, AppState>) -> Result<bo
     state
         .http
         .delete(&url)
-        .header("x-admin-key", &state.admin_key)
+        .header("x-admin-key", &state.active_admin_key())
         .send()
         .await
         .map_err(|e| format!("Admin API: {e}"))?;
@@ -394,13 +394,13 @@ pub async fn reorder_channels(
     state: State<'_, AppState>,
 ) -> Result<bool, String> {
     let base = &state.admin_base_url;
-    let key = &state.admin_key;
+    let key = state.active_admin_key();
     for (i, cid) in channel_ids.iter().enumerate() {
         let url = format!("{base}/admin/channels/{cid}");
         let _ = state
             .http
             .put(&url)
-            .header("x-admin-key", key)
+            .header("x-admin-key", &key)
             .json(&serde_json::json!({"priority": i}))
             .send()
             .await;
@@ -420,19 +420,19 @@ pub async fn list_channel_models(
     state: State<'_, AppState>,
 ) -> Result<Vec<ChannelModelBinding>, String> {
     let base = &state.admin_base_url;
-    let key = &state.admin_key;
+    let key = state.active_admin_key();
     println!("[list_channel_models] fetching mappings + models");
 
     let mappings_resp = state
         .http
         .get(format!("{base}/admin/model-mappings"))
-        .header("x-admin-key", key)
+        .header("x-admin-key", &key)
         .send()
         .await;
     let models_resp = state
         .http
         .get(format!("{base}/admin/models"))
-        .header("x-admin-key", key)
+        .header("x-admin-key", &key)
         .send()
         .await;
 
@@ -523,7 +523,7 @@ pub async fn update_channel_model(
     let resp = state
         .http
         .put(&url)
-        .header("x-admin-key", &state.admin_key)
+        .header("x-admin-key", &state.active_admin_key())
         .json(&serde_json::json!({
             "priceInput": price_input,
             "priceOutput": price_output,
@@ -555,7 +555,7 @@ pub async fn delete_channel_model(
     state
         .http
         .delete(&url)
-        .header("x-admin-key", &state.admin_key)
+        .header("x-admin-key", &state.active_admin_key())
         .send()
         .await
         .map_err(|e| format!("Admin API: {e}"))?;
@@ -582,7 +582,7 @@ pub async fn create_channel_model(
     let resp = state
         .http
         .post(&url)
-        .header("x-admin-key", &state.admin_key)
+        .header("x-admin-key", &state.active_admin_key())
         .json(&serde_json::json!({
             "channelId": channel_id,
             "modelId": model_id,

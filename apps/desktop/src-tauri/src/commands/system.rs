@@ -127,7 +127,7 @@ pub async fn get_proxy_status(state: State<'_, AppState>) -> Result<ProxyStatus,
             .lock()
             .ok()
             .and_then(|lock| lock.as_ref().map(|es| es.admin_key.clone()))
-            .unwrap_or_else(|| state.admin_key.clone())
+            .unwrap_or_else(|| state.active_admin_key())
     };
 
     let health_url = format!("{}/admin/health", state.admin_base_url);

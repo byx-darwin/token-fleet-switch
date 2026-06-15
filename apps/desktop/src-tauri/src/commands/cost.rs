@@ -76,7 +76,7 @@ pub async fn get_project_report(
     let trend: Vec<TrendPoint> = state
         .http
         .get(&trend_url)
-        .header("x-admin-key", &state.admin_key)
+        .header("x-admin-key", &state.active_admin_key())
         .send()
         .await
         .map_err(|e| format!("Admin API unreachable: {e}"))?
@@ -157,7 +157,7 @@ pub async fn get_compression_savings(
     let resp: crate::dtos::AdminCompressionSavings = state
         .http
         .get(&url)
-        .header("x-admin-key", &state.admin_key)
+        .header("x-admin-key", &state.active_admin_key())
         .send()
         .await
         .map_err(|e| format!("Admin API unreachable: {e}"))?
@@ -214,7 +214,7 @@ pub async fn get_model_cost_records(
     let records: Vec<AdminCostRecord> = state
         .http
         .get(&url)
-        .header("x-admin-key", &state.admin_key)
+        .header("x-admin-key", &state.active_admin_key())
         .send()
         .await
         .map_err(|e| format!("Admin API unreachable: {e}"))?
@@ -275,7 +275,7 @@ pub async fn get_cost_trend(
     let aggregates: Vec<AdminCostAggregate> = state
         .http
         .get(&url)
-        .header("x-admin-key", &state.admin_key)
+        .header("x-admin-key", &state.active_admin_key())
         .send()
         .await
         .map_err(|e| format!("Admin API unreachable: {e}"))?
@@ -334,7 +334,7 @@ pub async fn list_projects(state: State<'_, AppState>) -> Result<Vec<String>, St
     state
         .http
         .get(&url)
-        .header("x-admin-key", &state.admin_key)
+        .header("x-admin-key", &state.active_admin_key())
         .send()
         .await
         .map_err(|e| format!("Admin API unreachable: {e}"))?
@@ -357,7 +357,7 @@ pub async fn prune_cost_records(
     let resp: serde_json::Value = state
         .http
         .post(&url)
-        .header("x-admin-key", &state.admin_key)
+        .header("x-admin-key", &state.active_admin_key())
         .json(&serde_json::json!({"olderThanDays": older_than_days}))
         .send()
         .await
