@@ -2,7 +2,7 @@ export default {
   app: {
     title: "TokenFleet Switch",
     subtitle: "AI 网关控制面板",
-    version: "v0.1.0",
+    version: "v1.0.0",
     healthy: "系统正常",
   },
   nav: {
@@ -38,6 +38,8 @@ export default {
     agentsConfigured: "已配置 Agent",
     todayRequests: "今日请求",
     tokensSaved: "节省 Token",
+    costDisclaimer:
+      "费用数据仅供参考，实际计费以各渠道账单为准。",
     recentSwitches: "最近渠道切换",
     activeAgents: "活跃 Agent",
   },
@@ -138,6 +140,7 @@ export default {
     estSavings: "预计节省",
     byModel: "按模型分",
     noCostData: "该时间段无成本数据。",
+    disclaimer: "费用数据仅供参考，实际计费以各渠道账单为准。",
     model: "项目",
     costColumn: "费用",
     inputTokens: "输入 Token",

@@ -14,7 +14,6 @@ use std::path::PathBuf;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
-use secrecy::SecretString;
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -516,22 +515,6 @@ pub trait Crud<T>: Send + Sync {
     async fn delete(&self, id: Uuid) -> Result<()>;
     /// Lists all entities.
     async fn list_all(&self) -> Result<Vec<T>>;
-}
-
-/// Platform-adaptive keychain operations.
-///
-/// # Security
-///
-/// API keys are stored in the OS keychain (macOS Keychain / Windows DPAPI)
-/// and never persisted to `SQLite` or log files.
-#[async_trait]
-pub trait KeychainRepo: Send + Sync {
-    /// Stores a secret under the given reference handle.
-    async fn store(&self, key_ref: &str, secret: SecretString) -> Result<()>;
-    /// Resolves a reference handle to the actual secret.
-    async fn resolve(&self, key_ref: &str) -> Result<SecretString>;
-    /// Deletes a secret from the keychain.
-    async fn delete(&self, key_ref: &str) -> Result<()>;
 }
 
 /// Provider repository.

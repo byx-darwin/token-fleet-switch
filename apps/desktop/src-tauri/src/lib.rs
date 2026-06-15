@@ -10,7 +10,7 @@
 // - Casts: SQLite stores integers as i64; cost-tracking maps them to u64/u32. Casts are guarded by
 //   domain knowledge (token counts are non-negative).
 // - unwrap/expect: Mutex::lock() poisoning is unrecoverable in a Tauri context. App setup panics
-//   are acceptable (the app cannot start without DB/keychain).
+//   are acceptable (the app cannot start without DB).
 // - disallowed: std::fs is used for reading settings files in non-hot paths; std::process::Command
 //   is used for pbcopy (macOS clipboard, one-shot).
 // - too_many_*: Tauri command signatures match the frontend contract and cannot be changed without

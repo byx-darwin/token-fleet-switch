@@ -878,7 +878,8 @@ async fn cost_trend(
         _ => CostGroupBy::Hourly,
     };
 
-    let results = state.storage.aggregate_costs(group_by, range).await?;
+    let mut results = state.storage.aggregate_costs(group_by, range).await?;
+    results.sort_by(|a, b| a.group_key.cmp(&b.group_key));
 
     Ok(Json(results))
 }

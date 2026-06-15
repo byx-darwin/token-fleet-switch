@@ -211,6 +211,10 @@ export default function CostPage(): React.JSX.Element {
             </div>
           </div>
 
+          <p className="text-[11px] text-slate-500">
+            💡 {t("cost.disclaimer")}
+          </p>
+
           {/* By Model / By Project Breakdown */}
           <section>
             <div className="rounded-xl border border-slate-800 bg-slate-900/60 overflow-hidden">

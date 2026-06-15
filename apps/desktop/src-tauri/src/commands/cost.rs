@@ -73,7 +73,7 @@ pub async fn get_project_report(
             state.admin_base_url
         )
     };
-    let trend: Vec<TrendPoint> = state
+    let mut trend: Vec<TrendPoint> = state
         .http
         .get(&trend_url)
         .header("x-admin-key", &state.active_admin_key())
@@ -119,6 +119,7 @@ pub async fn get_project_report(
             }
         })
         .collect();
+    trend.sort_by_key(|p| p.ts);
 
     Ok(ProjectReport {
         total_cost,
@@ -283,7 +284,7 @@ pub async fn get_cost_trend(
         .await
         .map_err(|e| format!("JSON parse: {e}"))?;
 
-    let trend: Vec<TrendPoint> = aggregates
+    let mut trend: Vec<TrendPoint> = aggregates
         .into_iter()
         .map(|a| {
             let ts = a
@@ -320,6 +321,7 @@ pub async fn get_cost_trend(
             }
         })
         .collect();
+    trend.sort_by_key(|p| p.ts);
     Ok(trend)
 }
 

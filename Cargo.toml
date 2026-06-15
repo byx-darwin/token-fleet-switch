@@ -43,7 +43,6 @@ sysinfo = "0.33"
 
 # workspace crates
 token-fleet-switch-core = { path = "crates/core" }
-token-fleet-switch-keychain = { path = "crates/keychain" }
 token-fleet-switch-storage = { path = "crates/storage" }
 token-fleet-switch-agent-config = { path = "crates/agent-config" }
 

@@ -73,7 +73,7 @@ pub enum ClaudeConfigMode {
     Direct {
         /// Upstream API base URL.
         base_url: String,
-        /// API key resolved from OS keychain.
+        /// API key for upstream authentication.
         api_key: String,
         /// Upstream-specific model name.
         model: String,

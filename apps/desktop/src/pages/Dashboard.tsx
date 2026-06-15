@@ -225,6 +225,9 @@ export default function Dashboard(): React.JSX.Element {
             trend="neutral"
           />
         </div>
+        <p className="mt-2 text-[11px] text-slate-500">
+          💡 {t("dashboard.costDisclaimer")}
+        </p>
       </section>
 
       {/* Trend Charts */}

@@ -2,7 +2,7 @@ export default {
   app: {
     title: "TokenFleet Switch",
     subtitle: "AI Gateway Control Panel",
-    version: "v0.1.0",
+    version: "v1.0.0",
     healthy: "System Healthy",
   },
   nav: {
@@ -38,6 +38,8 @@ export default {
     agentsConfigured: "Agents Configured",
     todayRequests: "Today Requests",
     tokensSaved: "Tokens Saved",
+    costDisclaimer:
+      "Cost data is for reference only. Actual billing is based on each channel's statements.",
     recentSwitches: "Recent Channel Switches",
     activeAgents: "Active Agents",
   },
@@ -138,6 +140,8 @@ export default {
     estSavings: "Est. savings",
     byModel: "Cost by Model",
     noCostData: "No cost data for this period.",
+    disclaimer:
+      "Cost data is for reference only. Actual billing is based on each channel's statements.",
     model: "Project",
     costColumn: "Cost",
     inputTokens: "Input Tokens",
