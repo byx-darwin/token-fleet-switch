@@ -23,7 +23,9 @@ pub async fn start_proxy(
             .server_handle
             .lock()
             .map_err(|e| format!("mutex poisoned: {e}"))?;
-        handle_lock.as_ref().is_some_and(|h| !h.is_finished())
+        handle_lock
+            .as_ref()
+            .is_some_and(|es| !es.handle.is_finished())
     };
 
     if already_running {
@@ -45,14 +47,14 @@ pub async fn start_proxy(
         .join("token-fleet-switch")
         .join("agent-proxy.db");
 
-    let server_handle = crate::embedded_server::start_embedded_server(&db_path)
+    let embedded = crate::embedded_server::start_embedded_server(&db_path)
         .await
         .map_err(|e| format!("Failed to start embedded proxy: {e}"))?;
 
     *state
         .server_handle
         .lock()
-        .map_err(|e| format!("mutex poisoned: {e}"))? = Some(server_handle);
+        .map_err(|e| format!("mutex poisoned: {e}"))? = Some(embedded);
 
     tracing::info!("embedded proxy started on port {}", state.port);
 
@@ -78,8 +80,8 @@ pub async fn stop_proxy(state: State<'_, AppState>) -> Result<bool, String> {
         .lock()
         .map_err(|e| format!("mutex poisoned: {e}"))?;
 
-    if let Some(handle) = handle_lock.take() {
-        handle.abort();
+    if let Some(embedded) = handle_lock.take() {
+        embedded.handle.abort();
         tracing::info!("embedded proxy stopped");
     }
 
@@ -98,7 +100,9 @@ pub async fn get_proxy_status(state: State<'_, AppState>) -> Result<ProxyStatus,
             .server_handle
             .lock()
             .map_err(|e| format!("mutex poisoned: {e}"))?;
-        handle_lock.as_ref().is_some_and(|h| !h.is_finished())
+        handle_lock
+            .as_ref()
+            .is_some_and(|es| !es.handle.is_finished())
     };
 
     if !running {
@@ -112,11 +116,20 @@ pub async fn get_proxy_status(state: State<'_, AppState>) -> Result<ProxyStatus,
         });
     }
 
+    let admin_key = {
+        state
+            .server_handle
+            .lock()
+            .ok()
+            .and_then(|lock| lock.as_ref().map(|es| es.admin_key.clone()))
+            .unwrap_or_else(|| state.admin_key.clone())
+    };
+
     let health_url = format!("{}/admin/health", state.admin_base_url);
     let (healthy, total) = match state
         .http
         .get(&health_url)
-        .header("x-admin-key", &state.admin_key)
+        .header("x-admin-key", &admin_key)
         .timeout(std::time::Duration::from_millis(2_000))
         .send()
         .await

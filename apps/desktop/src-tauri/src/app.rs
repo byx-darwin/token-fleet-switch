@@ -46,9 +46,9 @@ pub fn run() {
             let admin_key = std::env::var("AGENT_PROXY_ADMIN_KEY")
                 .unwrap_or_else(|_| "token-fleet-switch-dev-key".into());
 
-            let server_handle: Arc<Mutex<Option<tokio::task::JoinHandle<()>>>> =
+            let server_handle: Arc<Mutex<Option<crate::embedded_server::EmbeddedServer>>> =
                 Arc::new(Mutex::new(None));
-            let server_handle_for_startup = server_handle.clone();
+            let server_handle_for_thread = server_handle.clone();
 
             app.manage(AppState {
                 db: Arc::new(pool),
@@ -64,11 +64,11 @@ pub fn run() {
                 port,
                 admin_base_url: admin_base_url.clone(),
                 admin_key: admin_key.clone(),
+                proxy_key: String::new(),
                 http: reqwest::Client::new(),
                 data_cache: Arc::new(DataCache::default()),
             });
 
-            let admin_key_for_thread = admin_key.clone();
             let admin_url_for_thread = admin_base_url.clone();
             let proxy_db_path = {
                 let home = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default());
@@ -84,28 +84,35 @@ pub fn run() {
                 rt.block_on(async {
                     let db_path = proxy_db_path;
                     eprintln!("[embedded-server] auto-starting...");
-                    match crate::embedded_server::start_embedded_server(&db_path).await {
-                        Ok(handle) => {
-                            *server_handle_for_startup.lock().unwrap() = Some(handle);
-                            eprintln!("[embedded-server] spawned, waiting for healthy...");
-                        }
-                        Err(e) => {
-                            eprintln!("[embedded-server] auto-start failed: {e}");
-                            return;
-                        }
-                    }
+                    let embedded =
+                        match crate::embedded_server::start_embedded_server(&db_path).await {
+                            Ok(embedded) => {
+                                eprintln!("[embedded-server] spawned, waiting for healthy...");
+                                embedded
+                            }
+                            Err(e) => {
+                                eprintln!("[embedded-server] auto-start failed: {e}");
+                                return;
+                            }
+                        };
+                    // Store the admin key and proxy key in AppState so the
+                    // frontend can see them via get_proxy_status.
+                    let admin_key = embedded.admin_key.clone();
+                    let proxy_key = embedded.proxy_key.clone();
+                    *server_handle_for_thread.lock().unwrap() = Some(embedded);
                     let http = reqwest::Client::new();
                     let health_url = format!("{admin_url_for_thread}/admin/health");
                     for i in 0..15 {
                         match http
                             .get(&health_url)
-                            .header("x-admin-key", &admin_key_for_thread)
+                            .header("x-admin-key", &admin_key)
                             .timeout(std::time::Duration::from_millis(2000))
                             .send()
                             .await
                         {
                             Ok(r) if r.status().is_success() => {
                                 eprintln!("[embedded-server] healthy after {i}s");
+                                eprintln!("[embedded-server] proxy key: {proxy_key}");
                                 // Keep the runtime alive so the axum server
                                 // continues to run. This future never completes.
                                 std::future::pending::<()>().await;

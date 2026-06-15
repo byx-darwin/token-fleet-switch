@@ -21,13 +21,15 @@ pub struct AppState {
     /// Session file scanner.
     pub scanner: SessionScanner,
     /// Embedded server handle (replaces sidecar process).
-    pub server_handle: Arc<Mutex<Option<tokio::task::JoinHandle<()>>>>,
+    pub server_handle: Arc<Mutex<Option<crate::embedded_server::EmbeddedServer>>>,
     /// Port the embedded proxy server listens on.
     pub port: u16,
     /// Base URL for agent-proxy-rust Admin API (derived from port).
     pub admin_base_url: String,
     /// Admin API key for authenticating with the proxy.
     pub admin_key: String,
+    /// Proxy API key for `/v1/*` forwarding requests.
+    pub proxy_key: String,
     /// HTTP client for calling the proxy Admin API.
     pub http: reqwest::Client,
     /// In-memory cache for frequent queries.
@@ -43,6 +45,33 @@ pub struct DataCache {
 
 fn is_cache_empty(v: &serde_json::Value) -> bool {
     v.is_null() || v.as_array().is_some_and(std::vec::Vec::is_empty)
+}
+
+impl AppState {
+    /// Returns the active admin key for calling the embedded proxy's admin API.
+    ///
+    /// Prefers the key from the live [`EmbeddedServer`] if available;
+    /// falls back to the startup-configured key.
+    #[must_use]
+    pub fn active_admin_key(&self) -> String {
+        self.server_handle
+            .lock()
+            .ok()
+            .and_then(|lock| lock.as_ref().map(|es| es.admin_key.clone()))
+            .unwrap_or_else(|| self.admin_key.clone())
+    }
+
+    /// Returns the active proxy key for `/v1/*` forwarding requests.
+    ///
+    /// Reads from the live [`EmbeddedServer`] if available.
+    #[must_use]
+    pub fn active_proxy_key(&self) -> String {
+        self.server_handle
+            .lock()
+            .ok()
+            .and_then(|lock| lock.as_ref().map(|es| es.proxy_key.clone()))
+            .unwrap_or_default()
+    }
 }
 
 impl DataCache {

@@ -3,12 +3,18 @@
 //! 在 Tauri 应用内通过 `tokio::spawn` 启动，监听 `127.0.0.1:11837`。
 //! 将 `agent-proxy-rust` 的代理中间件栈和 admin API 合并为单一 axum 应用，
 //! 实现单进程、单二进制部署。
+//!
+//! 启动时自动生成两组随机密钥：
+//! - `x-admin-key` — 保护 `/admin/*` 管理接口
+//! - `x-api-key`  — 保护 `/v1/*` 代理转发接口
 
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
 use agent_proxy_rust_bridge::BridgeMiddleware;
 use agent_proxy_rust_compress::CompressMiddleware;
-use agent_proxy_rust_core::{AgentProxyBuilder, ProxyConfig, middleware::ModelAliasMiddleware};
+use agent_proxy_rust_core::{
+    AgentProxyBuilder, ProxyConfig, config::AuthKeyEntry, middleware::ModelAliasMiddleware,
+};
 use agent_proxy_rust_cost::CostMiddleware;
 use agent_proxy_rust_model_router::ModelRouterMiddleware;
 use agent_proxy_rust_storage::{SeedManager, Storage};
@@ -16,17 +22,35 @@ use agent_proxy_rust_storage_sqlite::SqliteStorage;
 
 use crate::{admin::admin_routes, admin_auth::resolve_admin_key};
 
+/// 嵌入式服务器的启动结果。
+#[derive(Debug)]
+pub struct EmbeddedServer {
+    /// axum 服务任务的句柄，`.abort()` 可停止。
+    pub handle: tokio::task::JoinHandle<()>,
+    /// 随机生成的 admin key，用于 `x-admin-key` 头访问 `/admin/*`。
+    pub admin_key: String,
+    /// 随机生成的代理 key，用于 `x-api-key` 头访问 `/v1/*`。
+    pub proxy_key: String,
+}
+
+/// 生成一个 32 字节的随机 hex 字符串。
+fn generate_key() -> String {
+    use std::fmt::Write;
+    let mut key = String::with_capacity(64);
+    for _ in 0..32 {
+        write!(key, "{:02x}", rand::random::<u8>()).expect("write to String is infallible");
+    }
+    key
+}
+
 /// 构建并启动嵌入式 axum server。
 ///
 /// 在 `127.0.0.1:11837` 上监听，合并代理中间件栈和 admin API 路由。
-/// 返回一个 `tokio::task::JoinHandle`，调用方可以 `.abort()` 来停止。
 ///
 /// # Errors
 ///
 /// 当数据库初始化、中间件构建或端口绑定失败时返回错误。
-pub async fn start_embedded_server(
-    db_path: &std::path::Path,
-) -> anyhow::Result<tokio::task::JoinHandle<()>> {
+pub async fn start_embedded_server(db_path: &std::path::Path) -> anyhow::Result<EmbeddedServer> {
     if let Some(parent) = db_path.parent() {
         #[allow(
             clippy::disallowed_methods,
@@ -34,6 +58,17 @@ pub async fn start_embedded_server(
         )]
         std::fs::create_dir_all(parent)?;
     }
+
+    // ── 生成密钥 ─────────────────────────────────────────────────
+    let admin_key = resolve_admin_key();
+    let proxy_key = generate_key();
+
+    eprintln!("╔══════════════════════════════════════════════════════════╗");
+    eprintln!("║  嵌入式代理密钥 (Embedded Proxy Keys)                   ║");
+    eprintln!("╠══════════════════════════════════════════════════════════╣");
+    eprintln!("║  x-admin-key: {admin_key:<44}║");
+    eprintln!("║  x-api-key:   {proxy_key:<44}║");
+    eprintln!("╚══════════════════════════════════════════════════════════╝");
 
     let db_storage = SqliteStorage::new(db_path)?;
     db_storage.migrate().await?;
@@ -56,7 +91,6 @@ pub async fn start_embedded_server(
     let api_key_map = Arc::clone(model_router.api_key_map());
     let channels_swap = model_router.channels_swap();
 
-    let admin_key = resolve_admin_key();
     let compress = CompressMiddleware::new();
     let compress_enabled = compress.enabled_flag();
 
@@ -70,10 +104,14 @@ pub async fn start_embedded_server(
         channels_swap,
     );
 
-    tracing::info!("embedded proxy admin key: {admin_key}");
-
     let config = ProxyConfig {
         listen: "127.0.0.1:11837".parse()?,
+        proxy_auth_keys: HashMap::from([(
+            proxy_key.clone(),
+            AuthKeyEntry {
+                role: "proxy".into(),
+            },
+        )]),
         ..Default::default()
     };
 
@@ -111,5 +149,9 @@ pub async fn start_embedded_server(
         }
     });
 
-    Ok(handle)
+    Ok(EmbeddedServer {
+        handle,
+        admin_key,
+        proxy_key,
+    })
 }

@@ -36,7 +36,7 @@ pub async fn get_health_status(state: State<'_, AppState>) -> Result<ProxyStatus
         .lock()
         .map_err(|e| format!("mutex poisoned: {e}"))?
         .as_ref()
-        .is_some_and(|h| !h.is_finished());
+        .is_some_and(|es| !es.handle.is_finished());
 
     Ok(ProxyStatus {
         running: db_ok && running,
