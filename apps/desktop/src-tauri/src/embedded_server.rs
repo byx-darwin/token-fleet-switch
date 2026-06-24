@@ -34,7 +34,8 @@ pub struct EmbeddedServer {
 }
 
 /// 生成一个 32 字节的随机 hex 字符串。
-fn generate_key() -> String {
+#[must_use]
+pub fn generate_key() -> String {
     use std::fmt::Write;
     let mut key = String::with_capacity(64);
     for _ in 0..32 {
@@ -49,7 +50,8 @@ const PROXY_KEY_FILE: &str = ".proxy-key";
 /// Reads the persisted proxy key, or generates and persists a new one.
 ///
 /// Key file is stored next to `agent-proxy.db` with `0o600` permissions.
-fn load_or_create_proxy_key(db_dir: &std::path::Path) -> String {
+#[must_use]
+pub fn load_or_create_proxy_key(db_dir: &std::path::Path) -> String {
     let key_path = db_dir.join(PROXY_KEY_FILE);
 
     // Try to read existing key

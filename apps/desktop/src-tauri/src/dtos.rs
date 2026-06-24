@@ -393,8 +393,22 @@ pub struct ChannelModelInfo {
     pub protocols: String,
 }
 
+/// Status of the auth key synchronization between Codex and the proxy.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AuthKeyStatus {
+    /// No auth.json exists or no key configured.
+    NotConfigured,
+    /// Auth key matches the proxy's current key.
+    InSync,
+    /// Auth key exists but doesn't match the proxy's current key.
+    OutOfSync,
+    /// Proxy is not running or key is unavailable.
+    ProxyUnavailable,
+}
+
 /// Current Codex configuration.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CodexCurrentConfig {
     /// Whether the config file exists.
@@ -409,6 +423,8 @@ pub struct CodexCurrentConfig {
     pub wire_api: Option<String>,
     /// Whether `requires_openai_auth` is set.
     pub requires_openai_auth: bool,
+    /// Status of the auth key synchronization with the proxy.
+    pub auth_key_status: AuthKeyStatus,
     /// Raw TOML content for debugging.
     pub raw: String,
 }

@@ -3,8 +3,6 @@
 use std::collections::{HashMap, HashSet};
 
 use tauri::State;
-use token_fleet_switch_core::Crud;
-use uuid::Uuid;
 
 use crate::{
     dtos::{ChannelModelBinding, ConnectionTestResult},
@@ -598,62 +596,89 @@ pub async fn create_channel_model(
     resp.json().await.map_err(|e| format!("JSON: {e}"))
 }
 
-/// Tests connectivity to a channel's upstream API by sending an actual HTTP request.
+/// Tests connectivity to a channel's upstream API via the proxy Admin API probe.
+///
+/// Delegates to `POST /admin/channels/{id}/probe` which sends a real minimal
+/// API request using the cheapest bound model to verify the upstream is
+/// reachable and the API key is valid.
 ///
 /// # Errors
 ///
-/// Returns an error string if the connection test HTTP request fails or times out.
+/// Returns an error string if the Admin API is unreachable or returns invalid JSON.
 #[tauri::command(rename_all = "camelCase")]
 pub async fn test_channel_connection(
     id: String,
     state: State<'_, AppState>,
 ) -> Result<ConnectionTestResult, String> {
-    let cid = Uuid::parse_str(&id).map_err(|e| format!("invalid channel ID: {e}"))?;
-    let channel_repo = token_fleet_switch_storage::SqliteChannelRepo::new(state.db.clone());
-    let channel = channel_repo
-        .find_by_id(cid)
+    let url = format!("{}/admin/channels/{id}/probe", state.admin_base_url);
+    let resp = state
+        .http
+        .post(&url)
+        .header("x-admin-key", &state.active_admin_key())
+        .timeout(std::time::Duration::from_secs(15))
+        .send()
         .await
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| "channel not found".to_string())?;
+        .map_err(|e| format!("Admin API unreachable: {e}"))?;
 
-    if !channel.enabled {
+    if resp.status() == 404 {
         return Ok(ConnectionTestResult {
             success: false,
             latency_ms: 0,
-            message: "Channel is disabled".into(),
+            message: "Channel not found in proxy".into(),
         });
     }
 
-    let start = std::time::Instant::now();
-    let result = state
-        .http
-        .get(&channel.base_url)
-        .timeout(std::time::Duration::from_secs(10))
-        .send()
-        .await;
-    let latency_ms = start.elapsed().as_millis() as u64;
+    let body: serde_json::Value = resp
+        .json()
+        .await
+        .map_err(|e| format!("invalid probe response: {e}"))?;
 
-    match result {
-        Ok(resp) => {
-            let status = resp.status();
-            if status.is_success() || status.is_redirection() {
-                Ok(ConnectionTestResult {
-                    success: true,
-                    latency_ms,
-                    message: format!("HTTP {status} — reachable"),
-                })
-            } else {
-                Ok(ConnectionTestResult {
-                    success: false,
-                    latency_ms,
-                    message: format!("HTTP {status} — unexpected response"),
-                })
-            }
-        }
-        Err(e) => Ok(ConnectionTestResult {
-            success: false,
-            latency_ms,
-            message: format!("Connection failed: {e}"),
-        }),
-    }
+    let result = body
+        .get("result")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("unknown");
+    let latency_ms = body
+        .get("latencyMs")
+        .and_then(serde_json::Value::as_u64)
+        .unwrap_or(0);
+    let http_status = body
+        .get("httpStatus")
+        .and_then(serde_json::Value::as_u64)
+        .unwrap_or(0);
+    let model = body
+        .get("model")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("");
+
+    let (success, message) = match result {
+        "healthy" => (true, format!("Healthy — HTTP {http_status}")),
+        "rate_limited" => (
+            true,
+            format!("Rate limited (key valid) — HTTP {http_status}"),
+        ),
+        "invalid_key" => (
+            false,
+            format!("Invalid or expired API key — HTTP {http_status}"),
+        ),
+        "unreachable" => (false, "Upstream unreachable".into()),
+        "no_models" => (false, "No models bound to this channel".into()),
+        "no_protocols" => (false, "No protocols configured for this channel".into()),
+        _ => (false, format!("Unexpected status — HTTP {http_status}")),
+    };
+
+    let message = if model.is_empty() {
+        message
+    } else {
+        format!("{message} (probe model: {model})")
+    };
+
+    // Probe side-effect: proxy DB already updated health status.
+    // Invalidate frontend cache so the next list_channels fetches fresh data.
+    state.data_cache.invalidate_channels_cache();
+
+    Ok(ConnectionTestResult {
+        success,
+        latency_ms,
+        message,
+    })
 }

@@ -8,8 +8,10 @@ use token_fleet_switch_agent_config::{
 };
 
 use crate::{
-    commands::settings::persist_agent_config, dtos::CodexCurrentConfig,
-    helpers::protocol_pascal_to_snake, state::AppState,
+    commands::settings::persist_agent_config,
+    dtos::{AuthKeyStatus, CodexCurrentConfig},
+    helpers::protocol_pascal_to_snake,
+    state::AppState,
 };
 
 /// Reads the current Claude Code `~/.claude/settings.json` configuration.
@@ -225,16 +227,17 @@ pub async fn apply_direct_config(
 
 /// Reads the current Codex `~/.codex/config.toml` configuration.
 ///
+/// Also checks if the auth key in `auth.json` matches the proxy's current key.
+///
 /// # Errors
 /// Returns an error string if the database or HTTP operation fails.
 #[tauri::command(rename_all = "camelCase")]
-pub async fn get_codex_config() -> Result<CodexCurrentConfig, String> {
+pub async fn get_codex_config(state: State<'_, AppState>) -> Result<CodexCurrentConfig, String> {
     let home = std::env::var("HOME")
         .or_else(|_| std::env::var("USERPROFILE"))
         .map_err(|_| "HOME not set".to_string())?;
-    let config_path = std::path::PathBuf::from(home)
-        .join(".codex")
-        .join("config.toml");
+    let codex_dir = std::path::PathBuf::from(&home).join(".codex");
+    let config_path = codex_dir.join("config.toml");
 
     let raw = std::fs::read_to_string(&config_path).unwrap_or_default();
     if raw.is_empty() {
@@ -245,6 +248,7 @@ pub async fn get_codex_config() -> Result<CodexCurrentConfig, String> {
             base_url: None,
             wire_api: None,
             requires_openai_auth: false,
+            auth_key_status: AuthKeyStatus::NotConfigured,
             raw: String::new(),
         });
     }
@@ -274,6 +278,9 @@ pub async fn get_codex_config() -> Result<CodexCurrentConfig, String> {
         .and_then(toml::Value::as_bool)
         .unwrap_or(false);
 
+    // Check auth key synchronization
+    let auth_key_status = check_codex_auth_key_status(&codex_dir, &state);
+
     Ok(CodexCurrentConfig {
         exists: true,
         model,
@@ -281,8 +288,42 @@ pub async fn get_codex_config() -> Result<CodexCurrentConfig, String> {
         base_url,
         wire_api,
         requires_openai_auth,
+        auth_key_status,
         raw,
     })
+}
+
+/// Checks if the Codex auth key matches the proxy's current key.
+fn check_codex_auth_key_status(codex_dir: &std::path::Path, state: &AppState) -> AuthKeyStatus {
+    let auth_path = codex_dir.join("auth.json");
+
+    // Read auth.json
+    let Ok(auth_content) = std::fs::read_to_string(&auth_path) else {
+        return AuthKeyStatus::NotConfigured;
+    };
+
+    // Parse and extract OPENAI_API_KEY
+    let Ok(auth_json) = serde_json::from_str::<serde_json::Value>(&auth_content) else {
+        return AuthKeyStatus::NotConfigured;
+    };
+
+    let codex_key = match auth_json.get("OPENAI_API_KEY").and_then(|v| v.as_str()) {
+        Some(key) if !key.is_empty() => key,
+        _ => return AuthKeyStatus::NotConfigured,
+    };
+
+    // Get proxy's current key
+    let proxy_key = state.active_proxy_key();
+    if proxy_key.is_empty() {
+        return AuthKeyStatus::ProxyUnavailable;
+    }
+
+    // Compare
+    if codex_key == proxy_key {
+        AuthKeyStatus::InSync
+    } else {
+        AuthKeyStatus::OutOfSync
+    }
 }
 
 /// Applies Codex configuration to `~/.codex/`.

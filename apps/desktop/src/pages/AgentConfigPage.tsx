@@ -13,8 +13,8 @@ import {
   Code2,
   Terminal,
 } from "lucide-react";
-import { ACTIVE_AGENTS, listAgentConfigs, checkEnvironment, checkAgentBinaries, getClaudeCurrentSettings, applyProxyConfig, applyDirectConfig, listChannels, listChannelModels, listModels, downloadCliDeps, loadAgentConfig, applyCodexConfig, listModelAliases, getProxyStatus } from "../invoke";
-import type { AgentConfigSummary, EnvCheckResult, AgentType, ClaudeConfigResponse, Channel, ChannelModelBinding, ModelAlias } from "../invoke";
+import { ACTIVE_AGENTS, listAgentConfigs, checkEnvironment, checkAgentBinaries, getClaudeCurrentSettings, applyProxyConfig, applyDirectConfig, listChannels, listChannelModels, listModels, downloadCliDeps, loadAgentConfig, applyCodexConfig, listModelAliases, getProxyStatus, getCodexConfig } from "../invoke";
+import type { AgentConfigSummary, EnvCheckResult, AgentType, ClaudeConfigResponse, Channel, ChannelModelBinding, ModelAlias, AuthKeyStatus } from "../invoke";
 
 function maskToken(token: string | undefined): string {
   if (!token) return "--";
@@ -85,6 +85,7 @@ export default function AgentConfigPage(): React.JSX.Element {
 
   // Codex config state
   const [codexMode, setCodexMode] = useState<"proxy" | "direct">("proxy");
+  const [codexAuthKeyStatus, setCodexAuthKeyStatus] = useState<AuthKeyStatus>("not_configured");
 
   // Model alias state
   const [aliases, setAliases] = useState<ModelAlias[]>([]);
@@ -260,6 +261,7 @@ export default function AgentConfigPage(): React.JSX.Element {
       // Load model aliases and model list if initial agent is Codex
       if (first === "Codex") {
         listModelAliases().then(setAliases).catch(() => {});
+        loadCodexConfig();
         Promise.all([
           listChannels().then((chs) => setChannels(chs.filter((c) => c.enabled && c.healthStatus === "Healthy"))),
           listChannelModels().then((binds) => setChannelModels(binds)),
@@ -351,6 +353,15 @@ export default function AgentConfigPage(): React.JSX.Element {
         }),
       ]).catch(() => {});
     }
+  };
+
+  const loadCodexConfig = (): void => {
+    getCodexConfig()
+      .then((cfg) => {
+        setCodexAuthKeyStatus(cfg.authKeyStatus);
+        if (cfg.model) setCodexModel(cfg.model);
+      })
+      .catch(() => {});
   };
 
   // Filter available models (proxy: all; direct: only anthropic_messages compatible)
@@ -727,6 +738,18 @@ export default function AgentConfigPage(): React.JSX.Element {
                     Codex 配置
                   </p>
 
+                  {codexAuthKeyStatus === "out_of_sync" && (
+                    <div className="rounded-lg border border-amber-800 bg-amber-900/20 px-3 py-2 text-xs text-amber-400 flex items-start gap-2">
+                      <AlertTriangle className="h-4 w-4 flex-shrink-0 mt-0.5" />
+                      <div>
+                        <p className="font-medium">密钥不同步</p>
+                        <p className="text-amber-400/80 mt-0.5">
+                          Codex 的认证密钥与本地代理不一致，可能导致 401 错误。请点击"应用配置"重新同步。
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
                   {applyStatus.type && (
                     <div className={`rounded-lg border px-3 py-2 text-xs ${
                       applyStatus.type === "success"
@@ -849,6 +872,8 @@ export default function AgentConfigPage(): React.JSX.Element {
                           aliasPayloads.length > 0 ? aliasPayloads : undefined,
                         );
                         setApplyStatus({ type: "success", message: result });
+                        // Refresh auth key status after applying config
+                        loadCodexConfig();
                       } catch (e: unknown) {
                         const msg = e instanceof Error ? e.message : String(e);
                         setApplyStatus({ type: "error", message: msg });

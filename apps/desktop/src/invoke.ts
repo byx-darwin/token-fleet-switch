@@ -668,6 +668,9 @@ export async function applyDirectConfig(
   });
 }
 
+/** Auth key synchronization status between Codex and the proxy. */
+export type AuthKeyStatus = "not_configured" | "in_sync" | "out_of_sync" | "proxy_unavailable";
+
 /** Codex current config from `~/.codex/config.toml`. */
 export interface CodexCurrentConfig {
   exists: boolean;
@@ -676,6 +679,7 @@ export interface CodexCurrentConfig {
   baseUrl: string | null;
   wireApi: string | null;
   requiresOpenaiAuth: boolean;
+  authKeyStatus: AuthKeyStatus;
   raw: string;
 }
 

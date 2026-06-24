@@ -80,6 +80,12 @@ impl AdminClient {
         self.url(&format!("/admin/channels/{id}"))
     }
 
+    /// `POST /admin/channels/{id}/probe`
+    #[must_use]
+    pub fn channel_probe_url(&self, id: &str) -> String {
+        self.url(&format!("/admin/channels/{id}/probe"))
+    }
+
     // ── Cost ─────────────────────────────────────────────────
 
     /// `GET /admin/cost-records`
