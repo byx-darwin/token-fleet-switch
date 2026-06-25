@@ -2,7 +2,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 use token_fleet_switch_agent_config::AgentManager;
 use token_fleet_switch_core::{
     AgentType,
@@ -152,6 +152,44 @@ pub fn run() {
                     match agent_mgr.download_cli_deps().await {
                         Ok(msg) => eprintln!("[auto-install] {msg}"),
                         Err(e) => eprintln!("[auto-install] cli-deps error: {e}"),
+                    }
+                });
+            });
+
+            // ── Background update check ──────────────────────────
+            let app_handle = app.handle().clone();
+            std::thread::spawn(move || {
+                let rt = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .expect("tokio runtime for update check");
+                rt.block_on(async {
+                    use tauri_plugin_updater::UpdaterExt;
+                    // Wait a few seconds for the app to stabilize
+                    tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+
+                    match app_handle.updater() {
+                        Ok(updater) => match updater.check().await {
+                            Ok(Some(update)) => {
+                                tracing::info!("update available: v{}", update.version);
+                                let _ = app_handle.emit(
+                                    "update-available",
+                                    serde_json::json!({
+                                        "version": update.version,
+                                        "body": update.body,
+                                    }),
+                                );
+                            }
+                            Ok(None) => {
+                                tracing::debug!("app is up to date");
+                            }
+                            Err(e) => {
+                                tracing::warn!("update check failed: {e}");
+                            }
+                        },
+                        Err(e) => {
+                            tracing::warn!("updater not available: {e}");
+                        }
                     }
                 });
             });
