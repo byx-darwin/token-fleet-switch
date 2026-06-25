@@ -21,6 +21,7 @@ mod claude_config;
 pub mod codex_config;
 mod config_paths;
 mod manager;
+pub mod version_check;
 
 use std::path::PathBuf;
 
