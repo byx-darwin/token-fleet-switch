@@ -103,11 +103,7 @@ pub async fn install_app_update(app: tauri::AppHandle) -> Result<(), String> {
         .ok_or_else(|| "no update available".to_string())?;
 
     let on_chunk = |chunk_length: usize, content_length: Option<u64>| {
-        tracing::debug!(
-            chunk_length,
-            content_length,
-            "update download progress"
-        );
+        tracing::debug!(chunk_length, content_length, "update download progress");
     };
 
     let on_download_finish = || {
