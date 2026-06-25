@@ -38,9 +38,26 @@ command -v cargo >/dev/null 2>&1 || {
     exit 1
 }
 
+# ── Detect installed app ────────────────────────────────────────
+
+INSTALLED_APP_PORT=11837
+if lsof -ti:"$INSTALLED_APP_PORT" >/dev/null 2>&1; then
+    echo "✅ Installed app detected on port $INSTALLED_APP_PORT (running normally)"
+    echo "   Dev instance will use isolated port $TOKENFLEET_PROXY_PORT"
+else
+    echo "ℹ️  Installed app not detected on port $INSTALLED_APP_PORT"
+    echo "   Dev instance will use port $TOKENFLEET_PROXY_PORT"
+fi
+echo ""
+
 # ── Create isolated data dir ────────────────────────────────────
 
 mkdir -p "$TOKENFLEET_DATA_DIR"
+
+# ── Clean old logs ──────────────────────────────────────────────
+
+rm -f "$TOKENFLEET_DATA_DIR/logs/proxy.log"* 2>/dev/null
+echo "🧹 Cleaned old logs"
 
 # ── Kill any leftover dev server on the frontend port ───────────
 
@@ -63,6 +80,11 @@ if lsof -ti:"$TOKENFLEET_PROXY_PORT" >/dev/null 2>&1; then
     echo "🔪 Killing stale proxy on port $TOKENFLEET_PROXY_PORT..."
     kill -9 "$(lsof -ti:"$TOKENFLEET_PROXY_PORT")" 2>/dev/null
     sleep 1
+    if lsof -ti:"$TOKENFLEET_PROXY_PORT" >/dev/null 2>&1; then
+        echo "❌ Port $TOKENFLEET_PROXY_PORT is still in use. Cannot start dev instance."
+        echo "   Kill the process manually: lsof -ti:$TOKENFLEET_PROXY_PORT | xargs kill -9"
+        exit 1
+    fi
 fi
 
 # ── Launch ──────────────────────────────────────────────────────
