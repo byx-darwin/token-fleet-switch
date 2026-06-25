@@ -63,15 +63,19 @@ pub async fn scan_sessions(
     tracing::info!("Scanned {} sessions, persisted to DB", result.len());
 
     let db_for_summary = state.db.clone();
+    let base_url_for_summary = state.admin_base_url.clone();
     tokio::spawn(async move {
-        generate_summaries_in_background(db_for_summary).await;
+        generate_summaries_in_background(db_for_summary, base_url_for_summary).await;
     });
 
     Ok(result)
 }
 
 /// Background task: generate summaries for sessions that don't have one yet.
-async fn generate_summaries_in_background(db: Arc<Pool<SqliteConnectionManager>>) {
+async fn generate_summaries_in_background(
+    db: Arc<Pool<SqliteConnectionManager>>,
+    base_url: String,
+) {
     let repo = SqliteSessionMetaRepo::new(db.clone());
     let Ok(sessions) = repo.list_all().await else {
         return;
@@ -133,8 +137,6 @@ async fn generate_summaries_in_background(db: Arc<Pool<SqliteConnectionManager>>
             .ok()
         })
         .unwrap_or_else(|| "zh".to_string());
-
-    let base_url = "http://127.0.0.1:11837".to_string();
 
     for s in sessions {
         if s.summary.is_empty()

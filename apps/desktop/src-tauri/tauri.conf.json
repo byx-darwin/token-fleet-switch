@@ -27,6 +27,13 @@
           "sidecar": true
         }
       ]
+    },
+    "updater": {
+      "active": true,
+      "endpoints": [
+        "https://github.com/TokenFleet-AI/token-fleet-switch/releases/latest/download/latest.json"
+      ],
+      "pubkey": ""
     }
   },
   "app": {

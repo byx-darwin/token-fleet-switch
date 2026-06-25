@@ -26,6 +26,7 @@ use crate::{
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             // Use TOKENFLEET_DATA_DIR env var for dev isolation when set;
             // otherwise fall back to Tauri's default app data directory.
@@ -97,9 +98,12 @@ pub fn run() {
                     .expect("tokio runtime for embedded server startup");
                 rt.block_on(async {
                     let db_path = proxy_db_path;
+                    let listen_port = port;
                     eprintln!("[embedded-server] auto-starting...");
                     let embedded =
-                        match crate::embedded_server::start_embedded_server(&db_path).await {
+                        match crate::embedded_server::start_embedded_server(&db_path, listen_port)
+                            .await
+                        {
                             Ok(embedded) => {
                                 eprintln!("[embedded-server] spawned, waiting for healthy...");
                                 embedded
@@ -226,6 +230,13 @@ pub fn run() {
             // Agent config persistence
             commands::settings::save_agent_config,
             commands::settings::load_agent_config,
+            // Version
+            commands::version::get_current_app_version,
+            commands::version::check_tool_version,
+            commands::version::upgrade_tool,
+            commands::version::check_app_update,
+            commands::version::install_app_update,
+            commands::version::skip_update_version,
         ])
         .run(tauri::generate_context!())
         .expect("failed to start TokenFleet Switch");

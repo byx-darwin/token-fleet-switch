@@ -1,6 +1,7 @@
 //! 嵌入式 axum server — 替代独立 sidecar 进程。
 //!
-//! 在 Tauri 应用内通过 `tokio::spawn` 启动，监听 `127.0.0.1:11837`。
+//! 在 Tauri 应用内通过 `tokio::spawn` 启动，监听 `127.0.0.1:{port}`。
+//! 端口由 `TOKENFLEET_PROXY_PORT` 环境变量控制，默认 `11837`。
 //! 将 `agent-proxy-rust` 的代理中间件栈和 admin API 合并为单一 axum 应用，
 //! 实现单进程、单二进制部署。
 //!
@@ -80,12 +81,16 @@ pub fn load_or_create_proxy_key(db_dir: &std::path::Path) -> String {
 
 /// 构建并启动嵌入式 axum server。
 ///
-/// 在 `127.0.0.1:11837` 上监听，合并代理中间件栈和 admin API 路由。
+/// 在 `127.0.0.1:{port}` 上监听，合并代理中间件栈和 admin API 路由。
+/// `port` 由调用方从 `TOKENFLEET_PROXY_PORT` 环境变量读取后传入，默认 `11837`。
 ///
 /// # Errors
 ///
 /// 当数据库初始化、中间件构建或端口绑定失败时返回错误。
-pub async fn start_embedded_server(db_path: &std::path::Path) -> anyhow::Result<EmbeddedServer> {
+pub async fn start_embedded_server(
+    db_path: &std::path::Path,
+    port: u16,
+) -> anyhow::Result<EmbeddedServer> {
     let db_dir = db_path.parent().unwrap_or(std::path::Path::new("."));
     if db_dir != std::path::Path::new(".") {
         #[allow(
@@ -144,8 +149,9 @@ pub async fn start_embedded_server(db_path: &std::path::Path) -> anyhow::Result<
         channels_swap,
     );
 
+    let listen_addr = proxy_listen_addr(port);
     let config = ProxyConfig {
-        listen: "127.0.0.1:11837".parse()?,
+        listen: listen_addr,
         proxy_auth_keys: HashMap::from([(
             proxy_key.clone(),
             AuthKeyEntry {
@@ -180,10 +186,10 @@ pub async fn start_embedded_server(db_path: &std::path::Path) -> anyhow::Result<
         .into_router()?;
 
     let app = admin.merge(proxy);
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:11837").await?;
+    let listener = tokio::net::TcpListener::bind(listen_addr).await?;
 
     let handle = tokio::spawn(async move {
-        tracing::info!("embedded proxy server listening on 127.0.0.1:11837");
+        tracing::info!("embedded proxy server listening on {listen_addr}");
         if let Err(e) = axum::serve(listener, app).await {
             tracing::error!("embedded proxy server exited: {e}");
         }
@@ -194,4 +200,43 @@ pub async fn start_embedded_server(db_path: &std::path::Path) -> anyhow::Result<
         admin_key,
         proxy_key,
     })
+}
+
+/// Parses port into a loopback `SocketAddr` for binding the embedded proxy server.
+///
+/// # Panics
+///
+/// Panics only if `port` is combined with the loopback address into an
+/// unparsable socket address, which cannot happen for valid `u16` values.
+#[must_use]
+pub fn proxy_listen_addr(port: u16) -> std::net::SocketAddr {
+    format!("127.0.0.1:{port}")
+        .parse()
+        .expect("127.0.0.1:{port} is always a valid SocketAddr for u16")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_should_build_default_port_address() {
+        let addr = proxy_listen_addr(11837);
+        assert_eq!(addr.ip().to_string(), "127.0.0.1");
+        assert_eq!(addr.port(), 11837);
+    }
+
+    #[test]
+    fn test_should_build_isolated_dev_port_address() {
+        let addr = proxy_listen_addr(11838);
+        assert_eq!(addr.port(), 11838);
+        assert!(addr.ip().is_loopback());
+    }
+
+    #[test]
+    fn test_should_build_custom_port_address() {
+        let addr = proxy_listen_addr(9999);
+        assert_eq!(addr.port(), 9999);
+        assert_eq!(addr.to_string(), "127.0.0.1:9999");
+    }
 }
