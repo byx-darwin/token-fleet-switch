@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { ACTIVE_AGENTS, listAgentConfigs, checkEnvironment, checkAgentBinaries, getClaudeCurrentSettings, applyProxyConfig, applyDirectConfig, listChannels, listChannelModels, listModels, downloadCliDeps, loadAgentConfig, applyCodexConfig, listModelAliases, getProxyStatus, getCodexConfig } from "../invoke";
 import type { AgentConfigSummary, EnvCheckResult, AgentType, ClaudeConfigResponse, Channel, ChannelModelBinding, ModelAlias, AuthKeyStatus } from "../invoke";
+import ToolVersionCard from "../components/ToolVersionCard";
 
 function maskToken(token: string | undefined): string {
   if (!token) return "--";
@@ -215,17 +216,21 @@ export default function AgentConfigPage(): React.JSX.Element {
   );
 
   const [proxyKey, setProxyKey] = useState<string>("");
+  const [proxyPort, setProxyPort] = useState<number>(11837);
 
-  // Fetch the real proxy x-api-key for display and auto-fill
+  // Fetch the real proxy x-api-key and port for display and auto-fill
   useEffect(() => {
-    getProxyStatus().then((s) => setProxyKey(s.proxyKey ?? "")).catch(() => {});
+    getProxyStatus().then((s) => {
+      setProxyKey(s.proxyKey ?? "");
+      if (s.port) setProxyPort(s.port);
+    }).catch(() => {});
   }, []);
 
   const displayContent = useMemo(() => {
     const env: Record<string, string> = {};
 
     if (claudeMode === "proxy") {
-      env["ANTHROPIC_BASE_URL"] = "http://127.0.0.1:11837";
+      env["ANTHROPIC_BASE_URL"] = `http://127.0.0.1:${proxyPort}`;
       env["ANTHROPIC_AUTH_TOKEN"] = proxyKey || "(代理未启动)";
     } else {
       env["ANTHROPIC_BASE_URL"] = selectedChannel ? channelBaseUrl : "(请选择渠道)";
@@ -237,7 +242,7 @@ export default function AgentConfigPage(): React.JSX.Element {
     env["ANTHROPIC_DEFAULT_OPUS_MODEL"] = modelMappings[3]?.value ?? "";
 
     return JSON.stringify({ env }, null, 2);
-  }, [claudeMode, modelMappings, selectedChannel, channelBaseUrl, proxyKey]);
+  }, [claudeMode, modelMappings, selectedChannel, channelBaseUrl, proxyKey, proxyPort]);
 
   const ALL_AGENTS: AgentType[] = ["ClaudeCode", "Codex"];
 
@@ -795,7 +800,7 @@ export default function AgentConfigPage(): React.JSX.Element {
                     {codexMode === "proxy" && (
                       <div className="space-y-2 pt-1 border-t border-slate-700/50">
                         <p className="text-xs text-slate-500">
-                          代理地址: http://127.0.0.1:11837
+                          代理地址: http://127.0.0.1:{proxyPort}
                         </p>
                       </div>
                     )}
@@ -1085,6 +1090,17 @@ export default function AgentConfigPage(): React.JSX.Element {
           </div>
         </div>
       )}
+
+      {/* ── Dev Tools Section ──────────────────────────── */}
+      <div className="mt-8 rounded-xl border border-slate-700 bg-slate-900/40 p-4 space-y-3">
+        <h3 className="text-sm font-semibold text-slate-300 flex items-center gap-2">
+          🔧 {t("tools.devTools", "Dev Tools")}
+        </h3>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <ToolVersionCard tool="tokenless" />
+          <ToolVersionCard tool="rtk" />
+        </div>
+      </div>
     </div>
   );
 }
