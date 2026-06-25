@@ -14,7 +14,7 @@ use crate::{
 };
 
 /// GitHub Releases API URL for `rtk`.
-const RTK_RELEASE_API: &str = "https://api.github.com/repos/rtk-ai/rtk/releases/latest";
+const RTK_RELEASE_API: &str = "https://api.github.com/repos/TokenFleet-AI/rtk/releases/latest";
 
 /// GitHub Releases API URL for `tokenless`.
 const TOKENLESS_RELEASE_API: &str =
@@ -52,6 +52,32 @@ pub struct InstallResult {
     pub hooks_path: Option<PathBuf>,
     /// Path to the installed rules file (if successful).
     pub rules_path: Option<PathBuf>,
+}
+
+/// Version status of a development tool (tokenless or rtk).
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolVersionStatus {
+    /// Tool name (e.g. `"tokenless"`, `"rtk"`).
+    pub tool: String,
+    /// Whether the binary exists locally.
+    pub installed: bool,
+    /// Currently installed version, if detectable.
+    pub current_version: Option<String>,
+    /// Latest version available on GitHub, if fetchable.
+    pub latest_version: Option<String>,
+    /// Whether an upgrade is available (latest > current).
+    pub needs_upgrade: bool,
+}
+
+/// Summary info for a development tool shown in the UI.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DevToolInfo {
+    /// Tool name.
+    pub tool: String,
+    /// Version status details.
+    pub version_status: ToolVersionStatus,
 }
 
 /// Targets for the network connectivity check.
@@ -649,7 +675,7 @@ fn release_api_url(name: &str) -> Option<&'static str> {
 fn release_repo(name: &str) -> Option<&'static str> {
     match name {
         "tokenless" => Some("TokenFleet-AI/tokenless"),
-        "rtk" => Some("rtk-ai/rtk"),
+        "rtk" => Some("TokenFleet-AI/rtk"),
         "agent-proxy-rust-server" => Some("TokenFleet-AI/agent-proxy-rust"),
         _ => None,
     }
@@ -717,6 +743,11 @@ fn home_dir() -> PathBuf {
         .map_or_else(|_| PathBuf::from("."), PathBuf::from)
 }
 
+/// Returns the user's bin directory: `~/.tokenfleet-ai/bin`.
+fn home_bin_dir() -> PathBuf {
+    home_dir().join(".tokenfleet-ai").join("bin")
+}
+
 impl AgentManager {
     /// Returns the default project root directory for a given agent type.
     ///
@@ -742,6 +773,96 @@ impl AgentManager {
             AgentType::Codex => Some(home.join(".codex")),
             AgentType::Openclaw => Some(home.join(".openclaw")),
         }
+    }
+
+    /// Checks the installed version of a tool against the latest GitHub release.
+    ///
+    /// Returns a [`ToolVersionStatus`] describing the current state.
+    pub async fn check_tool_version(&self, tool: &str) -> ToolVersionStatus {
+        let bin_dir = home_bin_dir();
+
+        // Check if binary exists
+        let bin_path = bin_dir.join(tool);
+        if !bin_path.exists() {
+            return ToolVersionStatus {
+                tool: tool.to_string(),
+                installed: false,
+                current_version: None,
+                latest_version: None,
+                needs_upgrade: false,
+            };
+        }
+
+        // Get current version
+        let current_version = self.try_get_version(&bin_path).await;
+
+        // Get latest version from GitHub
+        let latest_version = fetch_latest_tag(tool).await;
+
+        // Compare
+        let needs_upgrade = match (&current_version, &latest_version) {
+            (Some(cur), Some(lat)) => {
+                crate::version_check::compare_versions(cur, lat)
+                    == Some(crate::version_check::VersionStatus::UpgradeAvailable)
+            }
+            _ => false,
+        };
+
+        ToolVersionStatus {
+            tool: tool.to_string(),
+            installed: true,
+            current_version,
+            latest_version,
+            needs_upgrade,
+        }
+    }
+
+    /// Downloads and installs the latest version of a tool from GitHub Releases.
+    ///
+    /// Replaces the existing binary at `~/.tokenfleet-ai/bin/{tool}`.
+    /// Backs up the current binary before replacing.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the download, extraction, or installation fails.
+    pub async fn upgrade_tool(&self, tool: &str) -> Result<String> {
+        let bin_dir = home_bin_dir();
+        let bin_path = bin_dir.join(tool);
+
+        // Backup existing binary
+        if bin_path.exists() {
+            let backup_path = bin_dir.join(format!("{tool}.bak"));
+            tokio::fs::copy(&bin_path, &backup_path)
+                .await
+                .map_err(|e| std::io::Error::other(format!("backup failed: {e}")))?;
+        }
+
+        // Install (reuses existing install_binary)
+        let installed_path = self.install_binary(tool).await?;
+
+        // Verify
+        let new_version = self.try_get_version(&installed_path).await;
+        let version_str = new_version.unwrap_or_else(|| "unknown".to_string());
+
+        Ok(format!("{tool} upgraded to {version_str}"))
+    }
+
+    /// Returns version status for all development tools (tokenless + rtk).
+    #[must_use]
+    pub fn list_dev_tools_sync(&self) -> Vec<DevToolInfo> {
+        REQUIRED_BINARIES
+            .iter()
+            .map(|name| DevToolInfo {
+                tool: (*name).to_string(),
+                version_status: ToolVersionStatus {
+                    tool: (*name).to_string(),
+                    installed: false,
+                    current_version: None,
+                    latest_version: None,
+                    needs_upgrade: false,
+                },
+            })
+            .collect()
     }
 }
 
@@ -1126,7 +1247,7 @@ mod tests {
         let url = release_api_url("rtk");
         assert_eq!(
             url,
-            Some("https://api.github.com/repos/rtk-ai/rtk/releases/latest")
+            Some("https://api.github.com/repos/TokenFleet-AI/rtk/releases/latest")
         );
     }
 
@@ -1144,7 +1265,7 @@ mod tests {
 
     #[test]
     fn test_release_repo_rtk() {
-        assert_eq!(release_repo("rtk"), Some("rtk-ai/rtk"));
+        assert_eq!(release_repo("rtk"), Some("TokenFleet-AI/rtk"));
     }
 
     #[test]
@@ -1246,5 +1367,31 @@ mod tests {
     #[test]
     fn test_asset_filename_unknown_os() {
         assert_eq!(asset_filename("rtk", "freebsd", "x86_64"), None);
+    }
+
+    // ── check_tool_version tests ──────────────────────────────────────────
+
+    #[test]
+    fn test_should_report_not_installed_for_missing_binary() {
+        let mgr = AgentManager::new();
+        // "nonexistent-tool" is not installed
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("runtime");
+        let status = rt.block_on(mgr.check_tool_version("nonexistent-tool"));
+        assert!(!status.installed);
+        assert!(status.current_version.is_none());
+    }
+
+    // ── list_dev_tools_sync tests ─────────────────────────────────────────
+
+    #[test]
+    fn test_should_list_dev_tools() {
+        let mgr = AgentManager::new();
+        let tools = mgr.list_dev_tools_sync();
+        assert_eq!(tools.len(), 2);
+        assert!(tools.iter().any(|t| t.tool == "tokenless"));
+        assert!(tools.iter().any(|t| t.tool == "rtk"));
     }
 }

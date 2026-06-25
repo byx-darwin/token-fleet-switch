@@ -30,7 +30,7 @@ pub use claude_config::{
     read_claude_settings, write_claude_settings,
 };
 pub use config_paths::get_config_paths;
-pub use manager::{AgentManager, InstallConfig, InstallResult};
+pub use manager::{AgentManager, DevToolInfo, InstallConfig, InstallResult, ToolVersionStatus};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use token_fleet_switch_core::AgentType;
