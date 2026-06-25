@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import i18n from "../i18n";
-import { getSetting, setSetting, pruneCostRecords, testAiConnection, listModels, getProxyAuthToken } from "../invoke";
+import { getSetting, setSetting, pruneCostRecords, testAiConnection, listModels, getProxyAuthToken, getProxyStatus, getCurrentAppVersion, checkAppUpdate, installAppUpdate, skipUpdateVersion } from "../invoke";
 import { Trash2, Wifi, Loader2 } from "lucide-react";
 import InviteEntry from "../components/InviteEntry";
 
@@ -29,6 +29,16 @@ export default function SettingsPage(): React.JSX.Element {
   const [exchangeRate, setExchangeRate] = useState("7.25");
   // Proxy auth
   const [proxyToken, setProxyToken] = useState("(loading...)");
+  // Proxy port (dynamic — respects TOKENFLEET_PROXY_PORT)
+  const [proxyPort, setProxyPort] = useState<number>(11837);
+  // App version & update
+  const [appVersion, setAppVersion] = useState("...");
+  const [updateAvailable, setUpdateAvailable] = useState(false);
+  const [updateVersion, setUpdateVersion] = useState("");
+  const [updateNotes, setUpdateNotes] = useState("");
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [installing, setInstalling] = useState(false);
+  const [lastCheckTime, setLastCheckTime] = useState<string | null>(null);
 
   useEffect(() => {
     void (async () => {
@@ -56,6 +66,8 @@ export default function SettingsPage(): React.JSX.Element {
       // Load available models
       listModels(undefined, true).then(ms => setModels(ms.map(m => (m as unknown as {clientName: string}).clientName).sort())).catch(() => {});
       getProxyAuthToken().then(setProxyToken).catch(() => {});
+      getProxyStatus().then(s => { if (s.port) setProxyPort(s.port); }).catch(() => {});
+      getCurrentAppVersion().then(setAppVersion).catch(() => {});
     })();
   }, []);
 
@@ -78,7 +90,7 @@ export default function SettingsPage(): React.JSX.Element {
     setTesting(true);
     setTestResult(null);
     try {
-      const result = await testAiConnection("http://127.0.0.1:11837", "token-fleet-switch-dev-key", model);
+      const result = await testAiConnection(`http://127.0.0.1:${proxyPort}`, "token-fleet-switch-dev-key", model);
       setTestResult(result.success ? "✓ Connection successful" : `✗ HTTP ${result.status}`);
     } catch (e: unknown) {
       setTestResult(`✗ ${e instanceof Error ? e.message : String(e)}`);
@@ -123,7 +135,7 @@ export default function SettingsPage(): React.JSX.Element {
         <div className="rounded-lg border border-slate-700 bg-slate-800/50 p-3 space-y-2">
           <div className="flex items-center justify-between text-xs">
             <span className="text-slate-400">{t("agents.currentPort")}</span>
-            <span className="font-mono text-slate-300">11837</span>
+            <span className="font-mono text-slate-300">{proxyPort}</span>
           </div>
           <div className="flex items-center justify-between text-xs">
             <span className="text-slate-400">{t("agents.currentToken")}</span>
@@ -276,6 +288,91 @@ export default function SettingsPage(): React.JSX.Element {
       {/* Invite */}
       <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-6">
         <InviteEntry variant="settings-section" />
+      </div>
+
+      {/* ── About ─────────────────────────────────────── */}
+      <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-6 space-y-4">
+        <h2 className="text-sm font-semibold text-slate-200">{t("settings.about", "About")}</h2>
+        <div className="space-y-3">
+          <div className="flex items-center justify-between text-xs">
+            <span className="text-slate-400">{t("settings.currentVersion", "Current Version")}</span>
+            <span className="font-mono text-slate-300">v{appVersion}</span>
+          </div>
+          {lastCheckTime && (
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-slate-400">{t("settings.lastCheck", "Last Check")}</span>
+              <span className="font-mono text-slate-500">{lastCheckTime}</span>
+            </div>
+          )}
+          <button
+            onClick={async () => {
+              setCheckingUpdate(true);
+              try {
+                const result = await checkAppUpdate();
+                setLastCheckTime(new Date().toLocaleString());
+                if (result.available) {
+                  setUpdateAvailable(true);
+                  setUpdateVersion(result.latestVersion);
+                  setUpdateNotes(result.releaseNotes ?? "");
+                } else {
+                  setUpdateAvailable(false);
+                }
+              } catch {
+                // Silently handle check failure
+              }
+              setCheckingUpdate(false);
+            }}
+            disabled={checkingUpdate}
+            className="w-full rounded-md bg-slate-700 px-4 py-2 text-xs font-medium text-slate-200 hover:bg-slate-600 disabled:opacity-50"
+          >
+            {checkingUpdate ? t("settings.checking", "Checking...") : t("settings.checkUpdate", "Check for Updates")}
+          </button>
+          {updateAvailable && (
+            <div className="rounded-lg border border-blue-700 bg-blue-900/30 p-3 space-y-2">
+              <p className="text-xs text-blue-300">
+                v{updateVersion} {t("settings.available", "available")}
+              </p>
+              {updateNotes && (
+                <pre className="text-xs text-slate-400 whitespace-pre-wrap max-h-40 overflow-y-auto">{updateNotes}</pre>
+              )}
+              <div className="flex gap-2">
+                <button
+                  onClick={async () => {
+                    setInstalling(true);
+                    try {
+                      await installAppUpdate();
+                    } catch {
+                      // Handle install failure
+                    }
+                    setInstalling(false);
+                  }}
+                  disabled={installing}
+                  className="flex-1 rounded-md bg-brand-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-brand-600 disabled:opacity-50"
+                >
+                  {installing ? t("settings.installing", "Installing...") : t("settings.updateNow", "Update Now")}
+                </button>
+                <button
+                  onClick={() => setUpdateAvailable(false)}
+                  className="flex-1 rounded-md bg-slate-700 px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-600"
+                >
+                  {t("settings.later", "Later")}
+                </button>
+                <button
+                  onClick={async () => {
+                    await skipUpdateVersion(updateVersion);
+                    setUpdateAvailable(false);
+                  }}
+                  className="flex-1 rounded-md bg-slate-700 px-3 py-1.5 text-xs font-medium text-slate-400 hover:bg-slate-600"
+                >
+                  {t("settings.skipVersion", "Skip")}
+                </button>
+              </div>
+            </div>
+          )}
+          {!updateAvailable && lastCheckTime && (
+            <p className="text-xs text-green-400 text-center">{t("settings.upToDate", "You're up to date!")}</p>
+          )}
+        </div>
       </div>
     </div>
   );
