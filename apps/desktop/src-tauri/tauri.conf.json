@@ -33,7 +33,7 @@
       "endpoints": [
         "https://github.com/TokenFleet-AI/token-fleet-switch/releases/latest/download/latest.json"
       ],
-      "pubkey": ""
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDc3RTkwQzA3NzA3Nzg2MjAKUldRZ2huZHdCd3pwZDVvazFKaU16YjcrZGYxRHVmNTVrQndnSFFUYXNaOVpiZVZaTnRFRUloYlUK"
     }
   },
   "app": {
