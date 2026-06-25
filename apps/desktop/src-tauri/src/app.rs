@@ -24,6 +24,37 @@ use crate::{
 /// Panics if the Tauri runtime fails to start. This is an unrecoverable error
 /// because the application cannot function without the event loop.
 pub fn run() {
+    use tracing_subscriber::{fmt, EnvFilter};
+    use tracing_subscriber::layer::SubscriberExt;
+    use tracing_appender::rolling::RollingFileAppender;
+
+    let filter = EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| EnvFilter::new("info"));
+
+    // Log file: write to data dir (isolated for dev mode)
+    let log_dir = std::env::var("TOKENFLEET_DATA_DIR")
+        .unwrap_or_else(|_| {
+            let home = std::env::var("HOME").unwrap_or_default();
+            format!("{home}/.tokenfleet-ai")
+        });
+    let file_appender = RollingFileAppender::new(
+        tracing_appender::rolling::Rotation::DAILY,
+        format!("{log_dir}/logs"),
+        "proxy.log",
+    );
+
+    let (non_blocking, _guard) = tracing_appender::non_blocking(file_appender);
+
+    let subscriber = tracing_subscriber::registry()
+        .with(filter)
+        .with(fmt::Layer::new().with_target(false))  // terminal
+        .with(fmt::Layer::new().with_target(false).with_writer(non_blocking).with_ansi(false));  // file
+
+    // Leak the guard so the non-blocking writer lives forever
+    Box::leak(Box::new(_guard));
+
+    tracing_subscriber::util::SubscriberInitExt::init(subscriber);
+
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())

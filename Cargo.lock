@@ -11,7 +11,6 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 [[package]]
 name = "agent-proxy-rust-bridge"
 version = "1.1.1"
-source = "git+https://github.com/TokenFleet-AI/agent-proxy-rust?tag=v1.1.1#cc369056788be78abc8317dd914251ded4a8b7c7"
 dependencies = [
  "agent-proxy-rust-core",
  "anyhow",
@@ -30,7 +29,6 @@ dependencies = [
 [[package]]
 name = "agent-proxy-rust-compress"
 version = "1.1.1"
-source = "git+https://github.com/TokenFleet-AI/agent-proxy-rust?tag=v1.1.1#cc369056788be78abc8317dd914251ded4a8b7c7"
 dependencies = [
  "agent-proxy-rust-core",
  "async-trait",
@@ -45,7 +43,6 @@ dependencies = [
 [[package]]
 name = "agent-proxy-rust-core"
 version = "1.1.1"
-source = "git+https://github.com/TokenFleet-AI/agent-proxy-rust?tag=v1.1.1#cc369056788be78abc8317dd914251ded4a8b7c7"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -73,7 +70,6 @@ dependencies = [
 [[package]]
 name = "agent-proxy-rust-cost"
 version = "1.1.1"
-source = "git+https://github.com/TokenFleet-AI/agent-proxy-rust?tag=v1.1.1#cc369056788be78abc8317dd914251ded4a8b7c7"
 dependencies = [
  "agent-proxy-rust-core",
  "agent-proxy-rust-model-router",
@@ -90,7 +86,6 @@ dependencies = [
 [[package]]
 name = "agent-proxy-rust-model-router"
 version = "1.1.1"
-source = "git+https://github.com/TokenFleet-AI/agent-proxy-rust?tag=v1.1.1#cc369056788be78abc8317dd914251ded4a8b7c7"
 dependencies = [
  "agent-proxy-rust-core",
  "agent-proxy-rust-storage",
@@ -111,7 +106,6 @@ dependencies = [
 [[package]]
 name = "agent-proxy-rust-storage"
 version = "1.1.1"
-source = "git+https://github.com/TokenFleet-AI/agent-proxy-rust?tag=v1.1.1#cc369056788be78abc8317dd914251ded4a8b7c7"
 dependencies = [
  "async-trait",
  "chrono",
@@ -124,7 +118,6 @@ dependencies = [
 [[package]]
 name = "agent-proxy-rust-storage-sqlite"
 version = "1.1.1"
-source = "git+https://github.com/TokenFleet-AI/agent-proxy-rust?tag=v1.1.1#cc369056788be78abc8317dd914251ded4a8b7c7"
 dependencies = [
  "agent-proxy-rust-storage",
  "async-trait",
@@ -2533,8 +2526,6 @@ checksum = "92daf443525c4cce67b150400bc2316076100ce0b3686209eb8cf3c31612e6f0"
 [[package]]
 name = "llm-bridge-core"
 version = "0.2.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8ce274ae539134bd6b77a02e5b8ea6a4c2c787193c349747fc9b0030430a0dd9"
 dependencies = [
  "anyhow",
  "bytes",
@@ -4493,6 +4484,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "symlink"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a7973cce6668464ea31f176d85b13c7ab3bba2cb3b77a2ed26abd7801688010a"
+
+[[package]]
 name = "syn"
 version = "1.0.109"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5148,6 +5145,7 @@ dependencies = [
  "tower",
  "tower-http",
  "tracing",
+ "tracing-appender",
  "tracing-subscriber",
  "uuid",
  "which",
@@ -5460,6 +5458,19 @@ dependencies = [
  "pin-project-lite",
  "tracing-attributes",
  "tracing-core",
+]
+
+[[package]]
+name = "tracing-appender"
+version = "0.2.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "050686193eb999b4bb3bc2acfa891a13da00f79734704c4b8b4ef1a10b368a3c"
+dependencies = [
+ "crossbeam-channel",
+ "symlink",
+ "thiserror 2.0.18",
+ "time",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -6923,3 +6934,7 @@ dependencies = [
  "syn 2.0.117",
  "winnow 1.0.3",
 ]
+
+[[patch.unused]]
+name = "agent-proxy-rust-resilience"
+version = "1.1.1"
