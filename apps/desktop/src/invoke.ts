@@ -814,3 +814,52 @@ export async function getSetting(key: string): Promise<string | null> {
 export async function setSetting(key: string, value: string): Promise<boolean> {
   return invoke<boolean>("set_setting", { key, value });
 }
+
+// ── Version Commands ──────────────────────────────────────────────────────
+
+/** Version status of a development tool. */
+export interface ToolVersionStatus {
+  tool: string;
+  installed: boolean;
+  currentVersion?: string;
+  latestVersion?: string;
+  needsUpgrade: boolean;
+}
+
+/** Result of checking for an app update. */
+export interface UpdateCheckResult {
+  available: boolean;
+  currentVersion: string;
+  latestVersion: string;
+  releaseNotes?: string;
+}
+
+/** Get the current app version. */
+export async function getCurrentAppVersion(): Promise<string> {
+  return invoke<string>("get_current_app_version");
+}
+
+/** Check version status of a dev tool. */
+export async function checkToolVersion(tool: string): Promise<ToolVersionStatus> {
+  return invoke<ToolVersionStatus>("check_tool_version", { tool });
+}
+
+/** Upgrade a dev tool to latest version. */
+export async function upgradeTool(tool: string): Promise<string> {
+  return invoke<string>("upgrade_tool", { tool });
+}
+
+/** Check for app updates. */
+export async function checkAppUpdate(): Promise<UpdateCheckResult> {
+  return invoke<UpdateCheckResult>("check_app_update");
+}
+
+/** Install the available app update. */
+export async function installAppUpdate(): Promise<void> {
+  return invoke<void>("install_app_update");
+}
+
+/** Skip a specific update version. */
+export async function skipUpdateVersion(version: string): Promise<void> {
+  return invoke<void>("skip_update_version", { version });
+}
