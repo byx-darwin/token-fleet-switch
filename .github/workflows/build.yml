@@ -212,3 +212,37 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
+
+      - name: Generate latest.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 .github/scripts/generate-latest-json.py
+
+      - name: Sign latest.json
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "WARNING: TAURI_SIGNING_PRIVATE_KEY secret not set."
+            echo "Generating placeholder signature file."
+            echo "placeholder-signature" > latest.json.sig
+            echo ""
+            echo "To generate a real signature, set TAURI_SIGNING_PRIVATE_KEY"
+            echo "as a repository secret and run:"
+            echo "  npx @tauri-apps/cli signer sign -k <key-file> -f latest.json"
+          else
+            echo "Signing latest.json with Tauri private key..."
+            echo "$TAURI_SIGNING_PRIVATE_KEY" > signing.key
+            npx @tauri-apps/cli signer sign -k signing.key -f latest.json
+            rm -f signing.key
+          fi
+
+      - name: Upload latest.json
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            latest.json
+            latest.json.sig
