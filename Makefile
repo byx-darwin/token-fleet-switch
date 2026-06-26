@@ -101,13 +101,22 @@ check-agent-sync: ## Verify CLAUDE.md exists
 		exit 1; \
 	}
 
-release: ## Tag and publish a release
+release: release-push ## Tag and publish a release (step 1: push + tag)
+	@echo ""
+	@echo "==> Step 1 完成: 代码已推送并创建 tag"
+	@echo "==> 请等待 GitHub Actions CI 通过"
+	@echo "==> 查看 CI 状态: gh run list --limit 1"
+	@echo "==> CI 通过后执行: make release-publish"
+
+release-push: ## Step 1: 创建 tag、生成 CHANGELOG、推送
 	@cargo release tag --execute
 	@git cliff -o CHANGELOG.md
 	@git commit -a -n -m "chore: update CHANGELOG.md" || true
 	@git push origin master
-	@cargo release push --execute
+
+release-publish: ## Step 2: 发布到 crates.io（CI 通过后执行）
+	@cargo release push -… (truncated)
 
 .PHONY: help dev dev-isolated build check frontend frontend-build bundle run test test-watch \
         fmt clippy lint audit install-tools watch bench coverage docs \
-        release-dry-run update-submodule check-agent-sync release
+        release-dry-run update-submodule check-agent-sync release release-push release-publish
