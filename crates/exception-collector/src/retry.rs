@@ -15,9 +15,7 @@
 //! }).await;
 //! ```
 
-use std::cell::RefCell;
-use std::future::Future;
-use std::time::Duration;
+use std::{cell::RefCell, future::Future, time::Duration};
 
 /// 指数退避重试策略。
 ///
@@ -156,8 +154,9 @@ where
     reason = "test module relaxes production lint strictness"
 )]
 mod tests {
-    use super::*;
     use std::sync::atomic::{AtomicU32, Ordering};
+
+    use super::*;
 
     #[test]
     fn test_retry_policy_default_values() {

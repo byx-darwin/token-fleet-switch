@@ -115,8 +115,9 @@ impl CollectorConfig {
     reason = "test module relaxes production lint strictness"
 )]
 mod tests {
-    use super::*;
     use std::path::PathBuf;
+
+    use super::*;
 
     #[test]
     fn test_collector_config_should_have_sane_defaults() {

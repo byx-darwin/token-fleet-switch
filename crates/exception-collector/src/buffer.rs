@@ -279,7 +279,10 @@ impl ExceptionBuffer {
     ///
     /// Returns [`BufferError`] when the data directory cannot be determined
     /// or the database cannot be created.
-    #[allow(clippy::disallowed_methods, reason = "one-time setup: creating data directory on first use")]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "one-time setup: creating data directory on first use"
+    )]
     pub fn with_default_dir(component: &str) -> BufferResult<Self> {
         let dir = exceptions_dir()?;
         let db_path = dir.join(format!("{component}.db"));
@@ -409,33 +412,41 @@ impl ExceptionBuffer {
 /// # Errors
 ///
 /// Returns [`BufferError`] if the directory cannot be created.
-#[allow(clippy::disallowed_methods, reason = "env var and fs operations are core to path resolution")]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "env var and fs operations are core to path resolution"
+)]
 pub fn exceptions_dir() -> BufferResult<std::path::PathBuf> {
     if let Ok(env_dir) = std::env::var("TOKENFLEET_EXCEPTIONS_DIR") {
         let dir = std::path::PathBuf::from(env_dir);
-        std::fs::create_dir_all(&dir).map_err(|e| BufferError::Poisoned(
-            format!("cannot create exceptions dir {}: {e}", dir.display())
-        ))?;
+        std::fs::create_dir_all(&dir).map_err(|e| {
+            BufferError::Poisoned(format!(
+                "cannot create exceptions dir {}: {e}",
+                dir.display()
+            ))
+        })?;
         return Ok(dir);
     }
 
     #[cfg(target_os = "windows")]
     let dir = {
-        let appdata = dirs::data_dir().ok_or_else(|| BufferError::Poisoned(
-            "cannot determine APPDATA directory".to_string()
-        ))?;
+        let appdata = dirs::data_dir().ok_or_else(|| {
+            BufferError::Poisoned("cannot determine APPDATA directory".to_string())
+        })?;
         appdata.join("tokenfleet-ai").join("exceptions")
     };
     #[cfg(not(target_os = "windows"))]
     let dir = {
-        let home = dirs::home_dir().ok_or_else(|| BufferError::Poisoned(
-            "cannot determine home directory".to_string()
-        ))?;
+        let home = dirs::home_dir()
+            .ok_or_else(|| BufferError::Poisoned("cannot determine home directory".to_string()))?;
         home.join(".tokenfleet-ai").join("exceptions")
     };
-    std::fs::create_dir_all(&dir).map_err(|e| BufferError::Poisoned(
-        format!("cannot create exception buffer directory {}: {e}", dir.display())
-    ))?;
+    std::fs::create_dir_all(&dir).map_err(|e| {
+        BufferError::Poisoned(format!(
+            "cannot create exception buffer directory {}: {e}",
+            dir.display()
+        ))
+    })?;
     Ok(dir)
 }
 

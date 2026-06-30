@@ -7,9 +7,7 @@
 use async_trait::async_trait;
 use serde::Serialize;
 
-use crate::{
-    CollectorError, CollectorResult, ExceptionBatch, ExceptionReporter, ReportResult,
-};
+use crate::{CollectorError, CollectorResult, ExceptionBatch, ExceptionReporter, ReportResult};
 
 // ── GitHubReporter ──────────────────────────────────────────────────────────
 
@@ -28,16 +26,10 @@ impl GitHubReporter {
     }
 
     /// Execute `gh issue create` and return the issue URL.
-    async fn create_issue(
-        &self,
-        repo: &str,
-        title: &str,
-        body: &str,
-    ) -> CollectorResult<String> {
+    async fn create_issue(&self, repo: &str, title: &str, body: &str) -> CollectorResult<String> {
         let output = tokio::process::Command::new("gh")
             .args([
-                "issue", "create", "--repo", repo,
-                "--title", title, "--body", body,
+                "issue", "create", "--repo", repo, "--title", title, "--body", body,
             ])
             .output()
             .await
@@ -115,10 +107,7 @@ impl ExceptionReporter for GitHubReporter {
 
         for record in &batch.records {
             if let Some(dup_url) = &record.duplicate_of {
-                let issue_number = dup_url
-                    .rsplit('/')
-                    .next()
-                    .unwrap_or("unknown");
+                let issue_number = dup_url.rsplit('/').next().unwrap_or("unknown");
 
                 let comment_body = format!(
                     "## 重复出现\n\n此异常仍在发生。\n\n- 组件: {}\n- 最近发生: {}\n",
@@ -126,7 +115,10 @@ impl ExceptionReporter for GitHubReporter {
                     record.timestamp.format("%Y-%m-%d %H:%M:%S UTC")
                 );
 
-                match self.comment_on_issue(&repo, issue_number, &comment_body).await {
+                match self
+                    .comment_on_issue(&repo, issue_number, &comment_body)
+                    .await
+                {
                     Ok(()) => reported_count += 1,
                     Err(e) => errors.push(format!("comment failed for {dup_url}: {e}")),
                 }
@@ -206,12 +198,14 @@ impl ExceptionReporter for CustomPlatformReporter {
         };
         let body = serde_json::to_string(&payload).map_err(CollectorError::SerdeJson)?;
 
-        let result = tokio::task::spawn_blocking(move || -> Result<ureq::Response, Box<dyn std::error::Error + Send + Sync>> {
-            ureq::post(&url)
-                .set("Content-Type", "application/json")
-                .send_string(&body)
-                .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)
-        })
+        let result = tokio::task::spawn_blocking(
+            move || -> Result<ureq::Response, Box<dyn std::error::Error + Send + Sync>> {
+                ureq::post(&url)
+                    .set("Content-Type", "application/json")
+                    .send_string(&body)
+                    .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)
+            },
+        )
         .await
         .map_err(|e| CollectorError::Reporter {
             reason: format!("spawn_blocking join error: {e}"),
@@ -234,12 +228,10 @@ impl ExceptionReporter for CustomPlatformReporter {
                     retry_at: chrono::Utc::now() + chrono::TimeDelta::minutes(5),
                 })
             }
-            Err(e) => {
-                Ok(ReportResult::Failed {
-                    reason: e.to_string(),
-                    retry_at: chrono::Utc::now() + chrono::TimeDelta::minutes(5),
-                })
-            }
+            Err(e) => Ok(ReportResult::Failed {
+                reason: e.to_string(),
+                retry_at: chrono::Utc::now() + chrono::TimeDelta::minutes(5),
+            }),
         }
     }
 }
@@ -258,14 +250,9 @@ fn truncate_for_title(msg: &str, max_len: usize) -> &str {
 /// Build an Issue body from an `ExceptionRecord`.
 fn build_issue_body(record: &crate::ExceptionRecord) -> String {
     format!(
-        "## 异常摘要\n{message}\n\n\
-         ## 堆栈\n```\n{stacktrace}\n```\n\n\
-         ## 影响范围\n\
-         - 组件: {component}\n\
-         - 模块: {module}\n\
-         - 位置: {location}\n\
-         - 时间: {timestamp}\n\n\
-         ---\n> 由 TokenFleet Exception Collector 自动生成",
+        "## 异常摘要\n{message}\n\n## 堆栈\n```\n{stacktrace}\n```\n\n## 影响范围\n- 组件: \
+         {component}\n- 模块: {module}\n- 位置: {location}\n- 时间: {timestamp}\n\n---\n> 由 \
+         TokenFleet Exception Collector 自动生成",
         message = record.message,
         stacktrace = record.stacktrace,
         component = record.component,
@@ -292,7 +279,12 @@ mod tests {
     use crate::{ExceptionKind, ExceptionRecord};
 
     fn make_record(message: &str) -> ExceptionRecord {
-        ExceptionRecord::new("test-comp", ExceptionKind::ErrorLog, message, "stack trace line")
+        ExceptionRecord::new(
+            "test-comp",
+            ExceptionKind::ErrorLog,
+            message,
+            "stack trace line",
+        )
     }
 
     // -- GitHubReporter --

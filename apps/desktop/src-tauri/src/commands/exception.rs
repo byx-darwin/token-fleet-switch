@@ -40,9 +40,7 @@ pub fn get_project_list() -> Vec<ProjectInfo> {
         .map(|mut p| {
             let db_path = dir.join(format!("{}.db", p.component));
             if db_path.exists() {
-                if let Ok(buffer) =
-                    exception_collector::ExceptionBuffer::new(&db_path)
-                {
+                if let Ok(buffer) = exception_collector::ExceptionBuffer::new(&db_path) {
                     let _ = buffer.load();
                     let pending = buffer.unreported_samples().len() as u64;
                     let total = buffer.len() as u64;
@@ -62,12 +60,14 @@ pub fn trigger_exception_scan() -> Result<String, String> {
     let Ok(dir) = exception_collector::exceptions_dir() else {
         return Err("Cannot determine exceptions directory".to_string());
     };
-    let Ok(entries) = exception_collector::collect_unreported(&dir.to_string_lossy())
-    else {
+    let Ok(entries) = exception_collector::collect_unreported(&dir.to_string_lossy()) else {
         return Err("Scan failed".to_string());
     };
     let total: usize = entries.iter().map(|(_, r)| r.len()).sum();
-    Ok(format!("Found {total} unreported exceptions across {} components", entries.len()))
+    Ok(format!(
+        "Found {total} unreported exceptions across {} components",
+        entries.len()
+    ))
 }
 
 /// Build the static repo-map list.

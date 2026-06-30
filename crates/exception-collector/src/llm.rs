@@ -176,18 +176,15 @@ pub struct ExistingIssueData {
 
 // ── Prompt Building ─────────────────────────────────────────────────────────
 
-const SYSTEM_PROMPT: &str = "\
-You are a TokenFleet exception classification assistant. \
-Your job is to determine whether each new exception matches an existing open issue \
-(semantic duplicate) or is truly new. \
-\
-For duplicates: reference the existing issue number. \
-For new issues: generate a concise title and a structured body with: \
-exception summary, component, module path, location, and stack trace. \
-\
-Respond ONLY with a JSON array of objects, each with keys: \
-\"signature\", \"action\" (\"duplicate\" or \"new_issue\"), \
-\"issue_number\" (for duplicates), \"title\" and \"body\" (for new issues).";
+const SYSTEM_PROMPT: &str =
+    "\
+You are a TokenFleet exception classification assistant. Your job is to determine whether each new \
+     exception matches an existing open issue (semantic duplicate) or is truly new. For \
+     duplicates: reference the existing issue number. For new issues: generate a concise title \
+     and a structured body with: exception summary, component, module path, location, and stack \
+     trace. Respond ONLY with a JSON array of objects, each with keys: \"signature\", \"action\" \
+     (\"duplicate\" or \"new_issue\"), \"issue_number\" (for duplicates), \"title\" and \"body\" \
+     (for new issues).";
 
 fn build_system_prompt() -> String {
     SYSTEM_PROMPT.to_string()
@@ -217,7 +214,8 @@ fn build_user_prompt(records: &[ExceptionRecord], existing_issues: &[ExistingIss
     let issues_json = serde_json::to_string(&issues).unwrap_or_default();
 
     format!(
-        "## Existing Open Issues (JSON)\n{issues_json}\n\n## New Exceptions (JSON)\n{exceptions_json}"
+        "## Existing Open Issues (JSON)\n{issues_json}\n\n## New Exceptions \
+         (JSON)\n{exceptions_json}"
     )
 }
 
@@ -263,14 +261,9 @@ fn fallback_classify(records: &[ExceptionRecord]) -> Vec<ClassificationResult> {
 /// Build an issue body for fallback (no LLM).
 fn build_fallback_body(record: &ExceptionRecord) -> String {
     format!(
-        "## 异常摘要\n{message}\n\n\
-         ## 堆栈\n```\n{stacktrace}\n```\n\n\
-         ## 影响范围\n\
-         - 组件: {component}\n\
-         - 模块: {module}\n\
-         - 位置: {location}\n\
-         - 时间: {timestamp}\n\n\
-         ---\n> 由 TokenFleet Exception Collector 自动生成（降级模式）",
+        "## 异常摘要\n{message}\n\n## 堆栈\n```\n{stacktrace}\n```\n\n## 影响范围\n- 组件: \
+         {component}\n- 模块: {module}\n- 位置: {location}\n- 时间: {timestamp}\n\n---\n> 由 \
+         TokenFleet Exception Collector 自动生成（降级模式）",
         message = record.message,
         stacktrace = record.stacktrace,
         component = record.component,

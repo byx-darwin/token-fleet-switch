@@ -10,8 +10,7 @@
     reason = "fs::read_dir is core to scanning exception db files"
 )]
 
-use std::fs;
-use std::path::PathBuf;
+use std::{fs, path::PathBuf};
 
 use crate::{ExceptionBuffer, ExceptionKind, ExceptionRecord};
 
@@ -45,11 +44,10 @@ pub fn collect_unreported(
                 .and_then(|s| s.to_str())
                 .unwrap_or("unknown");
 
-            let buffer = ExceptionBuffer::new(&path).map_err(|e| {
-                crate::CollectorError::Reporter {
+            let buffer =
+                ExceptionBuffer::new(&path).map_err(|e| crate::CollectorError::Reporter {
                     reason: format!("failed to open {:?}: {e}", path.file_name()),
-                }
-            })?;
+                })?;
             let _ = buffer.load();
             let unreported = buffer.unreported_samples();
             if !unreported.is_empty() {
@@ -64,11 +62,7 @@ pub fn collect_unreported(
 /// Manually capture a `Result::Err` into the buffer.
 ///
 /// Used by any component to record an error directly into its `SQLite` buffer.
-pub fn collect_result_err(
-    buffer: &ExceptionBuffer,
-    component: &str,
-    error_message: &str,
-) {
+pub fn collect_result_err(buffer: &ExceptionBuffer, component: &str, error_message: &str) {
     let mut record = ExceptionRecord::new(
         component,
         ExceptionKind::ResultErr,

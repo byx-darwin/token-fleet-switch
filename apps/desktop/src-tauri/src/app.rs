@@ -247,42 +247,105 @@ pub fn run() {
                         .map(|p| p.to_string_lossy().to_string())
                         .unwrap_or_default();
 
+                    // Check if `gh` CLI is available (determines reporter path).
+                    let gh_available = which::which("gh").is_ok();
+
                     loop {
                         if !exceptions_dir.is_empty() {
                             match exception_collector::collect_unreported(&exceptions_dir) {
                                 Ok(entries) => {
-                                    let total: usize = entries.iter().map(|(_, r)| r.len()).sum();
+                                    // Feed unreported exceptions into PipelineRunner.
+                                    let mut total = 0usize;
+                                    for (component, records) in &entries {
+                                        if records.is_empty() {
+                                            continue;
+                                        }
+                                        total += records.len();
+
+                                        // Open the component's buffer and run the pipeline.
+                                        let db_path =
+                                            std::path::PathBuf::from(&exceptions_dir)
+                                                .join(format!("{component}.db"));
+                                        let Ok(buffer) =
+                                            exception_collector::ExceptionBuffer::new(&db_path)
+                                        else {
+                                            tracing::warn!(
+                                                component = %component,
+                                                "exception pipeline: failed to open buffer"
+                                            );
+                                            continue;
+                                        };
+                                        let _ = buffer.load();
+                                        let buf = Arc::new(buffer);
+
+                                        if gh_available {
+                                            let reporter = Box::new(
+                                                exception_collector::GitHubReporter::new(),
+                                            );
+                                            let pipeline =
+                                                exception_collector::PipelineRunner::new(
+                                                    buf.clone(),
+                                                    reporter,
+                                                );
+                                            match pipeline.trigger_now().await {
+                                                Ok(result) => {
+                                                    tracing::info!(
+                                                        component = %component,
+                                                        ?result,
+                                                        "exception pipeline: reported"
+                                                    );
+                                                }
+                                                Err(e) => {
+                                                    tracing::error!(
+                                                        component = %component,
+                                                        error = %e,
+                                                        "exception pipeline: failed"
+                                                    );
+                                                }
+                                            }
+                                        }
+                                    }
+
                                     if total > 0 {
                                         tracing::info!(
                                             "exception collector: found {total} unreported across {} components",
                                             entries.len()
                                         );
-                                        let _ = app_handle.emit("exception-scan-result", serde_json::json!({
-                                            "total_unreported": total,
-                                            "components": entries.iter().map(|(c, r)| serde_json::json!({
-                                                "component": c,
-                                                "count": r.len()
-                                            })).collect::<Vec<_>>(),
-                                        }));
-
-                                        // TODO: feed into PipelineRunner for LLM classification + reporting
-                                        for (_component, _records) in &entries {
-                                            // pipeline.trigger_now(records).await
-                                        }
+                                        let _ = app_handle.emit(
+                                            "exception-scan-result",
+                                            serde_json::json!({
+                                                "total_unreported": total,
+                                                "components": entries.iter().map(|(c, r)| serde_json::json!({
+                                                    "component": c,
+                                                    "count": r.len()
+                                                })).collect::<Vec<_>>(),
+                                            }),
+                                        );
                                     }
+
                                     // Cleanup: delete reported data older than 7 days
                                     let cutoff = Utc::now() - chrono::TimeDelta::days(7);
-                                    if let Ok(buffer) = exception_collector::ExceptionBuffer::with_default_dir("token-fleet-switch") {
+                                    if let Ok(buffer) =
+                                        exception_collector::ExceptionBuffer::with_default_dir(
+                                            "token-fleet-switch",
+                                        )
+                                    {
                                         match buffer.delete_reported_older_than(&cutoff) {
                                             Ok(deleted) if deleted > 0 => {
-                                                tracing::info!("exception cleanup: removed {deleted} old records");
+                                                tracing::info!(
+                                                    "exception cleanup: removed {deleted} old records"
+                                                );
                                             }
-                                            Err(e) => tracing::warn!("exception cleanup failed: {e}"),
+                                            Err(e) => {
+                                                tracing::warn!("exception cleanup failed: {e}");
+                                            }
                                             _ => {}
                                         }
                                     }
                                 }
-                                Err(e) => tracing::error!("exception collector scan failed: {e}"),
+                                Err(e) => {
+                                    tracing::error!("exception collector scan failed: {e}");
+                                }
                             }
                         }
 

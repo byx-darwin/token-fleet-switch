@@ -6,8 +6,7 @@
 use std::sync::Arc;
 
 use crate::{
-    CollectorResult, ExceptionBatch, ExceptionBuffer, ExceptionReporter, ReportResult,
-    ReportTarget,
+    CollectorResult, ExceptionBatch, ExceptionBuffer, ExceptionReporter, ReportResult, ReportTarget,
 };
 
 /// Orchestrates the exception reporting pipeline.
@@ -21,22 +20,15 @@ pub struct PipelineRunner {
 
 impl std::fmt::Debug for PipelineRunner {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("PipelineRunner")
-            .finish_non_exhaustive()
+        f.debug_struct("PipelineRunner").finish_non_exhaustive()
     }
 }
 
 impl PipelineRunner {
     /// Create a new pipeline runner.
     #[must_use]
-    pub fn new(
-        buffer: Arc<ExceptionBuffer>,
-        reporter: Box<dyn ExceptionReporter>,
-    ) -> Self {
-        Self {
-            buffer,
-            reporter,
-        }
+    pub fn new(buffer: Arc<ExceptionBuffer>, reporter: Box<dyn ExceptionReporter>) -> Self {
+        Self { buffer, reporter }
     }
 
     /// Trigger a manual report cycle.
@@ -52,7 +44,10 @@ impl PipelineRunner {
             return Ok(ReportResult::Success);
         }
 
-        let component = pending.first().map(|r| r.component.clone()).unwrap_or_default();
+        let component = pending
+            .first()
+            .map(|r| r.component.clone())
+            .unwrap_or_default();
         let batch = ExceptionBatch::new(
             component,
             pending,
