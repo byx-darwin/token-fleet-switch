@@ -255,10 +255,7 @@ impl ExceptionBuffer {
     /// 使用默认目录创建缓冲区，遵循以下优先级：
     ///
     /// 1. 环境变量 `TOKENFLEET_EXCEPTIONS_DIR`（如果设置）
-    /// 2. 平台标准数据目录：
-    ///    - **Linux**: `$XDG_DATA_HOME/TokenFleet/exceptions/`
-    ///    - **macOS**: `~/Library/Application Support/TokenFleet/exceptions/`
-    ///    - **Windows**: `%APPDATA%/TokenFleet/exceptions/`
+    /// 2. `~/.tokenfleet-ai/exceptions/`（与项目现有惯例一致）
     ///
     /// 如果目标目录不存在会自动创建。
     ///
@@ -394,10 +391,10 @@ pub fn exceptions_dir() -> BufferResult<std::path::PathBuf> {
         return Ok(dir);
     }
 
-    let data_dir = dirs::data_dir().ok_or_else(|| BufferError::Poisoned(
-        "cannot determine platform data directory".to_string()
+    let home = dirs::home_dir().ok_or_else(|| BufferError::Poisoned(
+        "cannot determine home directory".to_string()
     ))?;
-    let dir = data_dir.join("TokenFleet").join("exceptions");
+    let dir = home.join(".tokenfleet-ai").join("exceptions");
     std::fs::create_dir_all(&dir).map_err(|e| BufferError::Poisoned(
         format!("cannot create exception buffer directory {}: {e}", dir.display())
     ))?;
