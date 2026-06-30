@@ -24,15 +24,17 @@ mod buffer;
 mod config;
 mod dedup;
 mod normalize;
+mod retry;
 mod signature;
 
 use std::{fmt, path::PathBuf};
 
 use async_trait::async_trait;
 pub use buffer::ExceptionBuffer;
+use chrono::{DateTime, Utc};
 pub use config::CollectorConfig;
 pub use dedup::DedupEngine;
-use chrono::{DateTime, Utc};
+pub use retry::{RetryPolicy, with_retry};
 use serde::{Deserialize, Serialize};
 pub use signature::compute_signature;
 use thiserror::Error;

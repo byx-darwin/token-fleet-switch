@@ -3,11 +3,7 @@
 //! 从 `repo-map.toml` 加载组件到 GitHub 仓库的映射，
 //! 未显式配置的字段使用 `Default` 值。
 
-use std::{
-    collections::HashMap,
-    path::Path,
-    time::Duration,
-};
+use std::{collections::HashMap, path::Path, time::Duration};
 
 use serde::Deserialize;
 
@@ -246,9 +242,10 @@ mod tests {
     #[test]
     fn test_repo_for_should_return_repo_for_known_component() {
         let mut config = CollectorConfig::default();
-        config
-            .repo_map
-            .insert("token-fleet-switch".to_string(), "TokenFleet-AI/token-fleet-switch".to_string());
+        config.repo_map.insert(
+            "token-fleet-switch".to_string(),
+            "TokenFleet-AI/token-fleet-switch".to_string(),
+        );
 
         assert_eq!(
             config.repo_for("token-fleet-switch"),
