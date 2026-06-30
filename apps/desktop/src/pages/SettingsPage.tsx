@@ -290,7 +290,10 @@ export default function SettingsPage(): React.JSX.Element {
         <InviteEntry variant="settings-section" />
       </div>
 
-      {/* ── About ─────────────────────────────────────── */}
+        {/* ── Exception Collector / 共建计划 ── */}
+        <ExceptionCollectorSection />
+
+        {/* ── About ─────────────────────────────────────── */}
       <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-6 space-y-4">
         <h2 className="text-sm font-semibold text-slate-200">{t("settings.about", "About")}</h2>
         <div className="space-y-3">
@@ -373,9 +376,6 @@ export default function SettingsPage(): React.JSX.Element {
             <p className="text-xs text-green-400 text-center">{t("settings.upToDate", "You're up to date!")}</p>
           )}
         </div>
-
-        {/* ── Exception Collector / 共建计划 ── */}
-        <ExceptionCollectorSection />
       </div>
     </div>
   );
