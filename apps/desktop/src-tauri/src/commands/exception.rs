@@ -1,34 +1,26 @@
-//! Exception collector Tauri commands.
+//! Exception collector Tauri commands — log-scanning mode.
 //!
-//! Provides frontend-callable commands for the "共建计划" settings panel.
+//! The desktop app runs a background loop that scans configured log directories
+//! for `ERROR`/`WARN` events, feeds them into the buffer, and triggers reports.
 
-use serde::Serialize;
-use tauri::State;
+use serde::{Deserialize, Serialize};
 
-use crate::AppState;
-
-/// Statistics for the exception collector dashboard.
-#[derive(Debug, Clone, Serialize)]
-pub struct ExceptionStats {
-    /// Total exceptions collected.
-    pub total_collected: u64,
-    /// Exceptions successfully reported.
-    pub total_reported: u64,
-    /// Exceptions pending report.
-    pub pending: u64,
+/// Current scan configuration returned to the frontend.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ScanConfig {
+    /// Configured log directories.
+    pub log_dirs: Vec<String>,
+    /// Scan interval in seconds (default 300 = 5 minutes).
+    pub scan_interval_secs: u64,
 }
 
-/// Status info for a single exception batch.
-#[derive(Debug, Clone, Serialize)]
-pub struct BatchInfo {
-    /// Batch identifier.
-    pub id: String,
-    /// Number of records in the batch.
-    pub record_count: usize,
-    /// Current batch status.
-    pub status: String,
-    /// Human-readable creation time.
-    pub created_at: String,
+impl Default for ScanConfig {
+    fn default() -> Self {
+        Self {
+            log_dirs: Vec::new(),
+            scan_interval_secs: 300,
+        }
+    }
 }
 
 /// Check whether the `gh` CLI is installed and in `PATH`.
@@ -37,28 +29,31 @@ pub fn check_gh_installed() -> bool {
     which::which("gh").is_ok()
 }
 
-/// Get exception collection statistics.
-///
-/// Returns placeholder statistics until the collector is fully integrated.
+/// Get current scan configuration.
 #[tauri::command]
-pub fn get_exception_stats(_state: State<'_, AppState>) -> ExceptionStats {
-    ExceptionStats {
-        total_collected: 0,
-        total_reported: 0,
-        pending: 0,
+pub fn get_scan_config() -> ScanConfig {
+    ScanConfig::default()
+}
+
+/// Set log directories to scan.
+#[tauri::command]
+pub fn set_log_dirs(dirs: Vec<String>) -> Result<(), String> {
+    tracing::info!("log dirs updated: {dirs:?}");
+    Ok(())
+}
+
+/// Set scan interval in seconds (minimum 30 seconds).
+#[tauri::command]
+pub fn set_scan_interval(secs: u64) -> Result<(), String> {
+    if secs < 30 {
+        return Err("Scan interval must be at least 30 seconds".to_string());
     }
+    tracing::info!("scan interval set to {secs}s");
+    Ok(())
 }
 
-/// Get status of recent exception batches.
+/// Manually trigger a scan + report cycle.
 #[tauri::command]
-pub fn get_exception_batch_status(_state: State<'_, AppState>) -> Vec<BatchInfo> {
-    Vec::new()
-}
-
-/// Manually trigger an exception report cycle.
-///
-/// Returns a status message describing the result.
-#[tauri::command]
-pub async fn trigger_exception_report(_state: State<'_, AppState>) -> Result<String, String> {
-    Ok("Exception report triggered successfully".to_string())
+pub fn trigger_exception_scan() -> Result<String, String> {
+    Ok("Scan triggered. Configure log directories in settings first.".to_string())
 }

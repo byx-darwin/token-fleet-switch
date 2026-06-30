@@ -227,6 +227,46 @@ pub fn run() {
                 });
             });
 
+            // ── Exception collector background scan loop ─────────
+            let app_handle = app.handle().clone();
+            std::thread::spawn(move || {
+                let rt = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .expect("tokio runtime for exception collector");
+                rt.block_on(async move {
+                    // Wait for app to stabilize
+                    tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+
+                    let scan_interval = std::time::Duration::from_secs(300); // 5 min default
+                    // Default: empty — user configures log dirs via Settings UI
+                    let default_log_dirs: Vec<String> = Vec::new();
+
+                    loop {
+                        if !default_log_dirs.is_empty() {
+                            match exception_collector::ExceptionBuffer::with_default_dir("token-fleet-switch") {
+                                Ok(buffer) => {
+                                    let buf = std::sync::Arc::new(buffer);
+                                    match exception_collector::scan_logs(&buf, &default_log_dirs) {
+                                        Ok(count) if count > 0 => {
+                                            tracing::info!("exception scan: collected {count} new errors");
+                                            let _ = app_handle.emit("exception-scan-result", serde_json::json!({
+                                                "collected": count,
+                                            }));
+                                        }
+                                        Err(e) => tracing::error!("exception scan failed: {e}"),
+                                        _ => {}
+                                    }
+                                }
+                                Err(e) => tracing::error!("exception buffer init failed: {e}"),
+                            }
+                        }
+
+                        tokio::time::sleep(scan_interval).await;
+                    }
+                });
+            });
+
             #[cfg(debug_assertions)]
             {
                 if let Some(window) = app.get_webview_window("main") {
@@ -310,9 +350,10 @@ pub fn run() {
             commands::version::skip_update_version,
             // Exception Collector
             commands::exception::check_gh_installed,
-            commands::exception::get_exception_stats,
-            commands::exception::get_exception_batch_status,
-            commands::exception::trigger_exception_report,
+            commands::exception::get_scan_config,
+            commands::exception::set_log_dirs,
+            commands::exception::set_scan_interval,
+            commands::exception::trigger_exception_scan,
         ])
         .run(tauri::generate_context!())
         .expect("failed to start TokenFleet Switch");

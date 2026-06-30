@@ -22,10 +22,14 @@ struct RepoMapFile {
 
 /// 收集器配置。
 ///
-/// 控制触发条件、重试策略和组件仓库映射。
+/// 控制扫描周期、触发条件、重试策略和组件仓库映射。
 /// 未显式配置的字段使用默认值。
 #[derive(Debug, Clone)]
 pub struct CollectorConfig {
+    /// 日志扫描目录列表，支持 glob pattern，默认空（需手动配置）。
+    pub log_dirs: Vec<String>,
+    /// 日志扫描间隔（秒），默认 300（5 分钟）。
+    pub scan_interval_secs: u64,
     /// 每日触发小时（UTC），默认 2（即 UTC 02:00）。
     pub daily_trigger_hour: u8,
     /// 不同签名数量阈值，达到后触发上报，默认 20。
@@ -43,6 +47,8 @@ pub struct CollectorConfig {
 impl Default for CollectorConfig {
     fn default() -> Self {
         Self {
+            log_dirs: Vec::new(),
+            scan_interval_secs: 300,
             daily_trigger_hour: 2,
             distinct_count_threshold: 20,
             cooldown_duration: Duration::from_hours(1),
@@ -116,6 +122,8 @@ mod tests {
     fn test_collector_config_should_have_sane_defaults() {
         let config = CollectorConfig::default();
 
+        assert!(config.log_dirs.is_empty());
+        assert_eq!(config.scan_interval_secs, 300);
         assert_eq!(config.daily_trigger_hour, 2);
         assert_eq!(config.distinct_count_threshold, 20);
         assert_eq!(config.cooldown_duration, Duration::from_hours(1));

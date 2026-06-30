@@ -1,110 +1,201 @@
-//! Exception collector entry points.
+//! Log-file scanner — zero-instrumentation exception collection.
 //!
-//! Provides the [`install()`] function which registers a panic hook.
-//! The returned [`ExceptionCollectorGuard`] flushes the buffer to
-//! `SQLite` on drop (critical for short-lived CLI processes).
+//! Reads tracing JSON log files produced by `TokenFleet` components,
+//! extracts `ERROR`/`WARN` events, and feeds them into the buffer.
+//!
+//! # Log format
+//!
+//! Expected JSON format (one per line):
+//! ```json
+//! {"timestamp":"...","level":"ERROR","target":"my::module",
+//!  "fields":{"message":"something broke","component":"agent-proxy-rust"}}
+//! ```
 
-use std::backtrace::Backtrace;
-use std::panic;
+// File-system operations are the core of log scanning — allowed intentionally.
+#![allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "log scanning requires fs::read_dir and fs::File"
+)]
+
+use std::collections::HashSet;
+use std::fs;
+use std::io::{BufRead, BufReader};
+use std::path::PathBuf;
 use std::sync::Arc;
 
-use crate::{
-    CollectorConfig, DedupEngine, ExceptionBuffer, ExceptionKind, ExceptionRecord,
-    ExceptionReporter, LlmClassifier,
-};
+use crate::{ExceptionBuffer, ExceptionKind, ExceptionRecord};
 
-/// Guard that flushes the exception buffer on drop.
-#[derive(Debug)]
-pub struct ExceptionCollectorGuard {
-    buffer: Arc<ExceptionBuffer>,
-}
+/// Scan log directories for new `ERROR`/`WARN` events and collect them into the buffer.
+///
+/// Returns the number of newly collected records.
+///
+/// # Errors
+///
+/// Returns a [`CollectorError`] if a configured log directory is inaccessible.
+pub fn scan_logs(
+    buffer: &Arc<ExceptionBuffer>,
+    log_dirs: &[String],
+) -> Result<usize, crate::CollectorError> {
+    let mut collected = 0usize;
+    let mut seen = HashSet::new();
 
-impl Drop for ExceptionCollectorGuard {
-    fn drop(&mut self) {
-        if let Err(e) = self.buffer.flush() {
-            tracing::error!(error = %e, "Failed to flush exception buffer on drop");
+    for dir_pattern in log_dirs {
+        let paths = glob_log_files(dir_pattern);
+        for path in paths {
+            collected += scan_file(buffer, &path, &mut seen);
         }
     }
+
+    Ok(collected)
 }
 
-/// Install the exception collector system.
-///
-/// Registers a panic hook and returns a guard for graceful shutdown.
-#[allow(clippy::needless_pass_by_value, reason = "install consumes reporter ownership for later pipeline setup")]
-#[must_use]
-pub fn install(
-    _config: CollectorConfig,
-    _component: &str,
-    buffer: Arc<ExceptionBuffer>,
-    _dedup: Arc<DedupEngine>,
-    _reporter: Box<dyn ExceptionReporter>,
-    _classifier: Option<Arc<LlmClassifier>>,
-) -> ExceptionCollectorGuard {
-    let guard = ExceptionCollectorGuard {
-        buffer: Arc::clone(&buffer),
+/// Expand a directory path into a list of `*.log` file paths.
+fn glob_log_files(dir_pattern: &str) -> Vec<PathBuf> {
+    let path = PathBuf::from(dir_pattern);
+
+    if path.is_file() {
+        return vec![path];
+    }
+
+    if path.is_dir() {
+        let mut files = Vec::new();
+        let Ok(entries) = fs::read_dir(&path) else {
+            return Vec::new();
+        };
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.extension().is_some_and(|ext| ext == "log") {
+                files.push(p);
+            }
+        }
+        return files;
+    }
+
+    Vec::new()
+}
+
+/// Scan a single log file and collect `ERROR`/`WARN` events.
+fn scan_file(
+    buffer: &ExceptionBuffer,
+    path: &PathBuf,
+    seen: &mut HashSet<String>,
+) -> usize {
+    let Ok(file) = fs::File::open(path) else {
+        return 0;
     };
 
-    // Register panic hook
-    let buffer_for_panic = Arc::clone(&buffer);
-    let prev_hook = panic::take_hook();
-    panic::set_hook(Box::new(move |info| {
-        // Call previous hook first
-        prev_hook(info);
+    let reader = BufReader::new(file);
+    let mut collected = 0usize;
 
-        // Capture panic info
-        let message = format_panic_message(info);
-        let stacktrace = format_panic_backtrace();
+    for line in reader.lines().map_while(Result::ok) {
+        let Some(event) = parse_tracing_line(&line) else {
+            continue;
+        };
+
+        // Only collect ERROR and WARN
+        if event.level != "ERROR" && event.level != "WARN" {
+            continue;
+        }
+
+        // Deduplicate within this scan cycle
+        let key = format!("{}:{}:{}", event.component, event.level, event.message);
+        if !seen.insert(key) {
+            continue;
+        }
 
         let mut record = ExceptionRecord::new(
-            "token-fleet-switch",
-            ExceptionKind::Panic,
-            message,
-            stacktrace,
+            &event.component,
+            ExceptionKind::ErrorLog,
+            &event.message,
+            &event.stacktrace,
         );
-
-        // Compute signature
+        record.module_path = Some(event.target);
+        record.location = event.location;
         record.dedup_signature = crate::compute_signature(&record);
 
-        // Collect into buffer (best effort — don't panic in panic hook)
-        buffer_for_panic.collect(record);
-    }));
+        buffer.collect(record);
+        collected += 1;
+    }
 
-    guard
+    collected
 }
 
-/// Manually capture a `Result::Err` as an exception record.
+/// A parsed tracing log event.
+#[derive(Debug)]
+struct LogEvent {
+    level: String,
+    target: String,
+    component: String,
+    message: String,
+    stacktrace: String,
+    location: Option<String>,
+}
+
+/// Parse a single line of tracing JSON output into a `LogEvent`.
 ///
-/// Use this in Tauri command handlers or other places where
-/// you want to report errors to the exception collection system.
-pub fn collect_result_err(buffer: &ExceptionBuffer, component: &str, error_message: &str) {
-    let mut record = ExceptionRecord::new(
+/// Returns `None` if the line is not valid tracing JSON or missing required fields.
+fn parse_tracing_line(line: &str) -> Option<LogEvent> {
+    let v: serde_json::Value = serde_json::from_str(line).ok()?;
+
+    let level = v.get("level")?.as_str()?.to_string();
+    let target = v
+        .get("target")
+        .and_then(|t| t.as_str())
+        .unwrap_or("")
+        .to_string();
+
+    let fields = v.get("fields")?;
+    let message = fields
+        .get("message")
+        .and_then(|m| m.as_str())
+        .unwrap_or("")
+        .to_string();
+
+    if message.is_empty() {
+        return None;
+    }
+
+    let component = fields
+        .get("component")
+        .and_then(|c| c.as_str())
+        .map_or_else(
+            || extract_component_from_target(&target),
+            std::string::ToString::to_string,
+        );
+
+    let stacktrace = v
+        .get("spans")
+        .map_or_else(String::new, std::string::ToString::to_string);
+
+    let location = fields
+        .get("location")
+        .and_then(|l| l.as_str())
+        .map(std::string::ToString::to_string);
+
+    Some(LogEvent {
+        level,
+        target,
         component,
-        ExceptionKind::ResultErr,
-        error_message,
-        String::new(),
-    );
-    record.dedup_signature = crate::compute_signature(&record);
-    buffer.collect(record);
+        message,
+        stacktrace,
+        location,
+    })
 }
 
-/// Format a panic message from [`std::panic::PanicHookInfo`].
-fn format_panic_message(info: &std::panic::PanicHookInfo<'_>) -> String {
-    let payload = info.payload();
-
-    if let Some(s) = payload.downcast_ref::<&str>() {
-        return (*s).to_string();
+/// Infer component name from the tracing target (module path).
+fn extract_component_from_target(target: &str) -> String {
+    if target.starts_with("agent_proxy") {
+        "agent-proxy-rust".to_string()
+    } else if target.starts_with("tokenless") {
+        "tokenless".to_string()
+    } else if target.starts_with("rtk") {
+        "rtk".to_string()
+    } else if target.starts_with("llm_bridge") {
+        "llm-bridge-rust".to_string()
+    } else {
+        "token-fleet-switch".to_string()
     }
-    if let Some(s) = payload.downcast_ref::<String>() {
-        return s.clone();
-    }
-
-    "panic (unknown payload type)".to_string()
-}
-
-/// Format the current backtrace as a string.
-fn format_panic_backtrace() -> String {
-    let bt = Backtrace::force_capture();
-    format!("{bt}")
 }
 
 #[cfg(test)]
@@ -121,17 +212,52 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_format_panic_backtrace_should_return_string() {
-        let bt = format_panic_backtrace();
-        assert!(!bt.is_empty());
+    fn test_parse_tracing_line_should_extract_error() {
+        let line = r#"{"timestamp":"2026-06-30T10:00:00Z","level":"ERROR","target":"my::module","fields":{"message":"connection timeout","component":"agent-proxy-rust"}}"#;
+        let event = parse_tracing_line(line).unwrap();
+        assert_eq!(event.level, "ERROR");
+        assert_eq!(event.message, "connection timeout");
+        assert_eq!(event.component, "agent-proxy-rust");
+        assert_eq!(event.target, "my::module");
     }
 
     #[test]
-    fn test_collect_result_err_should_not_panic() {
-        let temp = tempfile::tempdir().unwrap();
-        let db_path = temp.path().join("test.db");
-        let buffer = ExceptionBuffer::new(&db_path).unwrap();
+    fn test_parse_tracing_line_should_parse_info() {
+        let line = r#"{"timestamp":"...","level":"INFO","target":"mod","fields":{"message":"ok"}}"#;
+        let event = parse_tracing_line(line).unwrap();
+        assert_eq!(event.level, "INFO");
+    }
 
-        collect_result_err(&buffer, "test-component", "test error message");
+    #[test]
+    fn test_parse_tracing_line_should_return_none_for_empty_message() {
+        let line = r#"{"level":"ERROR","target":"mod","fields":{"message":""}}"#;
+        assert!(parse_tracing_line(line).is_none());
+    }
+
+    #[test]
+    fn test_parse_tracing_line_should_return_none_for_invalid_json() {
+        assert!(parse_tracing_line("not json").is_none());
+        assert!(parse_tracing_line(r#"{"no_level":true}"#).is_none());
+    }
+
+    #[test]
+    fn test_extract_component_should_map_targets() {
+        assert_eq!(extract_component_from_target("agent_proxy::http"), "agent-proxy-rust");
+        assert_eq!(extract_component_from_target("tokenless::main"), "tokenless");
+        assert_eq!(extract_component_from_target("rtk::parser"), "rtk");
+        assert_eq!(extract_component_from_target("llm_bridge::core"), "llm-bridge-rust");
+        assert_eq!(extract_component_from_target("unknown::mod"), "token-fleet-switch");
+    }
+
+    #[test]
+    fn test_glob_log_files_should_handle_nonexistent() {
+        assert!(glob_log_files("/nonexistent/path/logs").is_empty());
+    }
+
+    #[test]
+    fn test_scan_logs_should_handle_empty_dirs() {
+        let buffer = Arc::new(ExceptionBuffer::new(std::path::Path::new(":memory:")).unwrap());
+        let result = scan_logs(&buffer, &["/nonexistent/path".to_string()]);
+        assert!(result.is_ok());
     }
 }
