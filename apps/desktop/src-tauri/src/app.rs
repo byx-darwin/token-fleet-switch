@@ -2,6 +2,7 @@
 
 use std::sync::{Arc, Mutex};
 
+use chrono::Utc;
 use tauri::{Emitter, Manager};
 use token_fleet_switch_agent_config::AgentManager;
 use token_fleet_switch_core::{
@@ -267,6 +268,17 @@ pub fn run() {
                                         // TODO: feed into PipelineRunner for LLM classification + reporting
                                         for (_component, _records) in &entries {
                                             // pipeline.trigger_now(records).await
+                                        }
+                                    }
+                                    // Cleanup: delete reported data older than 7 days
+                                    let cutoff = Utc::now() - chrono::TimeDelta::days(7);
+                                    if let Ok(buffer) = exception_collector::ExceptionBuffer::with_default_dir("token-fleet-switch") {
+                                        match buffer.delete_reported_older_than(&cutoff) {
+                                            Ok(deleted) if deleted > 0 => {
+                                                tracing::info!("exception cleanup: removed {deleted} old records");
+                                            }
+                                            Err(e) => tracing::warn!("exception cleanup failed: {e}"),
+                                            _ => {}
                                         }
                                     }
                                 }
