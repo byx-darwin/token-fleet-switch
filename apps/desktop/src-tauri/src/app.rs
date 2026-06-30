@@ -308,6 +308,11 @@ pub fn run() {
             commands::version::check_app_update,
             commands::version::install_app_update,
             commands::version::skip_update_version,
+            // Exception Collector
+            commands::exception::check_gh_installed,
+            commands::exception::get_exception_stats,
+            commands::exception::get_exception_batch_status,
+            commands::exception::trigger_exception_report,
         ])
         .run(tauri::generate_context!())
         .expect("failed to start TokenFleet Switch");
