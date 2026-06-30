@@ -21,10 +21,12 @@ chrono = { version = "0.4", features = ["serde"] }
 dashmap = "6"
 dirs = "6"
 rand = "0.8"
+rusqlite = { version = "0.32", features = ["bundled"] }
 rust_decimal = { version = "1", features = ["serde"] }
 secrecy = { version = "0.10", features = ["serde"] }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.142"
+sha2 = "0.10"
 tempfile = "3"
 thiserror = "2.0.18"
 tokio = { version = "1.52.1", features = ["rt", "rt-multi-thread", "macros", "time", "signal"] }
@@ -33,6 +35,7 @@ tracing = "0.1.41"
 tracing-appender = "0.2"
 tracing-subscriber = { version = "0.3.19", features = ["env-filter"] }
 uuid = { version = "1", features = ["v4", "v7", "serde"] }
+which = "7"
 
 # Tauri framework
 tauri = "2"
@@ -52,6 +55,7 @@ tower-http = { version = "0.6", features = ["cors"] }
 token-fleet-switch-core = { path = "crates/core" }
 token-fleet-switch-storage = { path = "crates/storage" }
 token-fleet-switch-agent-config = { path = "crates/agent-config" }
+exception-collector = { path = "crates/exception-collector" }
 
 # agent-proxy-rust crates — embedded via git dependency (replaces sidecar process)
 agent-proxy-rust-core = { git = "https://github.com/TokenFleet-AI/agent-proxy-rust", tag = "v1.1.1" }

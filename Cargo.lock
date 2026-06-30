@@ -1306,6 +1306,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "exception-collector"
+version = "1.0.0"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "dashmap",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror 2.0.18",
+ "tokio",
+ "toml 0.8.23",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "fallible-iterator"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2526,6 +2544,8 @@ checksum = "92daf443525c4cce67b150400bc2316076100ce0b3686209eb8cf3c31612e6f0"
 [[package]]
 name = "llm-bridge-core"
 version = "0.2.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8ce274ae539134bd6b77a02e5b8ea6a4c2c787193c349747fc9b0030430a0dd9"
 dependencies = [
  "anyhow",
  "bytes",
@@ -6938,3 +6958,7 @@ dependencies = [
 [[patch.unused]]
 name = "agent-proxy-rust-resilience"
 version = "1.1.1"
+
+[[patch.unused]]
+name = "llm-bridge-core"
+version = "0.3.0"
