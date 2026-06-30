@@ -21,10 +21,12 @@
 #![warn(missing_docs, missing_debug_implementations)]
 
 mod buffer;
+mod collector;
 mod config;
 mod dedup;
 mod llm;
 mod normalize;
+mod pipeline;
 mod reporter;
 mod retry;
 mod signature;
@@ -34,9 +36,11 @@ use std::{fmt, path::PathBuf};
 use async_trait::async_trait;
 pub use buffer::ExceptionBuffer;
 use chrono::{DateTime, Utc};
+pub use collector::{ExceptionCollectorGuard, collect_result_err, install};
 pub use config::CollectorConfig;
 pub use dedup::DedupEngine;
 pub use llm::{ClassificationAction, ClassificationResult, ExistingIssueData, LlmChannel, LlmClassifier};
+pub use pipeline::PipelineRunner;
 pub use reporter::{CustomPlatformReporter, GitHubReporter};
 pub use retry::{RetryPolicy, with_retry};
 use serde::{Deserialize, Serialize};
