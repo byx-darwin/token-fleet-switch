@@ -24,6 +24,7 @@ mod buffer;
 mod config;
 mod dedup;
 mod normalize;
+mod reporter;
 mod retry;
 mod signature;
 
@@ -34,6 +35,7 @@ pub use buffer::ExceptionBuffer;
 use chrono::{DateTime, Utc};
 pub use config::CollectorConfig;
 pub use dedup::DedupEngine;
+pub use reporter::{CustomPlatformReporter, GitHubReporter};
 pub use retry::{RetryPolicy, with_retry};
 use serde::{Deserialize, Serialize};
 pub use signature::compute_signature;
@@ -270,6 +272,32 @@ pub enum CollectorError {
         #[source]
         serde_json::Error,
     ),
+
+    /// 外部命令执行错误（如 `gh` CLI）。
+    #[error("command error: {message}")]
+    Command {
+        /// 人类可读的错误描述。
+        message: String,
+        /// 底层 I/O 错误。
+        #[source]
+        source: Box<dyn std::error::Error + Send + Sync>,
+    },
+
+    /// HTTP 请求错误。
+    #[error("http error: {message}")]
+    Http {
+        /// 人类可读的错误描述。
+        message: String,
+        /// 底层传输错误。
+        #[source]
+        source: Box<dyn std::error::Error + Send + Sync>,
+    },
+    /// 上报器错误（通用）。
+    #[error("reporter error: {reason}")]
+    Reporter {
+        /// 人类可读的错误原因。
+        reason: String,
+    },
 }
 
 /// 收集器结果类型别名。

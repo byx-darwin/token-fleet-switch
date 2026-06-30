@@ -24,6 +24,8 @@ toml.workspace = true
 sha2.workspace = true
 rusqlite.workspace = true
 regex = "1"
+which.workspace = true
+ureq.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
