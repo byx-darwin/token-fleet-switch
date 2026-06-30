@@ -359,6 +359,16 @@ pub trait ExceptionReporter: Send + Sync {
     ///
     /// 当上报过程发生不可恢复的错误时返回 `CollectorError`。
     async fn report(&self, batch: &ExceptionBatch) -> CollectorResult<ReportResult>;
+
+    /// 检查此 reporter 是否可用。
+    ///
+    /// 例如 `GitHubReporter` 检查 `gh` CLI 是否在 PATH 中，
+    /// `CustomPlatformReporter` 检查 endpoint 是否已配置。
+    ///
+    /// 默认返回 `true`。
+    async fn check_available(&self) -> bool {
+        true
+    }
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────
