@@ -242,14 +242,9 @@ pub fn run() {
 
                     // Shared exceptions directory — all projects write their .db here.
                     // Uses the same default dir as ExceptionBuffer::with_default_dir().
-                    let exceptions_dir = {
-                        let home = std::env::var("HOME").unwrap_or_default();
-                        if home.is_empty() {
-                            String::new()
-                        } else {
-                            format!("{home}/.local/share/TokenFleet/exceptions")
-                        }
-                    };
+                    let exceptions_dir = exception_collector::exceptions_dir()
+                        .map(|p| p.to_string_lossy().to_string())
+                        .unwrap_or_default();
 
                     loop {
                         if !exceptions_dir.is_empty() {

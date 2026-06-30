@@ -252,14 +252,15 @@ impl ExceptionBuffer {
         })
     }
 
-    /// 使用平台标准数据目录创建缓冲区。
+    /// 使用默认目录创建缓冲区，遵循以下优先级：
     ///
-    /// 在 `TokenFleet/exceptions/{component}.db` 子目录下创建数据库文件。
+    /// 1. 环境变量 `TOKENFLEET_EXCEPTIONS_DIR`（如果设置）
+    /// 2. 平台标准数据目录：
+    ///    - **Linux**: `$XDG_DATA_HOME/TokenFleet/exceptions/`
+    ///    - **macOS**: `~/Library/Application Support/TokenFleet/exceptions/`
+    ///    - **Windows**: `%APPDATA%/TokenFleet/exceptions/`
+    ///
     /// 如果目标目录不存在会自动创建。
-    ///
-    /// - **Linux**: `$XDG_DATA_HOME/TokenFleet/exceptions/{component}.db`
-    /// - **macOS**: `~/Library/Application Support/TokenFleet/exceptions/{component}.db`
-    /// - **Windows**: `%APPDATA%/TokenFleet/exceptions/{component}.db`
     ///
     /// # Errors
     ///
@@ -267,13 +268,7 @@ impl ExceptionBuffer {
     /// or the database cannot be created.
     #[allow(clippy::disallowed_methods, reason = "one-time setup: creating data directory on first use")]
     pub fn with_default_dir(component: &str) -> BufferResult<Self> {
-        let data_dir = dirs::data_dir().ok_or_else(|| BufferError::Poisoned(
-            "cannot determine platform data directory".to_string()
-        ))?;
-        let dir = data_dir.join("TokenFleet").join("exceptions");
-        std::fs::create_dir_all(&dir).map_err(|e| BufferError::Poisoned(
-            format!("cannot create exception buffer directory {}: {e}", dir.display())
-        ))?;
+        let dir = exceptions_dir()?;
         let db_path = dir.join(format!("{component}.db"));
         Self::new(&db_path)
     }
@@ -379,6 +374,34 @@ impl ExceptionBuffer {
             .map(|entry| entry.value().sample.clone())
             .collect()
     }
+}
+
+/// Resolve the shared exceptions directory.
+///
+/// Priority: `TOKENFLEET_EXCEPTIONS_DIR` env var → platform data dir.
+/// Returns the path, creating it if necessary.
+///
+/// # Errors
+///
+/// Returns [`BufferError`] if the directory cannot be created.
+#[allow(clippy::disallowed_methods, reason = "env var and fs operations are core to path resolution")]
+pub fn exceptions_dir() -> BufferResult<std::path::PathBuf> {
+    if let Ok(env_dir) = std::env::var("TOKENFLEET_EXCEPTIONS_DIR") {
+        let dir = std::path::PathBuf::from(env_dir);
+        std::fs::create_dir_all(&dir).map_err(|e| BufferError::Poisoned(
+            format!("cannot create exceptions dir {}: {e}", dir.display())
+        ))?;
+        return Ok(dir);
+    }
+
+    let data_dir = dirs::data_dir().ok_or_else(|| BufferError::Poisoned(
+        "cannot determine platform data directory".to_string()
+    ))?;
+    let dir = data_dir.join("TokenFleet").join("exceptions");
+    std::fs::create_dir_all(&dir).map_err(|e| BufferError::Poisoned(
+        format!("cannot create exception buffer directory {}: {e}", dir.display())
+    ))?;
+    Ok(dir)
 }
 
 impl std::fmt::Debug for ExceptionBuffer {

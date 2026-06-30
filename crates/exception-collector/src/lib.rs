@@ -34,7 +34,7 @@ mod signature;
 use std::{fmt, path::PathBuf};
 
 use async_trait::async_trait;
-pub use buffer::ExceptionBuffer;
+pub use buffer::{ExceptionBuffer, exceptions_dir};
 use chrono::{DateTime, Utc};
 pub use collector::{collect_result_err, collect_unreported};
 pub use config::CollectorConfig;
