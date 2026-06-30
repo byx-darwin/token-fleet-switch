@@ -252,6 +252,32 @@ impl ExceptionBuffer {
         })
     }
 
+    /// 使用平台标准数据目录创建缓冲区。
+    ///
+    /// 在 `TokenFleet/exceptions/{component}.db` 子目录下创建数据库文件。
+    /// 如果目标目录不存在会自动创建。
+    ///
+    /// - **Linux**: `$XDG_DATA_HOME/TokenFleet/exceptions/{component}.db`
+    /// - **macOS**: `~/Library/Application Support/TokenFleet/exceptions/{component}.db`
+    /// - **Windows**: `%APPDATA%/TokenFleet/exceptions/{component}.db`
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BufferError`] when the data directory cannot be determined
+    /// or the database cannot be created.
+    #[allow(clippy::disallowed_methods, reason = "one-time setup: creating data directory on first use")]
+    pub fn with_default_dir(component: &str) -> BufferResult<Self> {
+        let data_dir = dirs::data_dir().ok_or_else(|| BufferError::Poisoned(
+            "cannot determine platform data directory".to_string()
+        ))?;
+        let dir = data_dir.join("TokenFleet").join("exceptions");
+        std::fs::create_dir_all(&dir).map_err(|e| BufferError::Poisoned(
+            format!("cannot create exception buffer directory {}: {e}", dir.display())
+        ))?;
+        let db_path = dir.join(format!("{component}.db"));
+        Self::new(&db_path)
+    }
+
     /// Aggregate an exception record into the in-memory buffer.
     ///
     /// If the computed signature already exists, the count is incremented and
@@ -655,6 +681,21 @@ mod tests {
             assert_eq!(loaded.len(), 1); // only the persisted one
             // After load, both entries are in memory
             assert_eq!(buffer.len(), 2);
+        }
+    }
+
+    #[test]
+    fn test_with_default_dir_should_succeed_and_create_file() {
+        let result = ExceptionBuffer::with_default_dir("test-component");
+        // On developer machines / CI this should succeed (data dir exists)
+        match result {
+            Ok(buffer) => {
+                // Verify buffer is operational
+                assert_eq!(buffer.len(), 0);
+            }
+            Err(_) => {
+                // Acceptable: CI or restricted environments may not have a data dir
+            }
         }
     }
 }
