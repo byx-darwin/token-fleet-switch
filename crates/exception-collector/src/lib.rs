@@ -871,4 +871,22 @@ mod tests {
             _ => panic!("expected Partial after clone"),
         }
     }
+
+    // -- ExceptionReporter default check_available --
+
+    /// Minimal stub reporter used to test the trait's default method.
+    struct StubReporter;
+
+    #[async_trait]
+    impl ExceptionReporter for StubReporter {
+        async fn report(&self, _batch: &ExceptionBatch) -> CollectorResult<ReportResult> {
+            Ok(ReportResult::Success)
+        }
+    }
+
+    #[tokio::test]
+    async fn test_check_available_should_default_to_true() {
+        let reporter = StubReporter;
+        assert!(reporter.check_available().await);
+    }
 }
