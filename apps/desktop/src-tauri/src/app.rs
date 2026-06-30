@@ -239,7 +239,10 @@ pub fn run() {
                     // Wait for app to stabilize
                     tokio::time::sleep(std::time::Duration::from_secs(10)).await;
 
-                    let scan_interval = std::time::Duration::from_secs(300); // 5 min
+                    // Read scan interval from config file (persisted via SettingsPage)
+                    let get_scan_interval = || -> u64 {
+                        crate::commands::exception::load_scan_config().scan_interval_secs
+                    };
 
                     // Shared exceptions directory — all projects write their .db here.
                     // Uses the same default dir as ExceptionBuffer::with_default_dir().
@@ -349,7 +352,7 @@ pub fn run() {
                             }
                         }
 
-                        tokio::time::sleep(scan_interval).await;
+                        tokio::time::sleep(std::time::Duration::from_secs(get_scan_interval())).await;
                     }
                 });
             });
@@ -438,6 +441,8 @@ pub fn run() {
             // Exception Collector
             commands::exception::check_gh_installed,
             commands::exception::get_project_list,
+            commands::exception::get_scan_config,
+            commands::exception::set_scan_interval,
             commands::exception::trigger_exception_scan,
         ])
         .run(tauri::generate_context!())

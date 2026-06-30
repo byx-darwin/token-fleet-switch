@@ -889,3 +889,13 @@ export async function getProjectList(): Promise<ProjectInfo[]> {
 export async function triggerExceptionScan(): Promise<string> {
   return invoke<string>("trigger_exception_scan");
 }
+
+/** Get current scan interval config. */
+export async function getScanConfig(): Promise<{ scan_interval_secs: number }> {
+  return invoke<{ scan_interval_secs: number }>("get_scan_config");
+}
+
+/** Set scan interval in seconds (minimum 30). */
+export async function setScanInterval(secs: number): Promise<void> {
+  return invoke<void>("set_scan_interval", { secs });
+}

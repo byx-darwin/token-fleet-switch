@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import i18n from "../i18n";
-import { getSetting, setSetting, pruneCostRecords, testAiConnection, listModels, getProxyAuthToken, getProxyStatus, getCurrentAppVersion, checkAppUpdate, installAppUpdate, skipUpdateVersion, checkGhInstalled, getProjectList, triggerExceptionScan } from "../invoke";
+import { getSetting, setSetting, pruneCostRecords, testAiConnection, listModels, getProxyAuthToken, getProxyStatus, getCurrentAppVersion, checkAppUpdate, installAppUpdate, skipUpdateVersion, checkGhInstalled, getProjectList, getScanConfig, setScanInterval, triggerExceptionScan } from "../invoke";
 import type { ProjectInfo } from "../invoke";
 import { Trash2, Wifi, Loader2 } from "lucide-react";
 import InviteEntry from "../components/InviteEntry";
@@ -388,10 +388,12 @@ function ExceptionCollectorSection() {
   const [scanning, setScanning] = useState(false);
   const [projects, setProjects] = useState<ProjectInfo[]>([]);
   const [scanMsg, setScanMsg] = useState("");
+  const [scanIntervalMins, setScanIntervalMins] = useState(5);
 
   useEffect(() => {
     checkGhInstalled().then(setGhInstalled);
     getProjectList().then(setProjects);
+    getScanConfig().then((cfg) => setScanIntervalMins(Math.round(cfg.scan_interval_secs / 60)));
   }, []);
 
   const handleScan = async () => {
@@ -440,6 +442,23 @@ function ExceptionCollectorSection() {
           安装 gh CLI 并登录后，异常将自动分析并创建 GitHub Issue。
         </p>
       )}
+
+      {/* scan interval config */}
+      <div className="flex items-center gap-3 mb-4">
+        <label className="text-xs text-slate-400 shrink-0">扫描间隔（分钟）</label>
+        <input
+          type="number"
+          value={scanIntervalMins}
+          min={1}
+          max={1440}
+          onChange={(e) => {
+            const v = Math.max(1, Number(e.target.value));
+            setScanIntervalMins(v);
+            setScanInterval(v * 60);
+          }}
+          className="w-20 rounded-md bg-slate-800 border border-slate-600 px-2 py-1 text-sm text-white"
+        />
+      </div>
 
       {/* project list */}
       {projects.length > 0 && (

@@ -110,3 +110,66 @@ fn repo_map_entries() -> Vec<ProjectInfo> {
         },
     ]
 }
+
+// ── Scan Config Persistence ────────────────────────────────────────────────
+
+/// Persistent scan config stored in `~/.tokenfleet-ai/exception-config.toml`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ScanConfig {
+    /// Scan interval in seconds.
+    pub scan_interval_secs: u64,
+}
+
+impl Default for ScanConfig {
+    fn default() -> Self {
+        Self { scan_interval_secs: 300 }
+    }
+}
+
+fn config_path() -> std::path::PathBuf {
+    std::env::var("HOME")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_default()
+        .join(".tokenfleet-ai")
+        .join("exception-config.toml")
+}
+
+/// Load scan config from disk (returns default if file missing).
+pub fn load_scan_config() -> ScanConfig {
+    let path = config_path();
+    if path.exists() {
+        std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|s| toml::from_str(&s).ok())
+            .unwrap_or_default()
+    } else {
+        ScanConfig::default()
+    }
+}
+
+fn save_scan_config(cfg: &ScanConfig) -> Result<(), String> {
+    let path = config_path();
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("mkdir: {e}"))?;
+    }
+    let content = toml::to_string_pretty(cfg).map_err(|e| format!("serialize: {e}"))?;
+    std::fs::write(&path, content).map_err(|e| format!("write: {e}"))?;
+    Ok(())
+}
+
+/// Get current scan config.
+#[tauri::command]
+pub fn get_scan_config() -> Result<ScanConfig, String> {
+    Ok(load_scan_config())
+}
+
+/// Set scan interval (seconds, minimum 30).
+#[tauri::command]
+pub fn set_scan_interval(secs: u64) -> Result<(), String> {
+    if secs < 30 {
+        return Err("Scan interval must be at least 30 seconds".to_string());
+    }
+    let cfg = ScanConfig { scan_interval_secs: secs };
+    save_scan_config(&cfg)?;
+    Ok(())
+}
