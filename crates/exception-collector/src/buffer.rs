@@ -255,7 +255,9 @@ impl ExceptionBuffer {
     /// 使用默认目录创建缓冲区，遵循以下优先级：
     ///
     /// 1. 环境变量 `TOKENFLEET_EXCEPTIONS_DIR`（如果设置）
-    /// 2. `~/.tokenfleet-ai/exceptions/`（与项目现有惯例一致）
+    /// 2. 平台默认：
+    ///    - **Linux / macOS**: `~/.tokenfleet-ai/exceptions/`
+    ///    - **Windows**: `%APPDATA%/tokenfleet-ai/exceptions/`
     ///
     /// 如果目标目录不存在会自动创建。
     ///
@@ -391,10 +393,20 @@ pub fn exceptions_dir() -> BufferResult<std::path::PathBuf> {
         return Ok(dir);
     }
 
-    let home = dirs::home_dir().ok_or_else(|| BufferError::Poisoned(
-        "cannot determine home directory".to_string()
-    ))?;
-    let dir = home.join(".tokenfleet-ai").join("exceptions");
+    #[cfg(target_os = "windows")]
+    let dir = {
+        let appdata = dirs::data_dir().ok_or_else(|| BufferError::Poisoned(
+            "cannot determine APPDATA directory".to_string()
+        ))?;
+        appdata.join("tokenfleet-ai").join("exceptions")
+    };
+    #[cfg(not(target_os = "windows"))]
+    let dir = {
+        let home = dirs::home_dir().ok_or_else(|| BufferError::Poisoned(
+            "cannot determine home directory".to_string()
+        ))?;
+        home.join(".tokenfleet-ai").join("exceptions")
+    };
     std::fs::create_dir_all(&dir).map_err(|e| BufferError::Poisoned(
         format!("cannot create exception buffer directory {}: {e}", dir.display())
     ))?;
