@@ -11,8 +11,9 @@
 //! pattern, ensuring that composite patterns (UUIDs, IPs, paths) are replaced
 //! before generic number replacement.
 
-use regex::Regex;
 use std::sync::LazyLock;
+
+use regex::Regex;
 
 #[allow(
     clippy::unwrap_used,

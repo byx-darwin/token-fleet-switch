@@ -1312,6 +1312,8 @@ dependencies = [
  "async-trait",
  "chrono",
  "dashmap",
+ "regex",
+ "rusqlite",
  "serde",
  "serde_json",
  "sha2",

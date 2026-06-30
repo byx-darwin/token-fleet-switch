@@ -20,19 +20,22 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs, missing_debug_implementations)]
 
+mod buffer;
 mod normalize;
 mod signature;
 
-pub use signature::compute_signature;
-
-use std::collections::HashMap;
-use std::fmt;
-use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::{
+    collections::HashMap,
+    fmt,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 use async_trait::async_trait;
+pub use buffer::{BufferError, BufferResult, ExceptionBuffer};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+pub use signature::compute_signature;
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -326,6 +329,22 @@ pub enum CollectorError {
         /// 失败的文件路径。
         path: PathBuf,
     },
+
+    /// `SQLite` 持久化错误。
+    #[error("sqlite error: {0}")]
+    Sqlite(
+        /// 底层 `SQLite` 错误。
+        #[source]
+        rusqlite::Error,
+    ),
+
+    /// JSON 序列化/反序列化错误。
+    #[error("json error: {0}")]
+    SerdeJson(
+        /// 底层 JSON 错误。
+        #[source]
+        serde_json::Error,
+    ),
 }
 
 /// 收集器结果类型别名。

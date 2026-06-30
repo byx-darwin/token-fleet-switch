@@ -8,12 +8,11 @@
 //! - normalized message
 //! - top 3 stack trace frames (first 3 non-empty lines)
 
-use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
 
-use crate::{ExceptionKind, ExceptionRecord};
+use sha2::{Digest, Sha256};
 
-use crate::normalize::normalize_message;
+use crate::{ExceptionKind, ExceptionRecord, normalize::normalize_message};
 
 /// Compute a SHA256 deduplication signature for an exception record.
 ///
@@ -73,7 +72,6 @@ fn top_stack_frames(stacktrace: &str, count: usize) -> Vec<&str> {
 )]
 mod tests {
     use super::*;
-
     use crate::ExceptionRecord;
 
     fn make_record(
