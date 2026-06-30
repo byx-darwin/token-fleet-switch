@@ -1,201 +1,82 @@
-//! Log-file scanner — zero-instrumentation exception collection.
+//! Exception collector — shared `SQLite` buffer mode.
 //!
-//! Reads tracing JSON log files produced by `TokenFleet` components,
-//! extracts `ERROR`/`WARN` events, and feeds them into the buffer.
-//!
-//! # Log format
-//!
-//! Expected JSON format (one per line):
-//! ```json
-//! {"timestamp":"...","level":"ERROR","target":"my::module",
-//!  "fields":{"message":"something broke","component":"agent-proxy-rust"}}
-//! ```
+//! Each `TokenFleet` component writes errors into its own `SQLite` database
+//! via [`ExceptionBuffer`](crate::ExceptionBuffer). The desktop hub periodically
+//! scans all databases under the shared exceptions directory, pulls unreported
+//! records, and feeds them into the reporting pipeline.
 
-// File-system operations are the core of log scanning — allowed intentionally.
 #![allow(
     clippy::disallowed_methods,
-    clippy::disallowed_types,
-    reason = "log scanning requires fs::read_dir and fs::File"
+    reason = "fs::read_dir is core to scanning exception db files"
 )]
 
-use std::collections::HashSet;
 use std::fs;
-use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use crate::{ExceptionBuffer, ExceptionKind, ExceptionRecord};
 
-/// Scan log directories for new `ERROR`/`WARN` events and collect them into the buffer.
+/// Scan all `*.db` files under the shared exceptions directory and return
+/// any unreported exception records across all components.
 ///
-/// Returns the number of newly collected records.
+/// Records already marked `reported` are skipped via `WHERE reported=0`.
 ///
 /// # Errors
 ///
-/// Returns a [`CollectorError`] if a configured log directory is inaccessible.
-pub fn scan_logs(
-    buffer: &Arc<ExceptionBuffer>,
-    log_dirs: &[String],
-) -> Result<usize, crate::CollectorError> {
-    let mut collected = 0usize;
-    let mut seen = HashSet::new();
-
-    for dir_pattern in log_dirs {
-        let paths = glob_log_files(dir_pattern);
-        for path in paths {
-            collected += scan_file(buffer, &path, &mut seen);
-        }
+/// Returns [`CollectorError`] if a database cannot be opened.
+pub fn collect_unreported(
+    exceptions_dir: &str,
+) -> Result<Vec<(String, Vec<ExceptionRecord>)>, crate::CollectorError> {
+    let dir = PathBuf::from(exceptions_dir);
+    if !dir.is_dir() {
+        return Ok(Vec::new());
     }
 
-    Ok(collected)
-}
+    let mut all_records: Vec<(String, Vec<ExceptionRecord>)> = Vec::new();
 
-/// Expand a directory path into a list of `*.log` file paths.
-fn glob_log_files(dir_pattern: &str) -> Vec<PathBuf> {
-    let path = PathBuf::from(dir_pattern);
-
-    if path.is_file() {
-        return vec![path];
-    }
-
-    if path.is_dir() {
-        let mut files = Vec::new();
-        let Ok(entries) = fs::read_dir(&path) else {
-            return Vec::new();
-        };
-        for entry in entries.flatten() {
-            let p = entry.path();
-            if p.extension().is_some_and(|ext| ext == "log") {
-                files.push(p);
-            }
-        }
-        return files;
-    }
-
-    Vec::new()
-}
-
-/// Scan a single log file and collect `ERROR`/`WARN` events.
-fn scan_file(
-    buffer: &ExceptionBuffer,
-    path: &PathBuf,
-    seen: &mut HashSet<String>,
-) -> usize {
-    let Ok(file) = fs::File::open(path) else {
-        return 0;
+    let Ok(entries) = fs::read_dir(&dir) else {
+        return Ok(Vec::new());
     };
 
-    let reader = BufReader::new(file);
-    let mut collected = 0usize;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().is_some_and(|ext| ext == "db") {
+            let component = path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("unknown");
 
-    for line in reader.lines().map_while(Result::ok) {
-        let Some(event) = parse_tracing_line(&line) else {
-            continue;
-        };
-
-        // Only collect ERROR and WARN
-        if event.level != "ERROR" && event.level != "WARN" {
-            continue;
+            let buffer = ExceptionBuffer::new(&path).map_err(|e| {
+                crate::CollectorError::Reporter {
+                    reason: format!("failed to open {:?}: {e}", path.file_name()),
+                }
+            })?;
+            let _ = buffer.load();
+            let unreported = buffer.unreported_samples();
+            if !unreported.is_empty() {
+                all_records.push((component.to_string(), unreported));
+            }
         }
-
-        // Deduplicate within this scan cycle
-        let key = format!("{}:{}:{}", event.component, event.level, event.message);
-        if !seen.insert(key) {
-            continue;
-        }
-
-        let mut record = ExceptionRecord::new(
-            &event.component,
-            ExceptionKind::ErrorLog,
-            &event.message,
-            &event.stacktrace,
-        );
-        record.module_path = Some(event.target);
-        record.location = event.location;
-        record.dedup_signature = crate::compute_signature(&record);
-
-        buffer.collect(record);
-        collected += 1;
     }
 
-    collected
+    Ok(all_records)
 }
 
-/// A parsed tracing log event.
-#[derive(Debug)]
-struct LogEvent {
-    level: String,
-    target: String,
-    component: String,
-    message: String,
-    stacktrace: String,
-    location: Option<String>,
-}
-
-/// Parse a single line of tracing JSON output into a `LogEvent`.
+/// Manually capture a `Result::Err` into the buffer.
 ///
-/// Returns `None` if the line is not valid tracing JSON or missing required fields.
-fn parse_tracing_line(line: &str) -> Option<LogEvent> {
-    let v: serde_json::Value = serde_json::from_str(line).ok()?;
-
-    let level = v.get("level")?.as_str()?.to_string();
-    let target = v
-        .get("target")
-        .and_then(|t| t.as_str())
-        .unwrap_or("")
-        .to_string();
-
-    let fields = v.get("fields")?;
-    let message = fields
-        .get("message")
-        .and_then(|m| m.as_str())
-        .unwrap_or("")
-        .to_string();
-
-    if message.is_empty() {
-        return None;
-    }
-
-    let component = fields
-        .get("component")
-        .and_then(|c| c.as_str())
-        .map_or_else(
-            || extract_component_from_target(&target),
-            std::string::ToString::to_string,
-        );
-
-    let stacktrace = v
-        .get("spans")
-        .map_or_else(String::new, std::string::ToString::to_string);
-
-    let location = fields
-        .get("location")
-        .and_then(|l| l.as_str())
-        .map(std::string::ToString::to_string);
-
-    Some(LogEvent {
-        level,
-        target,
+/// Used by any component to record an error directly into its `SQLite` buffer.
+pub fn collect_result_err(
+    buffer: &ExceptionBuffer,
+    component: &str,
+    error_message: &str,
+) {
+    let mut record = ExceptionRecord::new(
         component,
-        message,
-        stacktrace,
-        location,
-    })
-}
-
-/// Infer component name from the tracing target (module path).
-fn extract_component_from_target(target: &str) -> String {
-    if target.starts_with("agent_proxy") {
-        "agent-proxy-rust".to_string()
-    } else if target.starts_with("tokenless") {
-        "tokenless".to_string()
-    } else if target.starts_with("rtk") {
-        "rtk".to_string()
-    } else if target.starts_with("llm_bridge") {
-        "llm-bridge-rust".to_string()
-    } else {
-        "token-fleet-switch".to_string()
-    }
+        ExceptionKind::ResultErr,
+        error_message,
+        String::new(),
+    );
+    record.dedup_signature = crate::compute_signature(&record);
+    buffer.collect(record);
 }
 
 #[cfg(test)]
@@ -212,52 +93,44 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_parse_tracing_line_should_extract_error() {
-        let line = r#"{"timestamp":"2026-06-30T10:00:00Z","level":"ERROR","target":"my::module","fields":{"message":"connection timeout","component":"agent-proxy-rust"}}"#;
-        let event = parse_tracing_line(line).unwrap();
-        assert_eq!(event.level, "ERROR");
-        assert_eq!(event.message, "connection timeout");
-        assert_eq!(event.component, "agent-proxy-rust");
-        assert_eq!(event.target, "my::module");
+    fn test_collect_unreported_should_handle_nonexistent_dir() {
+        let result = collect_unreported("/nonexistent/path").unwrap();
+        assert!(result.is_empty());
     }
 
     #[test]
-    fn test_parse_tracing_line_should_parse_info() {
-        let line = r#"{"timestamp":"...","level":"INFO","target":"mod","fields":{"message":"ok"}}"#;
-        let event = parse_tracing_line(line).unwrap();
-        assert_eq!(event.level, "INFO");
+    fn test_collect_unreported_should_find_records() {
+        let temp = tempfile::tempdir().unwrap();
+        let db_path = temp.path().join("test-component.db");
+
+        let buffer = ExceptionBuffer::new(&db_path).unwrap();
+        collect_result_err(&buffer, "test-component", "test error");
+        buffer.flush().unwrap();
+        drop(buffer);
+
+        let results = collect_unreported(&temp.path().to_string_lossy()).unwrap();
+        assert_eq!(results.len(), 1);
+        let (component, records) = &results[0];
+        assert_eq!(component, "test-component");
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].message, "test error");
     }
 
     #[test]
-    fn test_parse_tracing_line_should_return_none_for_empty_message() {
-        let line = r#"{"level":"ERROR","target":"mod","fields":{"message":""}}"#;
-        assert!(parse_tracing_line(line).is_none());
-    }
+    fn test_collect_result_err_should_compute_signature() {
+        let temp = tempfile::tempdir().unwrap();
+        let db_path = temp.path().join("test.db");
+        let buffer = ExceptionBuffer::new(&db_path).unwrap();
 
-    #[test]
-    fn test_parse_tracing_line_should_return_none_for_invalid_json() {
-        assert!(parse_tracing_line("not json").is_none());
-        assert!(parse_tracing_line(r#"{"no_level":true}"#).is_none());
-    }
+        collect_result_err(&buffer, "comp", "something broke");
+        let samples = buffer.unreported_samples();
+        assert_eq!(samples.len(), 1);
+        assert!(!samples[0].dedup_signature.is_empty());
+        let sig1 = samples[0].dedup_signature.clone();
 
-    #[test]
-    fn test_extract_component_should_map_targets() {
-        assert_eq!(extract_component_from_target("agent_proxy::http"), "agent-proxy-rust");
-        assert_eq!(extract_component_from_target("tokenless::main"), "tokenless");
-        assert_eq!(extract_component_from_target("rtk::parser"), "rtk");
-        assert_eq!(extract_component_from_target("llm_bridge::core"), "llm-bridge-rust");
-        assert_eq!(extract_component_from_target("unknown::mod"), "token-fleet-switch");
-    }
-
-    #[test]
-    fn test_glob_log_files_should_handle_nonexistent() {
-        assert!(glob_log_files("/nonexistent/path/logs").is_empty());
-    }
-
-    #[test]
-    fn test_scan_logs_should_handle_empty_dirs() {
-        let buffer = Arc::new(ExceptionBuffer::new(std::path::Path::new(":memory:")).unwrap());
-        let result = scan_logs(&buffer, &["/nonexistent/path".to_string()]);
-        assert!(result.is_ok());
+        collect_result_err(&buffer, "comp", "something broke");
+        let samples2 = buffer.unreported_samples();
+        assert_eq!(samples2.len(), 1);
+        assert_eq!(samples2[0].dedup_signature, sig1);
     }
 }

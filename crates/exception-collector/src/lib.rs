@@ -36,7 +36,7 @@ use std::{fmt, path::PathBuf};
 use async_trait::async_trait;
 pub use buffer::ExceptionBuffer;
 use chrono::{DateTime, Utc};
-pub use collector::scan_logs;
+pub use collector::{collect_result_err, collect_unreported};
 pub use config::CollectorConfig;
 pub use dedup::DedupEngine;
 pub use llm::{ClassificationAction, ClassificationResult, ExistingIssueData, LlmChannel, LlmClassifier};

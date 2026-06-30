@@ -238,27 +238,44 @@ pub fn run() {
                     // Wait for app to stabilize
                     tokio::time::sleep(std::time::Duration::from_secs(10)).await;
 
-                    let scan_interval = std::time::Duration::from_secs(300); // 5 min default
-                    // Default: empty — user configures log dirs via Settings UI
-                    let default_log_dirs: Vec<String> = Vec::new();
+                    let scan_interval = std::time::Duration::from_secs(300); // 5 min
+
+                    // Shared exceptions directory — all projects write their .db here.
+                    // Uses the same default dir as ExceptionBuffer::with_default_dir().
+                    let exceptions_dir = {
+                        let home = std::env::var("HOME").unwrap_or_default();
+                        if home.is_empty() {
+                            String::new()
+                        } else {
+                            format!("{home}/.local/share/TokenFleet/exceptions")
+                        }
+                    };
 
                     loop {
-                        if !default_log_dirs.is_empty() {
-                            match exception_collector::ExceptionBuffer::with_default_dir("token-fleet-switch") {
-                                Ok(buffer) => {
-                                    let buf = std::sync::Arc::new(buffer);
-                                    match exception_collector::scan_logs(&buf, &default_log_dirs) {
-                                        Ok(count) if count > 0 => {
-                                            tracing::info!("exception scan: collected {count} new errors");
-                                            let _ = app_handle.emit("exception-scan-result", serde_json::json!({
-                                                "collected": count,
-                                            }));
+                        if !exceptions_dir.is_empty() {
+                            match exception_collector::collect_unreported(&exceptions_dir) {
+                                Ok(entries) => {
+                                    let total: usize = entries.iter().map(|(_, r)| r.len()).sum();
+                                    if total > 0 {
+                                        tracing::info!(
+                                            "exception collector: found {total} unreported across {} components",
+                                            entries.len()
+                                        );
+                                        let _ = app_handle.emit("exception-scan-result", serde_json::json!({
+                                            "total_unreported": total,
+                                            "components": entries.iter().map(|(c, r)| serde_json::json!({
+                                                "component": c,
+                                                "count": r.len()
+                                            })).collect::<Vec<_>>(),
+                                        }));
+
+                                        // TODO: feed into PipelineRunner for LLM classification + reporting
+                                        for (_component, _records) in &entries {
+                                            // pipeline.trigger_now(records).await
                                         }
-                                        Err(e) => tracing::error!("exception scan failed: {e}"),
-                                        _ => {}
                                     }
                                 }
-                                Err(e) => tracing::error!("exception buffer init failed: {e}"),
+                                Err(e) => tracing::error!("exception collector scan failed: {e}"),
                             }
                         }
 
