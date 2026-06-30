@@ -337,6 +337,22 @@ impl ExceptionBuffer {
     pub fn is_empty(&self) -> bool {
         self.active.is_empty()
     }
+
+    /// Check whether the given signature exists in the in-memory buffer.
+    #[must_use]
+    pub fn contains_signature(&self, signature: &str) -> bool {
+        self.active.contains_key(signature)
+    }
+
+    /// Return all unreported sample records from the in-memory buffer.
+    #[must_use]
+    pub fn unreported_samples(&self) -> Vec<ExceptionRecord> {
+        self.active
+            .iter()
+            .filter(|entry| !entry.value().sample.reported)
+            .map(|entry| entry.value().sample.clone())
+            .collect()
+    }
 }
 
 impl std::fmt::Debug for ExceptionBuffer {

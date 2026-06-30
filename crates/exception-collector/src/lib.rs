@@ -22,6 +22,7 @@
 
 mod buffer;
 mod config;
+mod dedup;
 mod normalize;
 mod signature;
 
@@ -30,6 +31,7 @@ use std::{fmt, path::PathBuf};
 use async_trait::async_trait;
 pub use buffer::ExceptionBuffer;
 pub use config::CollectorConfig;
+pub use dedup::DedupEngine;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 pub use signature::compute_signature;
