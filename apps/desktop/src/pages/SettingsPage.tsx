@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import i18n from "../i18n";
-import { getSetting, setSetting, pruneCostRecords, testAiConnection, listModels, getProxyAuthToken, getProxyStatus, getCurrentAppVersion, checkAppUpdate, installAppUpdate, skipUpdateVersion, checkGhInstalled, getScanConfig, triggerExceptionScan } from "../invoke";
+import { getSetting, setSetting, pruneCostRecords, testAiConnection, listModels, getProxyAuthToken, getProxyStatus, getCurrentAppVersion, checkAppUpdate, installAppUpdate, skipUpdateVersion, checkGhInstalled, getProjectList, triggerExceptionScan } from "../invoke";
+import type { ProjectInfo } from "../invoke";
 import { Trash2, Wifi, Loader2 } from "lucide-react";
 import InviteEntry from "../components/InviteEntry";
 
@@ -385,23 +386,21 @@ export default function SettingsPage(): React.JSX.Element {
 function ExceptionCollectorSection() {
   const [ghInstalled, setGhInstalled] = useState<boolean | null>(null);
   const [scanning, setScanning] = useState(false);
-  const [scanDirs, setScanDirs] = useState("");
-  const [scanInterval, setScanIntervalVal] = useState(5);
-  const [scanResult, setScanResult] = useState<number>(0);
+  const [projects, setProjects] = useState<ProjectInfo[]>([]);
+  const [scanMsg, setScanMsg] = useState("");
 
   useEffect(() => {
     checkGhInstalled().then(setGhInstalled);
-    getScanConfig().then((cfg) => {
-      setScanDirs(cfg.log_dirs.join(", "));
-      setScanIntervalVal(Math.round(cfg.scan_interval_secs / 60));
-    });
+    getProjectList().then(setProjects);
   }, []);
 
   const handleScan = async () => {
     setScanning(true);
     try {
-      await triggerExceptionScan();
-      setScanResult(0);
+      const msg = await triggerExceptionScan();
+      setScanMsg(msg);
+      // Refresh project list after scan
+      getProjectList().then(setProjects);
     } finally {
       setScanning(false);
     }
@@ -442,32 +441,38 @@ function ExceptionCollectorSection() {
         </p>
       )}
 
-      {/* scan config */}
-      <div className="space-y-3">
-        <div>
-          <label className="text-xs text-slate-400 block mb-1">扫描目录</label>
-          <input
-            type="text"
-            value={scanDirs}
-            onChange={(e) => setScanDirs(e.target.value)}
-            placeholder="输入异常数据库目录路径"
-            className="w-full rounded-md bg-slate-800 border border-slate-600 px-3 py-2 text-sm text-white placeholder-slate-500"
-          />
+      {/* project list */}
+      {projects.length > 0 && (
+        <div className="space-y-2 mb-4">
+          {projects.map((p) => (
+            <div
+              key={p.component}
+              className="flex items-center gap-3 rounded-md bg-slate-800/50 px-3 py-2"
+            >
+              <div className="flex-1 min-w-0">
+                <div className="text-sm text-slate-200 truncate">{p.component}</div>
+                <a
+                  href={`https://github.com/${p.github_repo}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-xs text-slate-500 hover:text-brand-400 truncate block"
+                >
+                  {p.github_repo}
+                </a>
+              </div>
+              <div className="flex items-center gap-3 text-xs text-slate-400 shrink-0">
+                {p.pending > 0 && (
+                  <span className="text-yellow-400">{p.pending} 待上报</span>
+                )}
+                {p.pending === 0 && <span className="text-green-400/60">已同步</span>}
+              </div>
+            </div>
+          ))}
         </div>
-        <div>
-          <label className="text-xs text-slate-400 block mb-1">扫描间隔（分钟）</label>
-          <input
-            type="number"
-            value={scanInterval}
-            min={1}
-            onChange={(e) => setScanIntervalVal(Number(e.target.value))}
-            className="w-24 rounded-md bg-slate-800 border border-slate-600 px-3 py-2 text-sm text-white"
-          />
-        </div>
-      </div>
+      )}
 
-      {/* scan button + result */}
-      <div className="flex items-center gap-3 mt-4">
+      {/* scan button */}
+      <div className="flex items-center gap-3">
         <button
           onClick={handleScan}
           disabled={scanning}
@@ -475,8 +480,8 @@ function ExceptionCollectorSection() {
         >
           {scanning ? "扫描中..." : "手动扫描"}
         </button>
-        {scanResult > 0 && (
-          <span className="text-xs text-green-400">发现 {scanResult} 条异常</span>
+        {scanMsg && (
+          <span className="text-xs text-slate-400">{scanMsg}</span>
         )}
       </div>
     </div>

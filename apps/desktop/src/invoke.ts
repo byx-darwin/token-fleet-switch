@@ -871,25 +871,18 @@ export async function checkGhInstalled(): Promise<boolean> {
   return invoke<boolean>("check_gh_installed");
 }
 
-/** Scan configuration for the exception collector. */
-export interface ScanConfig {
-  log_dirs: string[];
-  scan_interval_secs: number;
+/** Info for a monitored component. */
+export interface ProjectInfo {
+  component: string;
+  github_repo: string;
+  total_collected: number;
+  total_reported: number;
+  pending: number;
 }
 
-/** Get current exception collector scan configuration. */
-export async function getScanConfig(): Promise<ScanConfig> {
-  return invoke<ScanConfig>("get_scan_config");
-}
-
-/** Set log directories to scan. */
-export async function setLogDirs(dirs: string[]): Promise<void> {
-  return invoke<void>("set_log_dirs", { dirs });
-}
-
-/** Set scan interval in seconds (min 30). */
-export async function setScanInterval(secs: number): Promise<void> {
-  return invoke<void>("set_scan_interval", { secs });
+/** Get the list of all TokenFleet components with GitHub repos and stats. */
+export async function getProjectList(): Promise<ProjectInfo[]> {
+  return invoke<ProjectInfo[]>("get_project_list");
 }
 
 /** Manually trigger an exception scan + report cycle. */

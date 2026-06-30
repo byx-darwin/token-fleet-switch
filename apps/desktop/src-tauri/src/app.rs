@@ -374,9 +374,7 @@ pub fn run() {
             commands::version::skip_update_version,
             // Exception Collector
             commands::exception::check_gh_installed,
-            commands::exception::get_scan_config,
-            commands::exception::set_log_dirs,
-            commands::exception::set_scan_interval,
+            commands::exception::get_project_list,
             commands::exception::trigger_exception_scan,
         ])
         .run(tauri::generate_context!())

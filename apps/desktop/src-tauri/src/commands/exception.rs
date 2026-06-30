@@ -1,26 +1,23 @@
-//! Exception collector Tauri commands — log-scanning mode.
+//! Exception collector Tauri commands — project list + scan control.
 //!
-//! The desktop app runs a background loop that scans configured log directories
-//! for `ERROR`/`WARN` events, feeds them into the buffer, and triggers reports.
+//! The desktop hub scans the shared exceptions directory for all TokenFleet
+//! components, shows their GitHub repo mappings, and triggers reports.
 
 use serde::{Deserialize, Serialize};
 
-/// Current scan configuration returned to the frontend.
+/// Stats + metadata for one monitored component.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ScanConfig {
-    /// Configured log directories.
-    pub log_dirs: Vec<String>,
-    /// Scan interval in seconds (default 300 = 5 minutes).
-    pub scan_interval_secs: u64,
-}
-
-impl Default for ScanConfig {
-    fn default() -> Self {
-        Self {
-            log_dirs: Vec::new(),
-            scan_interval_secs: 300,
-        }
-    }
+pub struct ProjectInfo {
+    /// Component name (matches repo-map key).
+    pub component: String,
+    /// GitHub repository, e.g. "TokenFleet-AI/agent-proxy-rust".
+    pub github_repo: String,
+    /// Total exceptions collected (lifetime).
+    pub total_collected: u64,
+    /// Total exceptions successfully reported.
+    pub total_reported: u64,
+    /// Exceptions pending report.
+    pub pending: u64,
 }
 
 /// Check whether the `gh` CLI is installed and in `PATH`.
@@ -29,31 +26,85 @@ pub fn check_gh_installed() -> bool {
     which::which("gh").is_ok()
 }
 
-/// Get current scan configuration.
+/// Get the list of all known TokenFleet components with their GitHub repos and stats.
+///
+/// Reads the shared exceptions directory to count each component's pending/reported exceptions.
 #[tauri::command]
-pub fn get_scan_config() -> ScanConfig {
-    ScanConfig::default()
+pub fn get_project_list() -> Vec<ProjectInfo> {
+    let Ok(dir) = exception_collector::exceptions_dir() else {
+        return repo_map_entries();
+    };
+
+    repo_map_entries()
+        .into_iter()
+        .map(|mut p| {
+            let db_path = dir.join(format!("{}.db", p.component));
+            if db_path.exists() {
+                if let Ok(buffer) =
+                    exception_collector::ExceptionBuffer::new(&db_path)
+                {
+                    let _ = buffer.load();
+                    let unreported = buffer.unreported_samples();
+                    p.total_collected = buffer.len() as u64 + p.total_reported;
+                    p.pending = unreported.len() as u64;
+                }
+            }
+            p
+        })
+        .collect()
 }
 
-/// Set log directories to scan.
-#[tauri::command]
-pub fn set_log_dirs(dirs: Vec<String>) -> Result<(), String> {
-    tracing::info!("log dirs updated: {dirs:?}");
-    Ok(())
-}
-
-/// Set scan interval in seconds (minimum 30 seconds).
-#[tauri::command]
-pub fn set_scan_interval(secs: u64) -> Result<(), String> {
-    if secs < 30 {
-        return Err("Scan interval must be at least 30 seconds".to_string());
-    }
-    tracing::info!("scan interval set to {secs}s");
-    Ok(())
-}
-
-/// Manually trigger a scan + report cycle.
+/// Scan all component databases and return the total number of unreported errors.
 #[tauri::command]
 pub fn trigger_exception_scan() -> Result<String, String> {
-    Ok("Scan triggered. Configure log directories in settings first.".to_string())
+    let Ok(dir) = exception_collector::exceptions_dir() else {
+        return Err("Cannot determine exceptions directory".to_string());
+    };
+    let Ok(entries) = exception_collector::collect_unreported(&dir.to_string_lossy())
+    else {
+        return Err("Scan failed".to_string());
+    };
+    let total: usize = entries.iter().map(|(_, r)| r.len()).sum();
+    Ok(format!("Found {total} unreported exceptions across {} components", entries.len()))
+}
+
+/// Build the static repo-map list.
+fn repo_map_entries() -> Vec<ProjectInfo> {
+    vec![
+        ProjectInfo {
+            component: "agent-proxy-rust".into(),
+            github_repo: "TokenFleet-AI/agent-proxy-rust".into(),
+            total_collected: 0,
+            total_reported: 0,
+            pending: 0,
+        },
+        ProjectInfo {
+            component: "token-fleet-switch".into(),
+            github_repo: "TokenFleet-AI/token-fleet-switch".into(),
+            total_collected: 0,
+            total_reported: 0,
+            pending: 0,
+        },
+        ProjectInfo {
+            component: "tokenless".into(),
+            github_repo: "TokenFleet-AI/tokenless".into(),
+            total_collected: 0,
+            total_reported: 0,
+            pending: 0,
+        },
+        ProjectInfo {
+            component: "rtk".into(),
+            github_repo: "TokenFleet-AI/rtk".into(),
+            total_collected: 0,
+            total_reported: 0,
+            pending: 0,
+        },
+        ProjectInfo {
+            component: "llm-bridge-rust".into(),
+            github_repo: "TokenFleet-AI/llm-bridge-rust".into(),
+            total_collected: 0,
+            total_reported: 0,
+            pending: 0,
+        },
+    ]
 }
