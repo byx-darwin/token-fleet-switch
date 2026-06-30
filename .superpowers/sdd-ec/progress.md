@@ -6,10 +6,10 @@
 |---|---|---|---|---|
 | 1. 创建 Issue | ✅ complete | — | — | Issue #1 created |
 | 2. 同步 Issue 状态 | | | | |
-| 3. Crate 骨架 + 数据模型 | | | | |
-| 4. Signature 签名计算 | | | | |
-| 5. Normalize 消息脱敏 | | | | |
-| 6. Buffer 持久化缓冲 | | | | |
+| 3. Crate 骨架 + 数据模型 | ✅ complete | 3f872ea | 9fb9f7d | Approved (1 important fix: check_available) |
+| 4. Signature 签名计算 | ✅ complete | 9fb9f7d | 36d6f6c | Approved (8 tests, clean clippy) |
+| 5. Normalize 消息脱敏 | ✅ complete | 36d6f6c | bae1aa0 | Approved (6 tests, clean clippy) |
+| 6. Buffer 持久化缓冲 | ✅ complete | bae1aa0 | 91d88c9 | Approved (14 tests, clean clippy) |
 | 7. Config 配置加载 | | | | |
 | 8. Dedup 去重引擎 | | | | |
 | 9. Retry 重试策略 | | | | |

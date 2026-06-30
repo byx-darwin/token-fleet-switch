@@ -24,12 +24,8 @@ Thumbs.db
 # ── Local proxy override (scripts/setup-proxy-mode.sh) ──
 .cargo/config.toml
 
-# ── Ruflo / Claude-flow runtime ──────────────────
-.claude-flow/
-.swarm/
+# ── Claude Code runtime ────────────────────────────
 .claude/
-.mcp.json
-ruvector.db
 .codegraph/
 
 # ── Dev database ────────────────────────────────
@@ -37,3 +33,4 @@ ruvector.db
 
 # ── Logs ─────────────────────────────────────────
 *.log
+.claude/gh-issue/

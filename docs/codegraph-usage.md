@@ -372,8 +372,8 @@ npx @colbymchenry/codegraph
 
 1. 用 CodeGraph 定位要改的模块；
 2. 用 CodeGraph 看调用链和影响面；
-3. 再根据 [SPARC 使用规范](./sparc-usage-guideline.md) 判断任务复杂度；
-4. 如果任务较复杂，再按 [Ruflo Usage](./ruflo-usage.md) 组织多 agent 协作。
+3. 评估任务复杂度和风险等级；
+4. 如果任务较复杂，组织多 agent 协作。
 
 经验法则：首次接入这个模板仓库时，先让 CodeGraph 帮你建立“结构地图”，再开始做改动。
 
@@ -419,21 +419,7 @@ codegraph status
 - 再看是否存在间接依赖；
 - 确认无引用后，再删除或迁移。
 
-## 11. 和 SPARC / Ruflo 的关系
-
-- **CodeGraph**：负责帮助你理解代码关系和影响面；
-- **SPARC**：负责告诉你该用什么协作模式处理这个任务；
-- **Ruflo**：负责把多 agent 的分工与编排真正跑起来。
-
-可以这样理解：
-
-- CodeGraph 解决“看清代码”；
-- SPARC 解决“怎么组织任务”；
-- Ruflo 解决“怎么执行编排”。
-
-例如，一个跨模块重构任务可以先用 CodeGraph 判断影响面，再按 [SPARC 使用规范](./sparc-usage-guideline.md) 决定是否属于高风险任务，最后用 [Ruflo Usage](./ruflo-usage.md) 所描述的编排方式推进实现、测试和评审。
-
-## 12. 常见误区
+## 11. 常见误区
 
 - **误区 1：图上能连起来，就说明真实运行一定会经过。**
   静态关系不等于真实运行路径，尤其在动态分发、配置切换、条件编译场景下更要小心。
@@ -458,8 +444,6 @@ codegraph status
 
 ## 导航
 
-- 相关文档：[SPARC 使用规范](./sparc-usage-guideline.md)
-- 相关文档：[Ruflo Usage](./ruflo-usage.md)
 - 返回：[Documentation Index](./index.md)
 
 Owner: baoyx · 版本：v1.0 · 生效日期：2026-05-21 · 最后更新：2026-05-21

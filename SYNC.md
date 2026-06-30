@@ -9,7 +9,7 @@ This project is derived from [rust-gui-template](https://github.com/byx-darwin/r
 - `deny.toml`, `.pre-commit-config.yaml`
 - `_typos.toml`, `.tokeignore`, `.gitignore`
 - `.env.example`, `LICENSE.md`, `SECURITY.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`
-- `docs/pre-commit-usage.md`, `docs/tdd.md`
+- `docs/pre-commit-usage.md`
 
 ## Divergent files (token-fleet-switch specific)
 
@@ -20,7 +20,7 @@ This project is derived from [rust-gui-template](https://github.com/byx-darwin/r
 - `crates/keychain/` — OS keychain abstraction (macOS/Windows/Linux)
 - `crates/storage/` — SQLite repository implementations
 - `crates/agent-config/` — agent environment check and Claude config management
-- `docs/` — additional docs (ruflo-usage, codegraph-usage, sparc-usage, prompt-library, search, high-risk-task)
+- `docs/` — additional docs (codegraph-usage, prompt-library, search, high-risk-task)
 - `specs/` — product and technical specifications
 - `CLAUDE.md`, `README.md`, `cargo-generate.toml`
 

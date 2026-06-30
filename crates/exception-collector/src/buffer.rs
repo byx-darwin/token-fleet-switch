@@ -4,6 +4,9 @@
 //! [`DashMap`](dashmap::DashMap) for fast writes and syncs them to `SQLite`
 //! for durability across restarts.
 
+// Suppress dead_code warnings for items used by later tasks (dedup, pipeline, collector).
+#![allow(dead_code, reason = "items consumed by later tasks")]
+
 use std::{path::Path, sync::Arc};
 
 use chrono::{DateTime, TimeZone, Utc};

@@ -1,4 +1,4 @@
-<!-- Issue: #N -->
+<!-- Issue: #1 -->
 
 # Exception Collector 实现计划
 
@@ -8,7 +8,7 @@
 
 **Architecture:** 新增 `crates/exception-collector/` 独立 crate，包含 12 个模块（signature → normalize → config → buffer → dedup → retry → reporter → llm → pipeline → collector），通过 `install()` 一行接入。LLM 调用复用现有 Channel 体系。桌面端在 Settings 页新增「共建计划」区块。跨项目（agent-proxy-rust、tokenless、rtk、llm-bridge-rust）各自集成。
 
-**Tech Stack:** Rust 2024, Tokio, DashMap, rusqlite (via storage-sqlite), tracing, serde, sha2, thiserror, typed-builder
+**Tech Stack:** Rust 2024, Tokio, DashMap, rusqlite（自行管理 SQLite，不复用 storage-sqlite），tracing, serde, sha2, thiserror, typed-builder, which
 
 ## Global Constraints
 
@@ -63,8 +63,8 @@ crates/exception-collector/
 │   └── retry.rs
 
 修改文件:
-Cargo.toml                              # workspace members 添加 exception-collector
-crates/storage-sqlite/Cargo.toml        # 如需暴露连接池
+Cargo.toml                              # workspace 已用 crates/* 通配，无需额外注册
+（本仓库无 storage-sqlite crate；exception-collector 自行管理 rusqlite） |
 apps/desktop/src-tauri/Cargo.toml       # 添加 exception-collector 依赖
 apps/desktop/src-tauri/src/lib.rs       # 新增 Tauri commands (check_gh_installed 等)
 apps/desktop/src/pages/SettingsPage.tsx  # 新增「共建计划」区块
@@ -126,7 +126,7 @@ echo "✅ Issue #$(cat .claude/gh-issue/current-issue.txt) 已标记为 in-progr
 
 - [ ] **Step 1: 创建 crate 目录结构和 Cargo.toml**
 
-在 `Cargo.toml` 中声明依赖：`tokio`, `dashmap`, `serde`, `serde_json`, `sha2`, `thiserror`, `tracing`, `chrono`, `uuid`, `async-trait`。workspace 依赖 `core` 和 `storage-sqlite`（path）。
+在 `Cargo.toml` 中声明依赖：`tokio`, `dashmap`, `serde`, `serde_json`, `sha2`, `thiserror`, `tracing`, `chrono`, `uuid`, `async-trait`, `which`, `rusqlite`（自带 bundled feature）。workspace 依赖 `token-fleet-switch-core`（path）。
 
 - [ ] **Step 2: 定义 ExceptionRecord、ExceptionKind、AggregatedException**
 
@@ -230,7 +230,7 @@ pub struct ExceptionBuffer {
 
 **Description:** 实现 `repo-map.toml` 解析 + `CollectorConfig::from_file()`。
 
-**Dependencies:** Task 3（CollectorConfig 数据模型），可与 Task 4-6 并行
+**Dependencies:** Task 3（CollectorConfig 数据模型），可与 Task 4-6 并行。注意：sha2 和 which 在 exception-collector 的 Cargo.toml 中单独声明，不在 workspace 级别。
 
 - [ ] **Step 1: 创建 `crates/exception-collector/repo-map.toml`**
 

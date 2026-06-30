@@ -35,8 +35,8 @@ crates/exception-collector/
 
 ```
 exception-collector
-  ├── core           (Error types, AgentType 等基础类型)
-  ├── storage-sqlite  (复用 SQLite 连接存异常缓冲)
+  ├── token-fleet-switch-core  (Error types, AgentType 等基础类型)
+  ├── rusqlite（自带 bundled，自行管理 SQLite 连接）
   └── 各组件通过 install() 集成
 ```
 

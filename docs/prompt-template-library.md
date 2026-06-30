@@ -20,15 +20,7 @@ Owner: baoyx · 版本：v1.0 · 生效日期：2026-05-21
 主入口 Agent 不要直接包办全部实现。
 ```
 
-## 3. 多智能体 TDD 模板
-
-```text
-使用 orchestrator 执行这个 TDD 任务：[任务]
-按 tester → coder → reviewer 顺序推进。
-没有 failing tests 不得进入实现，没有 review clear 不得结束。
-```
-
-## 4. 强制多智能体模板
+## 3. 强制多智能体模板
 
 ```text
 使用 swarm-coordinator 接管这个高风险任务：[任务]
@@ -36,7 +28,7 @@ Owner: baoyx · 版本：v1.0 · 生效日期：2026-05-21
 重点关注影响面、测试覆盖、回归风险和最终审查。
 ```
 
-## 5. 补测试模板
+## 4. 补测试模板
 
 ```text
 使用 tester 为这个任务补测试：[任务]
@@ -47,8 +39,6 @@ Owner: baoyx · 版本：v1.0 · 生效日期：2026-05-21
 
 ## 导航
 
-- 上一篇：[SPARC 使用规范](./sparc-usage-guideline.md)
-- 下一篇：[TDD 规范](./tdd-guideline.md)
 - 返回：[Documentation Index](./index.md)
 
 Owner: baoyx · 版本：v1.0 · 生效日期：2026-05-21 · 最后更新：2026-05-21

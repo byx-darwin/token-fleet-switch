@@ -1,0 +1,12 @@
+{
+  "id": "session-1779972912456",
+  "startedAt": "2026-05-28T12:55:12.456Z",
+  "cwd": "/Users/byx/Documents/workspace/github.com/TokenFleet-AI/token-fleet-switch/apps/desktop",
+  "context": {},
+  "metrics": {
+    "edits": 278,
+    "commands": 0,
+    "tasks": 0,
+    "errors": 0
+  }
+}

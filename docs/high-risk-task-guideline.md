@@ -30,8 +30,8 @@ Owner: baoyx · 版本：v1.0 · 生效日期：2026-05-21
 
 ## 导航
 
-- 上一篇：[TDD 规范](./tdd-guideline.md)
+- 上一篇：[提示词模板库](./prompt-template-library.md)
 - 下一篇：[文档搜索索引](./search.md)
-- 返回：[SPARC 使用规范](./sparc-usage-guideline.md)
+- 返回：[Documentation Index](./index.md)
 
 Owner: baoyx · 版本：v1.0 · 生效日期：2026-05-21 · 最后更新：2026-05-21

@@ -21,18 +21,15 @@
 #![warn(missing_docs, missing_debug_implementations)]
 
 mod buffer;
+mod config;
 mod normalize;
 mod signature;
 
-use std::{
-    collections::HashMap,
-    fmt,
-    path::{Path, PathBuf},
-    time::Duration,
-};
+use std::{fmt, path::PathBuf};
 
 use async_trait::async_trait;
-pub use buffer::{BufferError, BufferResult, ExceptionBuffer};
+pub use buffer::ExceptionBuffer;
+pub use config::CollectorConfig;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 pub use signature::compute_signature;
@@ -229,82 +226,6 @@ pub enum BatchStatus {
     },
 }
 
-// ── CollectorConfig ───────────────────────────────────────────────────────
-
-/// repo-map.toml 文件解析结构。
-#[derive(Debug, Deserialize)]
-struct RepoMapConfig {
-    /// 组件名 → GitHub 仓库映射。
-    components: HashMap<String, String>,
-}
-
-/// 收集器配置。
-///
-/// 控制触发条件、重试策略和组件仓库映射。
-/// 未显式配置的字段使用默认值。
-#[derive(Debug, Clone)]
-pub struct CollectorConfig {
-    /// 每日触发小时（UTC），默认 2（即 UTC 02:00）。
-    pub daily_trigger_hour: u8,
-    /// 不同签名数量阈值，达到后触发上报，默认 20。
-    pub distinct_count_threshold: u32,
-    /// 上报成功后的冷却时间。
-    pub cooldown_duration: Duration,
-    /// 最大重试次数，默认 3。
-    pub max_retries: u32,
-    /// 重试基础延迟（指数退避），默认 5 分钟。
-    pub retry_base_delay: Duration,
-    /// 组件名 → GitHub 仓库（`owner/repo`）映射。
-    pub repo_map: HashMap<String, String>,
-}
-
-impl Default for CollectorConfig {
-    fn default() -> Self {
-        Self {
-            daily_trigger_hour: 2,
-            distinct_count_threshold: 20,
-            cooldown_duration: Duration::from_hours(1),
-            max_retries: 3,
-            retry_base_delay: Duration::from_mins(5),
-            repo_map: HashMap::new(),
-        }
-    }
-}
-
-impl CollectorConfig {
-    /// 创建使用默认值的配置。
-    #[must_use]
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// 从 `repo-map.toml` 文件加载配置。
-    ///
-    /// 文件中只包含 `[components]` 仓库映射表，其余字段使用默认值。
-    ///
-    /// # Errors
-    ///
-    /// 返回 `CollectorError::Io` 当文件不存在或读取失败。
-    /// 返回 `CollectorError::TomlParse` 当 TOML 格式不合法。
-    #[allow(clippy::disallowed_methods, reason = "同步初始化函数，非 async 上下文")]
-    pub fn from_file(path: impl AsRef<Path>) -> Result<Self, CollectorError> {
-        let path = path.as_ref();
-        let content = std::fs::read_to_string(path).map_err(|source| CollectorError::Io {
-            source,
-            path: path.to_path_buf(),
-        })?;
-        let config: RepoMapConfig =
-            toml::from_str(&content).map_err(|source| CollectorError::TomlParse {
-                source,
-                path: path.to_path_buf(),
-            })?;
-        Ok(Self {
-            repo_map: config.components,
-            ..Default::default()
-        })
-    }
-}
-
 // ── Error Types ───────────────────────────────────────────────────────────
 
 /// 收集器错误类型。
@@ -411,6 +332,7 @@ pub trait ExceptionReporter: Send + Sync {
 )]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     // -- ExceptionKind --
 
@@ -850,7 +772,7 @@ mod tests {
 
     #[test]
     fn test_collector_error_should_display_toml_parse_error() {
-        let toml_err = toml::from_str::<RepoMapConfig>("bad").expect_err("should fail to parse");
+        let toml_err = toml::from_str::<toml::Table>("bad").expect_err("should fail to parse");
         let err = CollectorError::TomlParse {
             source: toml_err,
             path: PathBuf::from("/foo/bar.toml"),
