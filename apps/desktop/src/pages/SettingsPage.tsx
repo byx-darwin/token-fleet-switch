@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import i18n from "../i18n";
-import { getSetting, setSetting, pruneCostRecords, testAiConnection, listModels, getProxyAuthToken, getProxyStatus, getCurrentAppVersion, checkAppUpdate, installAppUpdate, skipUpdateVersion } from "../invoke";
+import { getSetting, setSetting, pruneCostRecords, testAiConnection, listModels, getProxyAuthToken, getProxyStatus, getCurrentAppVersion, checkAppUpdate, installAppUpdate, skipUpdateVersion, checkGhInstalled, getScanConfig, triggerExceptionScan } from "../invoke";
 import { Trash2, Wifi, Loader2 } from "lucide-react";
 import InviteEntry from "../components/InviteEntry";
 
@@ -373,6 +373,111 @@ export default function SettingsPage(): React.JSX.Element {
             <p className="text-xs text-green-400 text-center">{t("settings.upToDate", "You're up to date!")}</p>
           )}
         </div>
+
+        {/* ── Exception Collector / 共建计划 ── */}
+        <ExceptionCollectorSection />
+      </div>
+    </div>
+  );
+}
+
+/** Exception collector — "共建计划" settings block. */
+function ExceptionCollectorSection() {
+  const [ghInstalled, setGhInstalled] = useState<boolean | null>(null);
+  const [scanning, setScanning] = useState(false);
+  const [scanDirs, setScanDirs] = useState("");
+  const [scanInterval, setScanIntervalVal] = useState(5);
+  const [scanResult, setScanResult] = useState<number>(0);
+
+  useEffect(() => {
+    checkGhInstalled().then(setGhInstalled);
+    getScanConfig().then((cfg) => {
+      setScanDirs(cfg.log_dirs.join(", "));
+      setScanIntervalVal(Math.round(cfg.scan_interval_secs / 60));
+    });
+  }, []);
+
+  const handleScan = async () => {
+    setScanning(true);
+    try {
+      await triggerExceptionScan();
+      setScanResult(0);
+    } finally {
+      setScanning(false);
+    }
+  };
+
+  return (
+    <div className="rounded-xl border border-slate-700/50 bg-slate-900/70 backdrop-blur-sm p-6">
+      <h3 className="text-sm font-semibold text-white mb-1">共建计划</h3>
+      <p className="text-xs text-slate-400 mb-4">
+        参与共建计划，自动收集异常并提交到 GitHub Issue
+      </p>
+
+      {/* gh status */}
+      <div className="flex items-center gap-3 mb-4">
+        <div
+          className={`h-3 w-3 rounded-full ${
+            ghInstalled === null ? "bg-slate-500" : ghInstalled ? "bg-green-400" : "bg-yellow-400"
+          }`}
+        />
+        <span className="text-sm text-slate-300">
+          {ghInstalled === null
+            ? "检测中..."
+            : ghInstalled
+              ? "gh CLI 已安装 · 共建已激活"
+              : "gh CLI 未安装"}
+        </span>
+        <button
+          onClick={() => checkGhInstalled().then(setGhInstalled)}
+          className="ml-auto rounded-md bg-slate-700 px-3 py-1 text-xs text-slate-300 hover:bg-slate-600"
+        >
+          重新检测
+        </button>
+      </div>
+
+      {!ghInstalled && ghInstalled !== null && (
+        <p className="text-xs text-yellow-400/80 mb-4">
+          安装 gh CLI 并登录后，异常将自动分析并创建 GitHub Issue。
+        </p>
+      )}
+
+      {/* scan config */}
+      <div className="space-y-3">
+        <div>
+          <label className="text-xs text-slate-400 block mb-1">扫描目录</label>
+          <input
+            type="text"
+            value={scanDirs}
+            onChange={(e) => setScanDirs(e.target.value)}
+            placeholder="输入异常数据库目录路径"
+            className="w-full rounded-md bg-slate-800 border border-slate-600 px-3 py-2 text-sm text-white placeholder-slate-500"
+          />
+        </div>
+        <div>
+          <label className="text-xs text-slate-400 block mb-1">扫描间隔（分钟）</label>
+          <input
+            type="number"
+            value={scanInterval}
+            min={1}
+            onChange={(e) => setScanIntervalVal(Number(e.target.value))}
+            className="w-24 rounded-md bg-slate-800 border border-slate-600 px-3 py-2 text-sm text-white"
+          />
+        </div>
+      </div>
+
+      {/* scan button + result */}
+      <div className="flex items-center gap-3 mt-4">
+        <button
+          onClick={handleScan}
+          disabled={scanning}
+          className="rounded-md bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-500 disabled:opacity-50"
+        >
+          {scanning ? "扫描中..." : "手动扫描"}
+        </button>
+        {scanResult > 0 && (
+          <span className="text-xs text-green-400">发现 {scanResult} 条异常</span>
+        )}
       </div>
     </div>
   );

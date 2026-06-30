@@ -863,3 +863,36 @@ export async function installAppUpdate(): Promise<void> {
 export async function skipUpdateVersion(version: string): Promise<void> {
   return invoke<void>("skip_update_version", { version });
 }
+
+// ── Exception Collector ──────────────────────────────────────────────
+
+/** Check whether the `gh` CLI is installed. */
+export async function checkGhInstalled(): Promise<boolean> {
+  return invoke<boolean>("check_gh_installed");
+}
+
+/** Scan configuration for the exception collector. */
+export interface ScanConfig {
+  log_dirs: string[];
+  scan_interval_secs: number;
+}
+
+/** Get current exception collector scan configuration. */
+export async function getScanConfig(): Promise<ScanConfig> {
+  return invoke<ScanConfig>("get_scan_config");
+}
+
+/** Set log directories to scan. */
+export async function setLogDirs(dirs: string[]): Promise<void> {
+  return invoke<void>("set_log_dirs", { dirs });
+}
+
+/** Set scan interval in seconds (min 30). */
+export async function setScanInterval(secs: number): Promise<void> {
+  return invoke<void>("set_scan_interval", { secs });
+}
+
+/** Manually trigger an exception scan + report cycle. */
+export async function triggerExceptionScan(): Promise<string> {
+  return invoke<string>("trigger_exception_scan");
+}
