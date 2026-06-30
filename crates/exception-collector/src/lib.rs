@@ -21,6 +21,8 @@
 #![warn(missing_docs, missing_debug_implementations)]
 
 mod buffer;
+#[cfg(feature = "http-llm")]
+mod channel;
 mod collector;
 mod config;
 mod dedup;
@@ -35,11 +37,17 @@ use std::{fmt, path::PathBuf};
 
 use async_trait::async_trait;
 pub use buffer::{ExceptionBuffer, exceptions_dir};
+#[cfg(feature = "http-llm")]
+pub use channel::HttpLlmChannel;
 use chrono::{DateTime, Utc};
 pub use collector::{collect_result_err, collect_unreported};
 pub use config::CollectorConfig;
 pub use dedup::DedupEngine;
-pub use llm::{ClassificationAction, ClassificationResult, ExistingIssueData, LlmChannel, LlmClassifier};
+#[cfg(feature = "http-llm")]
+pub use llm::default_classifier;
+pub use llm::{
+    ClassificationAction, ClassificationResult, ExistingIssueData, LlmChannel, LlmClassifier,
+};
 pub use pipeline::PipelineRunner;
 pub use reporter::{CustomPlatformReporter, GitHubReporter};
 pub use retry::{RetryPolicy, with_retry};

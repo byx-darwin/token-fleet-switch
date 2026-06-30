@@ -27,9 +27,15 @@ regex = "1"
 which.workspace = true
 dirs.workspace = true
 ureq.workspace = true
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"], optional = true }
 
 [dev-dependencies]
 tempfile.workspace = true
+
+[features]
+default = []
+http-llm = ["dep:reqwest"]
+testing = []
 
 [lints]
 workspace = true

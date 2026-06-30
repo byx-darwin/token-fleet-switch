@@ -145,13 +145,22 @@ impl LlmClassifier {
         // Try parsing, retry once on failure
         let Ok(results) = parse_llm_response(&text) else {
             let retry = self.channel.send(&system_prompt, &user_prompt).await?;
-            return parse_llm_response(&retry)
-                .map_err(|_| CollectorError::Reporter {
-                    reason: "LLM response not valid JSON after retry".to_string(),
-                });
+            return parse_llm_response(&retry).map_err(|_| CollectorError::Reporter {
+                reason: "LLM response not valid JSON after retry".to_string(),
+            });
         };
         Ok(results)
     }
+}
+
+/// Create an `LlmClassifier` using the default HTTP channel (from env vars).
+///
+/// Requires the `http-llm` feature.
+#[cfg(feature = "http-llm")]
+#[must_use]
+pub fn default_classifier() -> LlmClassifier {
+    use crate::channel::HttpLlmChannel;
+    LlmClassifier::new(Arc::new(HttpLlmChannel::from_env()))
 }
 
 /// Data about an existing open GitHub issue (for dedup comparison).
@@ -184,10 +193,7 @@ fn build_system_prompt() -> String {
     SYSTEM_PROMPT.to_string()
 }
 
-fn build_user_prompt(
-    records: &[ExceptionRecord],
-    existing_issues: &[ExistingIssueData],
-) -> String {
+fn build_user_prompt(records: &[ExceptionRecord], existing_issues: &[ExistingIssueData]) -> String {
     let exceptions: Vec<ExceptionInput> = records
         .iter()
         .map(|r| ExceptionInput {
@@ -317,15 +323,11 @@ mod tests {
     }
 
     fn duplicate_response(sig: &str, issue: u32) -> String {
-        format!(
-            r#"[{{"signature":"{sig}","action":{{"issue_number":{issue}}}}}]"#
-        )
+        format!(r#"[{{"signature":"{sig}","action":{{"issue_number":{issue}}}}}]"#)
     }
 
     fn new_issue_response(sig: &str) -> String {
-        format!(
-            r#"[{{"signature":"{sig}","action":{{"title":"Test Issue","body":"Test body"}}}}]"#
-        )
+        format!(r#"[{{"signature":"{sig}","action":{{"title":"Test Issue","body":"Test body"}}}}]"#)
     }
 
     #[test]
@@ -345,7 +347,9 @@ mod tests {
         }];
 
         let rt = tokio::runtime::Runtime::new().unwrap();
-        let results = rt.block_on(classifier.classify_batch(&records, &existing)).unwrap();
+        let results = rt
+            .block_on(classifier.classify_batch(&records, &existing))
+            .unwrap();
 
         assert_eq!(results.len(), 1);
         assert_eq!(results[0].signature, "abc123");
