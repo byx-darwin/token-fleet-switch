@@ -20,6 +20,11 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs, missing_debug_implementations)]
 
+mod normalize;
+mod signature;
+
+pub use signature::compute_signature;
+
 use std::collections::HashMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
