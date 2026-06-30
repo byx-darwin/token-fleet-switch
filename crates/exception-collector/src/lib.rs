@@ -23,6 +23,7 @@
 mod buffer;
 mod config;
 mod dedup;
+mod llm;
 mod normalize;
 mod reporter;
 mod retry;
@@ -35,6 +36,7 @@ pub use buffer::ExceptionBuffer;
 use chrono::{DateTime, Utc};
 pub use config::CollectorConfig;
 pub use dedup::DedupEngine;
+pub use llm::{ClassificationAction, ClassificationResult, ExistingIssueData, LlmChannel, LlmClassifier};
 pub use reporter::{CustomPlatformReporter, GitHubReporter};
 pub use retry::{RetryPolicy, with_retry};
 use serde::{Deserialize, Serialize};
