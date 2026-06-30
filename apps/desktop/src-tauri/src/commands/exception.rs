@@ -44,9 +44,11 @@ pub fn get_project_list() -> Vec<ProjectInfo> {
                     exception_collector::ExceptionBuffer::new(&db_path)
                 {
                     let _ = buffer.load();
-                    let unreported = buffer.unreported_samples();
-                    p.total_collected = buffer.len() as u64 + p.total_reported;
-                    p.pending = unreported.len() as u64;
+                    let pending = buffer.unreported_samples().len() as u64;
+                    let total = buffer.len() as u64;
+                    p.total_collected = total;
+                    p.total_reported = total.saturating_sub(pending);
+                    p.pending = pending;
                 }
             }
             p

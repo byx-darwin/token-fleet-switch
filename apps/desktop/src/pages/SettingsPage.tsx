@@ -460,11 +460,18 @@ function ExceptionCollectorSection() {
                   {p.github_repo}
                 </a>
               </div>
-              <div className="flex items-center gap-3 text-xs text-slate-400 shrink-0">
-                {p.pending > 0 && (
-                  <span className="text-yellow-400">{p.pending} 待上报</span>
+              <div className="flex items-center gap-3 text-xs shrink-0">
+                {p.total_collected > 0 ? (
+                  <>
+                    <span className="text-slate-500">{p.total_collected} 总计</span>
+                    <span className="text-green-400/80">{p.total_reported} 已上报</span>
+                    {p.pending > 0 && (
+                      <span className="text-yellow-400">{p.pending} 待上报</span>
+                    )}
+                  </>
+                ) : (
+                  <span className="text-slate-500">暂无数据</span>
                 )}
-                {p.pending === 0 && <span className="text-green-400/60">已同步</span>}
               </div>
             </div>
           ))}
