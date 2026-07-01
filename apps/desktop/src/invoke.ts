@@ -871,6 +871,11 @@ export async function checkGhInstalled(): Promise<boolean> {
   return invoke<boolean>("check_gh_installed");
 }
 
+/** Check whether `gh` CLI is installed AND authenticated (logged in). */
+export async function checkGhAuthenticated(): Promise<boolean> {
+  return invoke<boolean>("check_gh_authenticated");
+}
+
 /** Info for a monitored component. */
 export interface ProjectInfo {
   component: string;

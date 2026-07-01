@@ -26,6 +26,19 @@ pub fn check_gh_installed() -> bool {
     which::which("gh").is_ok()
 }
 
+/// Check whether the `gh` CLI is installed AND authenticated.
+#[tauri::command]
+pub fn check_gh_authenticated() -> bool {
+    which::which("gh").is_ok()
+        && std::process::Command::new("gh")
+            .args(["auth", "status"])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false)
+}
+
 /// Get the list of all known TokenFleet components with their GitHub repos and stats.
 ///
 /// Reads the shared exceptions directory to count each component's pending/reported exceptions.

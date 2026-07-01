@@ -445,6 +445,7 @@ pub fn run() {
             commands::version::skip_update_version,
             // Exception Collector
             commands::exception::check_gh_installed,
+            commands::exception::check_gh_authenticated,
             commands::exception::get_project_list,
             commands::exception::get_scan_config,
             commands::exception::set_scan_interval,

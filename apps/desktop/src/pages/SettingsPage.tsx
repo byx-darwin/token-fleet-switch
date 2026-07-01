@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import i18n from "../i18n";
-import { getSetting, setSetting, pruneCostRecords, testAiConnection, listModels, getProxyAuthToken, getProxyStatus, getCurrentAppVersion, checkAppUpdate, installAppUpdate, skipUpdateVersion, checkGhInstalled, getProjectList, getScanConfig, setScanInterval, setExceptionCollectorEnabled, triggerExceptionScan } from "../invoke";
+import { getSetting, setSetting, pruneCostRecords, testAiConnection, listModels, getProxyAuthToken, getProxyStatus, getCurrentAppVersion, checkAppUpdate, installAppUpdate, skipUpdateVersion, checkGhInstalled, checkGhAuthenticated, getProjectList, getScanConfig, setScanInterval, setExceptionCollectorEnabled, triggerExceptionScan } from "../invoke";
 import type { ProjectInfo } from "../invoke";
 import { Trash2, Wifi, Loader2 } from "lucide-react";
 import InviteEntry from "../components/InviteEntry";
@@ -390,6 +390,7 @@ function ExceptionCollectorSection() {
   const [scanMsg, setScanMsg] = useState("");
   const [scanIntervalMins, setScanIntervalMins] = useState(5);
   const [enabled, setEnabled] = useState(true);
+  const [ghWarning, setGhWarning] = useState(false);
 
   useEffect(() => {
     checkGhInstalled().then(setGhInstalled);
@@ -425,7 +426,16 @@ function ExceptionCollectorSection() {
           {enabled ? "已启用" : "已暂停"}
         </span>
         <button
-          onClick={() => {
+          onClick={async () => {
+            if (!enabled) {
+              // Turning ON: check gh auth first
+              const authenticated = await checkGhAuthenticated();
+              if (!authenticated) {
+                setGhWarning(true);
+                return;
+              }
+              setGhWarning(false);
+            }
             setEnabled(!enabled);
             setExceptionCollectorEnabled(!enabled);
           }}
@@ -440,6 +450,12 @@ function ExceptionCollectorSection() {
           />
         </button>
       </div>
+
+      {ghWarning && (
+        <p className="text-xs text-yellow-400 mb-3 bg-yellow-400/10 rounded-md px-3 py-2">
+          gh CLI 未登录。请先运行 <code className="text-yellow-300 bg-slate-700 px-1 rounded">gh auth login</code> 登录后再启用共建计划。
+        </p>
+      )}
 
       {enabled && (
         <>
