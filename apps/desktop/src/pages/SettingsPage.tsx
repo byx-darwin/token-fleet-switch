@@ -441,7 +441,9 @@ function ExceptionCollectorSection() {
         </button>
       </div>
 
-      {/* gh status */}
+      {enabled && (
+        <>
+          {/* gh status */}
       <div className="flex items-center gap-3 mb-4">
         <div
           className={`h-3 w-3 rounded-full ${
@@ -536,6 +538,8 @@ function ExceptionCollectorSection() {
           <span className="text-xs text-slate-400">{scanMsg}</span>
         )}
       </div>
+        </>
+      )}
     </div>
   );
 }
