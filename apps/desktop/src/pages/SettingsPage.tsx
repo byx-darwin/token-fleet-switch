@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import i18n from "../i18n";
-import { getSetting, setSetting, pruneCostRecords, testAiConnection, listModels, getProxyAuthToken, getProxyStatus, getCurrentAppVersion, checkAppUpdate, installAppUpdate, skipUpdateVersion, checkGhInstalled, getProjectList, getScanConfig, setScanInterval, triggerExceptionScan } from "../invoke";
+import { getSetting, setSetting, pruneCostRecords, testAiConnection, listModels, getProxyAuthToken, getProxyStatus, getCurrentAppVersion, checkAppUpdate, installAppUpdate, skipUpdateVersion, checkGhInstalled, getProjectList, getScanConfig, setScanInterval, setExceptionCollectorEnabled, triggerExceptionScan } from "../invoke";
 import type { ProjectInfo } from "../invoke";
 import { Trash2, Wifi, Loader2 } from "lucide-react";
 import InviteEntry from "../components/InviteEntry";
@@ -389,11 +389,15 @@ function ExceptionCollectorSection() {
   const [projects, setProjects] = useState<ProjectInfo[]>([]);
   const [scanMsg, setScanMsg] = useState("");
   const [scanIntervalMins, setScanIntervalMins] = useState(5);
+  const [enabled, setEnabled] = useState(true);
 
   useEffect(() => {
     checkGhInstalled().then(setGhInstalled);
     getProjectList().then(setProjects);
-    getScanConfig().then((cfg) => setScanIntervalMins(Math.round(cfg.scan_interval_secs / 60)));
+    getScanConfig().then((cfg) => {
+      setScanIntervalMins(Math.round(cfg.scan_interval_secs / 60));
+      setEnabled(cfg.enabled);
+    });
   }, []);
 
   const handleScan = async () => {
@@ -411,9 +415,31 @@ function ExceptionCollectorSection() {
   return (
     <div className="rounded-xl border border-slate-700/50 bg-slate-900/70 backdrop-blur-sm p-6">
       <h3 className="text-sm font-semibold text-white mb-1">共建计划</h3>
-      <p className="text-xs text-slate-400 mb-4">
+      <p className="text-xs text-slate-400 mb-3">
         参与共建计划，自动收集异常并提交到 GitHub Issue
       </p>
+
+      {/* master toggle */}
+      <div className="flex items-center justify-between mb-4 rounded-md bg-slate-800/50 px-3 py-2">
+        <span className="text-sm text-slate-300">
+          {enabled ? "已启用" : "已暂停"}
+        </span>
+        <button
+          onClick={() => {
+            setEnabled(!enabled);
+            setExceptionCollectorEnabled(!enabled);
+          }}
+          className={`relative h-6 w-11 rounded-full transition-colors ${
+            enabled ? "bg-brand-600" : "bg-slate-600"
+          }`}
+        >
+          <span
+            className={`absolute top-0.5 h-5 w-5 rounded-full bg-white transition-transform ${
+              enabled ? "translate-x-5" : "translate-x-0.5"
+            }`}
+          />
+        </button>
+      </div>
 
       {/* gh status */}
       <div className="flex items-center gap-3 mb-4">

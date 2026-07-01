@@ -116,13 +116,18 @@ fn repo_map_entries() -> Vec<ProjectInfo> {
 /// Persistent scan config stored in `~/.tokenfleet-ai/exception-config.toml`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ScanConfig {
+    /// Whether exception collection + reporting is enabled.
+    pub enabled: bool,
     /// Scan interval in seconds.
     pub scan_interval_secs: u64,
 }
 
 impl Default for ScanConfig {
     fn default() -> Self {
-        Self { scan_interval_secs: 300 }
+        Self {
+            enabled: true,
+            scan_interval_secs: 300,
+        }
     }
 }
 
@@ -169,7 +174,17 @@ pub fn set_scan_interval(secs: u64) -> Result<(), String> {
     if secs < 30 {
         return Err("Scan interval must be at least 30 seconds".to_string());
     }
-    let cfg = ScanConfig { scan_interval_secs: secs };
+    let mut cfg = load_scan_config();
+    cfg.scan_interval_secs = secs;
+    save_scan_config(&cfg)?;
+    Ok(())
+}
+
+/// Enable or disable exception collection.
+#[tauri::command]
+pub fn set_exception_collector_enabled(enabled: bool) -> Result<(), String> {
+    let mut cfg = load_scan_config();
+    cfg.enabled = enabled;
     save_scan_config(&cfg)?;
     Ok(())
 }

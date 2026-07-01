@@ -239,9 +239,9 @@ pub fn run() {
                     // Wait for app to stabilize
                     tokio::time::sleep(std::time::Duration::from_secs(10)).await;
 
-                    // Read scan interval from config file (persisted via SettingsPage)
-                    let get_scan_interval = || -> u64 {
-                        crate::commands::exception::load_scan_config().scan_interval_secs
+                    // Read config from file (persisted via SettingsPage)
+                    let get_config = || -> crate::commands::exception::ScanConfig {
+                        crate::commands::exception::load_scan_config()
                     };
 
                     // Shared exceptions directory — all projects write their .db here.
@@ -254,6 +254,11 @@ pub fn run() {
                     let gh_available = which::which("gh").is_ok();
 
                     loop {
+                        let cfg = get_config();
+                        if !cfg.enabled {
+                            tokio::time::sleep(std::time::Duration::from_secs(cfg.scan_interval_secs)).await;
+                            continue;
+                        }
                         if !exceptions_dir.is_empty() {
                             match exception_collector::collect_unreported(&exceptions_dir) {
                                 Ok(entries) => {
@@ -352,7 +357,7 @@ pub fn run() {
                             }
                         }
 
-                        tokio::time::sleep(std::time::Duration::from_secs(get_scan_interval())).await;
+                        tokio::time::sleep(std::time::Duration::from_secs(get_config().scan_interval_secs)).await;
                     }
                 });
             });
@@ -443,6 +448,7 @@ pub fn run() {
             commands::exception::get_project_list,
             commands::exception::get_scan_config,
             commands::exception::set_scan_interval,
+            commands::exception::set_exception_collector_enabled,
             commands::exception::trigger_exception_scan,
         ])
         .run(tauri::generate_context!())
