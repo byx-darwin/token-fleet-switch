@@ -1,0 +1,16 @@
+# ── cargo-release configuration ─────────────────────────────────────────────
+# Usage: make release (step 1) → CI → make release-publish (step 2)
+#
+# Prerequisites:
+#   cargo install cargo-release
+#   cargo login (set CRATES_IO_TOKEN)
+#
+# Workflow: tag → changelog → commit → push → publish to crates.io
+
+consolidate-commits = true
+pre-release-commit-message = "chore: release {{version}}"
+tag-message = "{{version}}"
+tag-prefix = "v"
+enable-all-features = true
+publish = true
+shared-version = true

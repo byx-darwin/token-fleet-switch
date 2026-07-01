@@ -9,6 +9,9 @@ license.workspace = true
 documentation.workspace = true
 repository.workspace = true
 homepage.workspace = true
+readme = "README.md"
+keywords = ["exception", "error-collector", "panic", "github-issue", "tracing"]
+publish = true
 
 [dependencies]
 serde.workspace = true

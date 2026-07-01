@@ -10,6 +10,7 @@ license.workspace = true
 documentation.workspace = true
 repository.workspace = true
 homepage.workspace = true
+publish = false
 
 [dependencies]
 token-fleet-switch-core.workspace = true
