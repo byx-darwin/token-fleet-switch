@@ -141,21 +141,20 @@ export default function RouteTopologySection(): React.JSX.Element {
     const firstRow = displayedRows[0];
     if (!firstRow || firstRow.channels.length === 0) return;
 
-    // If all channels are already failed, restore everything
+    // Channels are already sorted by priority from the API.
+    // We simulate cascading failure by priority order: fail P1, then P2, then P3...
     if (failedChannelIds.length >= firstRow.channels.length) {
+      // All channels failed — restore
       setFailedChannelIds([]);
       return;
     }
 
-    // Find the current primary (healthy, not yet failed)
-    const nextPrimary = firstRow.channels.find(
-      (ch) => ch.enabled && ch.healthStatus === "Healthy" && !failedChannelIds.includes(ch.id),
+    // Fail the next channel in priority order (skip already-failed)
+    const nextToFail = firstRow.channels.find(
+      (ch) => !failedChannelIds.includes(ch.id),
     );
-    if (nextPrimary) {
-      setFailedChannelIds([...failedChannelIds, nextPrimary.id]);
-    } else {
-      // No healthy channel to fail — all are already Unavailable/Degraded, restore
-      setFailedChannelIds([]);
+    if (nextToFail) {
+      setFailedChannelIds([...failedChannelIds, nextToFail.id]);
     }
   }, [displayedRows, failedChannelIds]);
 

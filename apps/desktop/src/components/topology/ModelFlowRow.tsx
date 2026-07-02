@@ -22,12 +22,12 @@ export function ModelFlowRow({
   onChannelClick,
   failedChannelIds,
 }: ModelFlowRowProps): React.JSX.Element {
-  // Determine primary channel (considering simulated failures)
-  const effectiveChannels = channels.map((ch) =>
-    failedChannelIds?.includes(ch.id) ? { ...ch, healthStatus: "Unavailable" as const } : ch,
-  );
-
-  const primary = selectPrimaryChannel(effectiveChannels);
+  // In simulation mode, primary = first channel not in the failed list (by priority)
+  // In normal mode, primary = first enabled+Healthy channel
+  const simulating = (failedChannelIds?.length ?? 0) > 0;
+  const primary = simulating
+    ? channels.find((ch) => !failedChannelIds!.includes(ch.id)) ?? null
+    : selectPrimaryChannel(channels);
 
   return (
     <div className="flex items-start gap-3">
@@ -49,12 +49,16 @@ export function ModelFlowRow({
             const isPrimary = primary?.id === channel.id;
             const isFailed = failedChannelIds?.includes(channel.id) ?? false;
             const binding = bindings.get(channel.id);
+            // Override healthStatus for failed channels so they render as red
+            const displayChannel = isFailed
+              ? { ...channel, healthStatus: "Unavailable" as const }
+              : channel;
 
             return (
               <div key={channel.id} className="flex items-center gap-2">
                 <FlowArrow animated={isPrimary && !isFailed} />
                 <ChannelNode
-                  channel={channel}
+                  channel={displayChannel}
                   isPrimary={isPrimary}
                   animationActive={isPrimary && !isFailed}
                   onClick={() => onChannelClick(channel)}
