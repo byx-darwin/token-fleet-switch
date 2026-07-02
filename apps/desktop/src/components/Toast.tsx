@@ -12,7 +12,7 @@ interface Toast {
 interface ToastContextType {
   toasts: Toast[];
   addToast: (type: ToastType, message: string) => void;
-  removeToast: (id: string) => void;
+  removeToast: (id: number) => void;
 }
 
 const ToastContext = createContext<ToastContextType | null>(null);
@@ -25,21 +25,26 @@ export function useToast(): ToastContextType {
   return context;
 }
 
+interface Toast {
+  id: number;
+  type: ToastType;
+  message: string;
+}
+
 export function ToastProvider({ children }: { children: React.ReactNode }): React.JSX.Element {
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const idCounter = useRef(0);
+  const counterRef = useRef(0);
 
   const addToast = useCallback((type: ToastType, message: string) => {
-    idCounter.current += 1;
-    const id = `toast-${idCounter.current}`;
+    counterRef.current += 1;
+    const id = counterRef.current;
     setToasts(prev => [...prev, { id, type, message }]);
-    // 5 秒后自动消失
     setTimeout(() => {
       setToasts(prev => prev.filter(t => t.id !== id));
     }, 5000);
   }, []);
 
-  const removeToast = useCallback((id: string) => {
+  const removeToast = useCallback((id: number) => {
     setToasts(prev => prev.filter(t => t.id !== id));
   }, []);
 
