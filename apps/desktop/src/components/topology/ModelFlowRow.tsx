@@ -11,7 +11,7 @@ interface ModelFlowRowProps {
   bindings: Map<string, ChannelModelBinding>;
   onChannelClick: (channel: Channel) => void;
   /** IDs of channels visually marked as failed (simulated failover) */
-  failedChannelIds?: Set<string>;
+  failedChannelIds?: string[];
 }
 
 export function ModelFlowRow({
@@ -24,7 +24,7 @@ export function ModelFlowRow({
 }: ModelFlowRowProps): React.JSX.Element {
   // Determine primary channel (considering simulated failures)
   const effectiveChannels = channels.map((ch) =>
-    failedChannelIds?.has(ch.id) ? { ...ch, healthStatus: "Unavailable" as const } : ch,
+    failedChannelIds?.includes(ch.id) ? { ...ch, healthStatus: "Unavailable" as const } : ch,
   );
 
   const primary = selectPrimaryChannel(effectiveChannels);
@@ -47,7 +47,7 @@ export function ModelFlowRow({
         <div className="flex flex-col gap-1.5">
           {channels.map((channel) => {
             const isPrimary = primary?.id === channel.id;
-            const isFailed = failedChannelIds?.has(channel.id) ?? false;
+            const isFailed = failedChannelIds?.includes(channel.id) ?? false;
             const binding = bindings.get(channel.id);
 
             return (

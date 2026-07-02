@@ -20,7 +20,7 @@ export default function RouteTopologySection(): React.JSX.Element {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   // Accumulated failed channel IDs for cascading failover simulation
-  const [failedChannelIds, setFailedChannelIds] = useState<Set<string>>(new Set());
+  const [failedChannelIds, setFailedChannelIds] = useState<string[]>([]);
   const [selectedChannel, setSelectedChannel] = useState<{
     channel: Channel;
     upstreamName: string;
@@ -142,19 +142,17 @@ export default function RouteTopologySection(): React.JSX.Element {
     if (!firstRow || firstRow.channels.length === 0) return;
 
     // If all channels are already failed, restore everything
-    if (failedChannelIds.size >= firstRow.channels.length) {
-      setFailedChannelIds(new Set());
+    if (failedChannelIds.length >= firstRow.channels.length) {
+      setFailedChannelIds([]);
       return;
     }
 
     // Find the current primary (healthy, not yet failed)
     const nextPrimary = firstRow.channels.find(
-      (ch) => ch.enabled && ch.healthStatus === "Healthy" && !failedChannelIds.has(ch.id),
+      (ch) => ch.enabled && ch.healthStatus === "Healthy" && !failedChannelIds.includes(ch.id),
     );
     if (nextPrimary) {
-      const updated = new Set(failedChannelIds);
-      updated.add(nextPrimary.id);
-      setFailedChannelIds(updated);
+      setFailedChannelIds([...failedChannelIds, nextPrimary.id]);
     }
   }, [displayedRows, failedChannelIds]);
 
@@ -237,12 +235,12 @@ export default function RouteTopologySection(): React.JSX.Element {
             onClick={handleSimulateFailover}
             disabled={displayedRows.length === 0}
             className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors shrink-0 ${
-              failedChannelIds.size > 0
+              failedChannelIds.length > 0
                 ? "bg-emerald-600/20 text-emerald-400 hover:bg-emerald-600/30"
                 : "bg-amber-600/20 text-amber-400 hover:bg-amber-600/30"
             } disabled:opacity-30`}
           >
-            {failedChannelIds.size > 0 ? (
+            {failedChannelIds.length > 0 ? (
               <>
                 <RotateCcw size={12} />
                 {t("dashboard.topology.restore")}
