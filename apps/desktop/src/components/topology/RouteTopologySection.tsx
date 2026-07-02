@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { GitBranch, Play, RotateCcw, Shield } from "lucide-react";
 import { listModels, listProviders, listChannels, listChannelModels } from "../../invoke";
@@ -10,6 +10,7 @@ interface ModelWithChannels {
   model: Model;
   channels: Channel[];
   providerName: string;
+  providerId: string;
   bindings: Map<string, ChannelModelBinding>;
 }
 
@@ -24,6 +25,10 @@ export default function RouteTopologySection(): React.JSX.Element {
     upstreamName: string;
     providerName: string;
   } | null>(null);
+
+  // Filters
+  const [selectedProviderId, setSelectedProviderId] = useState<string>("");
+  const [selectedModelId, setSelectedModelId] = useState<string>("");
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -53,7 +58,6 @@ export default function RouteTopologySection(): React.JSX.Element {
         const provider = providerMap.get(model.providerId);
         const providerName = provider?.name ?? "Unknown";
 
-        // Fetch bindings only when there are channels
         let bindings = new Map<string, ChannelModelBinding>();
         if (channels.length > 0) {
           const bindingEntries = await Promise.all(
@@ -72,11 +76,17 @@ export default function RouteTopologySection(): React.JSX.Element {
           );
         }
 
-        rows.push({ model, channels, providerName, bindings });
+        rows.push({ model, channels, providerName, providerId: model.providerId, bindings });
       }
 
       setData(rows);
       setError(null);
+      // Default: select the first model that has channels, fallback to first model
+      const firstWithChannels = rows.find((r) => r.channels.length > 0) ?? rows[0];
+      if (firstWithChannels) {
+        setSelectedProviderId(firstWithChannels.providerId);
+        setSelectedModelId(firstWithChannels.model.id);
+      }
     } catch (err) {
       console.error("Failed to load topology data:", err);
       setError(String(err));
@@ -88,13 +98,46 @@ export default function RouteTopologySection(): React.JSX.Element {
     void fetchData();
   }, [fetchData]);
 
+  // Derived: unique providers from data
+  const providers = useMemo(() => {
+    const seen = new Map<string, string>(); // providerId → providerName
+    for (const row of data) {
+      if (!seen.has(row.providerId)) {
+        seen.set(row.providerId, row.providerName);
+      }
+    }
+    return Array.from(seen.entries()).map(([id, name]) => ({ id, name }));
+  }, [data]);
+
+  // Derived: models for selected provider
+  const filteredModels = useMemo(() => {
+    return selectedProviderId
+      ? data.filter((row) => row.providerId === selectedProviderId)
+      : data;
+  }, [data, selectedProviderId]);
+
+  // Derived: rows to display (filtered by selected model)
+  const displayedRows = useMemo(() => {
+    if (!selectedModelId) return [];
+    return data.filter((row) => row.model.id === selectedModelId);
+  }, [data, selectedModelId]);
+
+  const handleProviderChange = useCallback(
+    (providerId: string) => {
+      setSelectedProviderId(providerId);
+      // Reset model selection when provider changes — pick first model of new provider
+      const modelsOfProvider = data.filter((r) => r.providerId === providerId);
+      const first = modelsOfProvider.find((r) => r.channels.length > 0) ?? modelsOfProvider[0];
+      setSelectedModelId(first?.model.id ?? "");
+    },
+    [data],
+  );
+
   const handleSimulateFailover = useCallback((): void => {
     if (simulatedFailModelId) {
-      // Restore
       setSimulatedFailModelId(null);
     } else {
-      // Fail the first model's primary channel
-      const firstRow = data[0];
+      const firstRow = displayedRows[0];
       if (firstRow) {
         const primary = firstRow.channels.find(
           (ch) => ch.enabled && ch.healthStatus === "Healthy",
@@ -104,7 +147,7 @@ export default function RouteTopologySection(): React.JSX.Element {
         }
       }
     }
-  }, [data, simulatedFailModelId]);
+  }, [displayedRows, simulatedFailModelId]);
 
   const handleChannelClick = useCallback(
     (channel: Channel, row: ModelWithChannels): void => {
@@ -144,34 +187,65 @@ export default function RouteTopologySection(): React.JSX.Element {
   return (
     <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-5">
       {/* Header */}
-      <div className="mb-4 flex items-center justify-between">
+      <div className="mb-4 flex items-center justify-between gap-3">
         <div className="flex items-center gap-2">
-          <GitBranch className="h-4 w-4 text-slate-400" />
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+          <GitBranch className="h-4 w-4 text-slate-400 shrink-0" />
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 shrink-0">
             {t("dashboard.topology.title")}
           </h3>
         </div>
-        <button
-          type="button"
-          onClick={handleSimulateFailover}
-          className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
-            simulatedFailModelId
-              ? "bg-emerald-600/20 text-emerald-400 hover:bg-emerald-600/30"
-              : "bg-amber-600/20 text-amber-400 hover:bg-amber-600/30"
-          }`}
-        >
-          {simulatedFailModelId ? (
-            <>
-              <RotateCcw size={12} />
-              {t("dashboard.topology.restore")}
-            </>
-          ) : (
-            <>
-              <Play size={12} />
-              {t("dashboard.topology.simulateFailover")}
-            </>
-          )}
-        </button>
+
+        <div className="flex items-center gap-2">
+          {/* Provider filter */}
+          <select
+            value={selectedProviderId}
+            onChange={(e) => handleProviderChange(e.target.value)}
+            className="rounded-md border border-slate-700 bg-slate-800 px-2 py-1 text-xs text-slate-300"
+          >
+            {providers.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+
+          {/* Model filter */}
+          <select
+            value={selectedModelId}
+            onChange={(e) => setSelectedModelId(e.target.value)}
+            className="rounded-md border border-slate-700 bg-slate-800 px-2 py-1 text-xs text-slate-300"
+          >
+            {filteredModels.map((row) => (
+              <option key={row.model.id} value={row.model.id}>
+                {row.model.clientName}
+              </option>
+            ))}
+          </select>
+
+          {/* Failover button */}
+          <button
+            type="button"
+            onClick={handleSimulateFailover}
+            disabled={displayedRows.length === 0}
+            className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors shrink-0 ${
+              simulatedFailModelId
+                ? "bg-emerald-600/20 text-emerald-400 hover:bg-emerald-600/30"
+                : "bg-amber-600/20 text-amber-400 hover:bg-amber-600/30"
+            } disabled:opacity-30`}
+          >
+            {simulatedFailModelId ? (
+              <>
+                <RotateCcw size={12} />
+                {t("dashboard.topology.restore")}
+              </>
+            ) : (
+              <>
+                <Play size={12} />
+                {t("dashboard.topology.simulateFailover")}
+              </>
+            )}
+          </button>
+        </div>
       </div>
 
       {/* Flow rows */}
@@ -179,7 +253,7 @@ export default function RouteTopologySection(): React.JSX.Element {
         <p className="py-4 text-center text-sm text-slate-500">{t("common.loading")}</p>
       ) : (
         <div className="space-y-4 overflow-x-auto">
-          {data.map((row) => (
+          {displayedRows.map((row) => (
             <ModelFlowRow
               key={row.model.id}
               model={row.model}
