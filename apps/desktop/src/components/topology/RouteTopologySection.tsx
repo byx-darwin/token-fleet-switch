@@ -38,24 +38,39 @@ export default function RouteTopologySection(): React.JSX.Element {
       );
 
       const rows: ModelWithChannels[] = [];
-      for (const model of models) {
-        const channels = await listChannels(model.id);
-        if (channels.length === 0) continue;
+      const channelResults = await Promise.all(
+        models.map(async (model) => {
+          try {
+            const channels = await listChannels(model.id);
+            return { model, channels };
+          } catch {
+            return { model, channels: [] as Channel[] };
+          }
+        }),
+      );
 
+      for (const { model, channels } of channelResults) {
         const provider = providerMap.get(model.providerId);
         const providerName = provider?.name ?? "Unknown";
 
-        // Fetch bindings for upstream names
-        const bindingEntries = await Promise.all(
-          channels.map(async (ch) => {
-            const bindings = await listChannelModels(ch.id);
-            const binding = bindings.find((b) => b.modelId === model.id);
-            return [ch.id, binding] as const;
-          }),
-        );
-        const bindings = new Map(
-          bindingEntries.filter(([, b]) => b != null).map(([id, b]) => [id, b as ChannelModelBinding]),
-        );
+        // Fetch bindings only when there are channels
+        let bindings = new Map<string, ChannelModelBinding>();
+        if (channels.length > 0) {
+          const bindingEntries = await Promise.all(
+            channels.map(async (ch) => {
+              try {
+                const models = await listChannelModels(ch.id);
+                const binding = models.find((b) => b.modelId === model.id);
+                return [ch.id, binding] as const;
+              } catch {
+                return [ch.id, undefined] as const;
+              }
+            }),
+          );
+          bindings = new Map(
+            bindingEntries.filter(([, b]) => b != null).map(([id, b]) => [id, b as ChannelModelBinding]),
+          );
+        }
 
         rows.push({ model, channels, providerName, bindings });
       }

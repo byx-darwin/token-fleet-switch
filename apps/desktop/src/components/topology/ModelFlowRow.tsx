@@ -37,31 +37,40 @@ export function ModelFlowRow({
         <span className="mt-0.5 text-[10px] text-slate-500">Model</span>
       </div>
 
-      {/* Arrow from Model to first Channel */}
-      <FlowArrow animated={primary !== null} />
+      {channels.length === 0 ? (
+        <>
+          <FlowArrow animated={false} />
+          <span className="text-xs text-slate-600 italic">无通道</span>
+        </>
+      ) : (
+        <>
+          {/* Arrow from Model to first Channel */}
+          <FlowArrow animated={primary !== null} />
 
-      {/* Channel chain */}
-      {channels.map((channel, idx) => {
-        const isPrimary = primary?.id === channel.id;
-        const isFailed = channel.id === simulatedFailedId;
+          {/* Channel chain */}
+          {channels.map((channel, idx) => {
+            const isPrimary = primary?.id === channel.id;
+            const isFailed = channel.id === simulatedFailedId;
 
-        return (
-          <div key={channel.id} className="flex items-center">
-            <ChannelNode
-              channel={channel}
-              isPrimary={isPrimary}
-              animationActive={isPrimary && !isFailed}
-              onClick={() => onChannelClick(channel)}
-            />
-            {idx < channels.length - 1 && (
-              <FlowArrow animated={false} />
-            )}
-          </div>
-        );
-      })}
+            return (
+              <div key={channel.id} className="flex items-center">
+                <ChannelNode
+                  channel={channel}
+                  isPrimary={isPrimary}
+                  animationActive={isPrimary && !isFailed}
+                  onClick={() => onChannelClick(channel)}
+                />
+                {idx < channels.length - 1 && (
+                  <FlowArrow animated={false} />
+                )}
+              </div>
+            );
+          })}
 
-      {/* Arrow to Provider */}
-      <FlowArrow animated={primary !== null} />
+          {/* Arrow to Provider */}
+          <FlowArrow animated={primary !== null} />
+        </>
+      )}
 
       {/* Provider node */}
       <ProviderNode providerName={providerName} />
