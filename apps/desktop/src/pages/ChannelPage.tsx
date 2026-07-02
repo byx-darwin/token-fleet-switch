@@ -898,7 +898,7 @@ export default function ChannelPage(): React.JSX.Element {
           <button
             onClick={() => handleTestChannel(selectedChannel.id)}
             disabled={testingChannel === selectedChannel.id}
-            className="inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs text-slate-400 transition-colors hover:bg-slate-800 hover:text-emerald-400 disabled:opacity-40 disabled:cursor-not-allowed"
+            className="inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs text-slate-400 transition-colors hover:bg-slate-800 hover:text-emerald-400 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {testingChannel === selectedChannel.id ? (
               <><RefreshCw className="h-3.5 w-3.5 animate-spin" /> 测试中...</>

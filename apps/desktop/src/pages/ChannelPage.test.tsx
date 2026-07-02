@@ -425,6 +425,51 @@ describe("ChannelPage — 测试连接", () => {
     });
   });
 
+  it("test_should_show_loading_on_button_while_testing", async () => {
+    mockUseToast.mockReturnValue({
+      addToast: vi.fn(),
+      toasts: [],
+      removeToast: vi.fn(),
+    });
+
+    const { testChannelConnection, listChannels } = await import("../invoke");
+    vi.mocked(listChannels).mockResolvedValue([
+      makeChannel({ id: "ch-1", name: "Channel A" }),
+    ]);
+
+    // 用可控 Promise 模拟异步测试连接
+    let resolveTest!: (v: { success: boolean; latencyMs: number; message: string }) => void;
+    const pendingPromise = new Promise<{ success: boolean; latencyMs: number; message: string }>((resolve) => {
+      resolveTest = resolve;
+    });
+    vi.mocked(testChannelConnection).mockReturnValue(pendingPromise);
+
+    render(<ChannelPage />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Channel A" })).toBeInTheDocument();
+    });
+
+    // 点击测试连接按钮
+    const testBtn = screen.getByText("channels.testConnection").closest("button")!;
+    fireEvent.click(testBtn);
+
+    // 测试进行中：按钮应显示 "测试中..." 且被禁用
+    await waitFor(() => {
+      expect(screen.getByText("测试中...")).toBeInTheDocument();
+      expect(testBtn).toBeDisabled();
+    });
+
+    // 完成测试连接
+    resolveTest({ success: true, latencyMs: 100, message: "OK" });
+
+    // 按钮应恢复正常
+    await waitFor(() => {
+      expect(screen.getByText("channels.testConnection")).toBeInTheDocument();
+      expect(testBtn).not.toBeDisabled();
+    });
+  });
+
   it("test_should_show_inline_result_card_after_test", async () => {
     mockUseToast.mockReturnValue({
       addToast: vi.fn(),
