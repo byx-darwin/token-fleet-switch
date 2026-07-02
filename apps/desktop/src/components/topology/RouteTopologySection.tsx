@@ -19,7 +19,8 @@ export default function RouteTopologySection(): React.JSX.Element {
   const [data, setData] = useState<ModelWithChannels[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [simulatedFailModelId, setSimulatedFailModelId] = useState<string | null>(null);
+  // Accumulated failed channel IDs for cascading failover simulation
+  const [failedChannelIds, setFailedChannelIds] = useState<Set<string>>(new Set());
   const [selectedChannel, setSelectedChannel] = useState<{
     channel: Channel;
     upstreamName: string;
@@ -137,20 +138,25 @@ export default function RouteTopologySection(): React.JSX.Element {
   );
 
   const handleSimulateFailover = useCallback((): void => {
-    if (simulatedFailModelId) {
-      setSimulatedFailModelId(null);
-    } else {
-      const firstRow = displayedRows[0];
-      if (firstRow) {
-        const primary = firstRow.channels.find(
-          (ch) => ch.enabled && ch.healthStatus === "Healthy",
-        );
-        if (primary) {
-          setSimulatedFailModelId(primary.id);
-        }
-      }
+    const firstRow = displayedRows[0];
+    if (!firstRow || firstRow.channels.length === 0) return;
+
+    // If all channels are already failed, restore everything
+    if (failedChannelIds.size >= firstRow.channels.length) {
+      setFailedChannelIds(new Set());
+      return;
     }
-  }, [displayedRows, simulatedFailModelId]);
+
+    // Find the current primary (healthy, not yet failed)
+    const nextPrimary = firstRow.channels.find(
+      (ch) => ch.enabled && ch.healthStatus === "Healthy" && !failedChannelIds.has(ch.id),
+    );
+    if (nextPrimary) {
+      const updated = new Set(failedChannelIds);
+      updated.add(nextPrimary.id);
+      setFailedChannelIds(updated);
+    }
+  }, [displayedRows, failedChannelIds]);
 
   const handleChannelClick = useCallback(
     (channel: Channel, row: ModelWithChannels): void => {
@@ -231,12 +237,12 @@ export default function RouteTopologySection(): React.JSX.Element {
             onClick={handleSimulateFailover}
             disabled={displayedRows.length === 0}
             className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors shrink-0 ${
-              simulatedFailModelId
+              failedChannelIds.size > 0
                 ? "bg-emerald-600/20 text-emerald-400 hover:bg-emerald-600/30"
                 : "bg-amber-600/20 text-amber-400 hover:bg-amber-600/30"
             } disabled:opacity-30`}
           >
-            {simulatedFailModelId ? (
+            {failedChannelIds.size > 0 ? (
               <>
                 <RotateCcw size={12} />
                 {t("dashboard.topology.restore")}
@@ -263,8 +269,8 @@ export default function RouteTopologySection(): React.JSX.Element {
               channels={row.channels}
               providerName={row.providerName}
               bindings={row.bindings}
+              failedChannelIds={failedChannelIds}
               onChannelClick={(ch) => handleChannelClick(ch, row)}
-              simulatedFailedId={simulatedFailModelId}
             />
           ))}
         </div>
