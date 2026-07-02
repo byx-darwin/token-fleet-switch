@@ -23,6 +23,7 @@ use axum::{
     routing::{delete, get, post, put},
 };
 use dashmap::DashMap;
+use secrecy::ExposeSecret;
 use serde::{Deserialize, Serialize};
 use tower_http::cors::{Any, CorsLayer};
 
@@ -113,6 +114,7 @@ pub fn admin_routes(
         .route("/admin/channels/{id}/failure", post(record_channel_failure))
         .route("/admin/channels/{id}/api-key", put(set_channel_api_key))
         .route("/admin/channels/{id}/protocols", get(get_channel_protocols))
+        .route("/admin/channels/{id}/probe", post(probe_channel))
         // Cost
         .route("/admin/cost-records", get(query_cost_records))
         .route("/admin/cost-records/report", get(cost_report))
@@ -450,6 +452,148 @@ async fn record_channel_failure(
 ) -> ApiResult<serde_json::Value> {
     state.storage.record_channel_failure(&id).await?;
     Ok(Json(serde_json::json!({"status": "ok"})))
+}
+
+/// 健康探测 — 向渠道上游发送最小 API 请求以验证连通性和 API key。
+async fn probe_channel(
+    State(state): State<AdminState>,
+    Path(id): Path<String>,
+) -> ApiResult<serde_json::Value> {
+    let channel = state
+        .storage
+        .get_channel(&id)
+        .await
+        .map_err(AppError::from)?
+        .ok_or_else(|| AppError {
+            status: StatusCode::NOT_FOUND,
+            message: format!("channel {id}"),
+        })?;
+
+    // 解析协议
+    let protocols: Vec<ProtocolEntry> =
+        serde_json::from_str(&channel.protocols).unwrap_or_default();
+    let Some(first) = protocols.first() else {
+        return Ok(Json(serde_json::json!({
+            "result": "no_protocols",
+            "model": "",
+            "latencyMs": 0,
+            "httpStatus": 0,
+        })));
+    };
+
+    // 查找最便宜的绑定模型
+    let mappings = state.storage.list_mappings(&id).await.unwrap_or_default();
+    let enabled: Vec<_> = mappings.iter().filter(|m| m.enabled).collect();
+    if enabled.is_empty() {
+        return Ok(Json(serde_json::json!({
+            "result": "no_models",
+            "model": "",
+            "latencyMs": 0,
+            "httpStatus": 0,
+        })));
+    }
+    let all_models = state.storage.list_models(None).await.unwrap_or_default();
+    let cheapest = enabled
+        .iter()
+        .filter_map(|mapping| {
+            all_models
+                .iter()
+                .find(|m| m.client_name == mapping.client_name)
+                .map(|model| {
+                    (
+                        model.price_input + model.price_output,
+                        mapping.upstream_name.as_str(),
+                    )
+                })
+        })
+        .min_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+    let Some((_cost, upstream_name)) = cheapest else {
+        return Ok(Json(serde_json::json!({
+            "result": "no_models",
+            "model": "",
+            "latencyMs": 0,
+            "httpStatus": 0,
+        })));
+    };
+
+    // 构建探测请求
+    let base_url = first.base_url.trim_end_matches('/');
+    let protocol_str = first.protocol.as_str();
+    let (url, body) = match protocol_str {
+        "openai_chat" => (
+            format!("{base_url}/v1/chat/completions"),
+            serde_json::json!({"model": upstream_name, "max_tokens": 1, "messages": [{"role": "user", "content": "hi"}]}),
+        ),
+        "anthropic_messages" => (
+            format!("{base_url}/v1/messages"),
+            serde_json::json!({"model": upstream_name, "max_tokens": 1, "messages": [{"role": "user", "content": "hi"}]}),
+        ),
+        "openai_responses" => (
+            format!("{base_url}/v1/responses"),
+            serde_json::json!({"model": upstream_name, "input": "hi"}),
+        ),
+        _ => {
+            return Ok(Json(serde_json::json!({
+                "result": "unsupported_protocol",
+                "model": upstream_name,
+                "latencyMs": 0,
+                "httpStatus": 0,
+            })));
+        }
+    };
+
+    // 发送探测请求
+    let api_key = channel.api_key.expose_secret().to_string();
+    let start = std::time::Instant::now();
+    let client = reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(5))
+        .read_timeout(std::time::Duration::from_secs(10))
+        .http1_only()
+        .build()
+        .map_err(|e| AppError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: format!("failed to build probe client: {e}"),
+        })?;
+
+    let mut req = client
+        .post(&url)
+        .header("Content-Type", "application/json")
+        .body(body.to_string());
+
+    if !api_key.is_empty() {
+        if protocol_str == "anthropic_messages" {
+            req = req
+                .header("x-api-key", &api_key)
+                .header("anthropic-version", "2023-06-01");
+        } else {
+            req = req.header("Authorization", format!("Bearer {api_key}"));
+        }
+    }
+
+    let (result, http_status, latency_ms) = match req.send().await {
+        Ok(resp) => {
+            let status = resp.status().as_u16();
+            let latency = start.elapsed().as_millis() as u64;
+            let result = match status {
+                200..=299 => "healthy",
+                401 | 403 => "invalid_key",
+                429 => "rate_limited",
+                _ => "unknown",
+            };
+            (result, status, latency)
+        }
+        Err(_) => {
+            let latency = start.elapsed().as_millis() as u64;
+            ("unreachable", 0u16, latency)
+        }
+    };
+
+    Ok(Json(serde_json::json!({
+        "result": result,
+        "model": upstream_name,
+        "latencyMs": latency_ms,
+        "httpStatus": http_status,
+    })))
 }
 
 // ── Cost ─────────────────────────────────────────────────────────────────────

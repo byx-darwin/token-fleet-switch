@@ -83,6 +83,18 @@ pub async fn admin_auth_middleware(
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
 
+    eprintln!(
+        "[admin_auth] provided (len={}): '{}'",
+        provided.len(),
+        provided
+    );
+    eprintln!(
+        "[admin_auth] expected (len={}): '{}'",
+        layer.expected_key.len(),
+        layer.expected_key
+    );
+    eprintln!("[admin_auth] match: {}", provided == layer.expected_key);
+
     if provided == layer.expected_key {
         next.run(req).await
     } else {
