@@ -383,7 +383,7 @@ export default function SettingsPage(): React.JSX.Element {
 }
 
 /** Exception collector — "共建计划" settings block. */
-function ExceptionCollectorSection() {
+function ExceptionCollectorSection(): React.JSX.Element {
   const [ghInstalled, setGhInstalled] = useState<boolean | null>(null);
   const [scanning, setScanning] = useState(false);
   const [projects, setProjects] = useState<ProjectInfo[]>([]);
@@ -393,21 +393,21 @@ function ExceptionCollectorSection() {
   const [ghWarning, setGhWarning] = useState(false);
 
   useEffect(() => {
-    checkGhInstalled().then(setGhInstalled);
-    getProjectList().then(setProjects);
-    getScanConfig().then((cfg) => {
+    void checkGhInstalled().then(setGhInstalled);
+    void getProjectList().then(setProjects);
+    void getScanConfig().then((cfg) => {
       setScanIntervalMins(Math.round(cfg.scan_interval_secs / 60));
       setEnabled(cfg.enabled);
     });
   }, []);
 
-  const handleScan = async () => {
+  const handleScan = async (): Promise<void> => {
     setScanning(true);
     try {
       const msg = await triggerExceptionScan();
       setScanMsg(msg);
       // Refresh project list after scan
-      getProjectList().then(setProjects);
+      void getProjectList().then(setProjects);
     } finally {
       setScanning(false);
     }
@@ -437,7 +437,7 @@ function ExceptionCollectorSection() {
               setGhWarning(false);
             }
             setEnabled(!enabled);
-            setExceptionCollectorEnabled(!enabled);
+            void setExceptionCollectorEnabled(!enabled);
           }}
           className={`relative h-6 w-10 rounded-full transition-colors duration-200 ${
             enabled ? "bg-brand-500" : "bg-slate-500"
@@ -474,7 +474,7 @@ function ExceptionCollectorSection() {
               : "gh CLI 未安装"}
         </span>
         <button
-          onClick={() => checkGhInstalled().then(setGhInstalled)}
+          onClick={() => void checkGhInstalled().then(setGhInstalled)}
           className="ml-auto rounded-md bg-slate-700 px-3 py-1 text-xs text-slate-300 hover:bg-slate-600"
         >
           重新检测
@@ -498,7 +498,7 @@ function ExceptionCollectorSection() {
           onChange={(e) => {
             const v = Math.max(1, Number(e.target.value));
             setScanIntervalMins(v);
-            setScanInterval(v * 60);
+            void setScanInterval(v * 60);
           }}
           className="w-20 rounded-md bg-slate-800 border border-slate-600 px-2 py-1 text-sm text-white"
         />
