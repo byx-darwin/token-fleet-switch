@@ -18,26 +18,40 @@ const PROTOCOL_LABELS: Record<string, string> = {
 
 /** Parse protocols field — format: [{"protocol":"AnthropicMessages","path":"..."}] */
 function parseProtocols(channel: Channel): string[] {
-  const raw = channel.protocols;
-  // Already an array from JSON deserialization
+  const raw: unknown = channel.protocols;
+  console.log("[ChannelNode] protocols raw:", raw, "type:", typeof raw);
+
+  // Handle array (already parsed from JSON)
   if (Array.isArray(raw)) {
     return raw
-      .map((item) => (typeof item === "object" && item !== null ? String(item.protocol ?? "") : String(item)))
-      .filter(Boolean);
+      .map((item) => {
+        if (typeof item === "string") return item;
+        if (typeof item === "object" && item !== null && "protocol" in item)
+          return String((item as Record<string, unknown>).protocol ?? "");
+        return "";
+      })
+      .filter((s) => typeof s === "string" && s.length > 0);
   }
-  // JSON string
-  if (typeof raw === "string") {
+
+  // Handle JSON string
+  if (typeof raw === "string" && raw.length > 0) {
     try {
       const arr: unknown = JSON.parse(raw);
       if (Array.isArray(arr)) {
         return arr
-          .map((item) => (typeof item === "object" && item !== null ? String((item as Record<string, unknown>).protocol ?? "") : String(item)))
-          .filter(Boolean);
+          .map((item) => {
+            if (typeof item === "string") return item;
+            if (typeof item === "object" && item !== null && "protocol" in item)
+              return String((item as Record<string, unknown>).protocol ?? "");
+            return "";
+          })
+          .filter((s) => typeof s === "string" && s.length > 0);
       }
     } catch { /* not valid JSON */ }
   }
+
   // Fall back to single protocol field
-  return [channel.protocol];
+  return [String(channel.protocol ?? "")].filter((s) => s.length > 0);
 }
 
 function protocolLabel(p: string): string {
