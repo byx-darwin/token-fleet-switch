@@ -16,15 +16,21 @@ const PROTOCOL_LABELS: Record<string, string> = {
   OpenaiResponses: "OpenAI Resp",
 };
 
-/** Parse protocols JSON string, fall back to single protocol field */
+/** Parse protocols field — may be a JSON string or already-parsed array */
 function parseProtocols(channel: Channel): string[] {
-  try {
-    const arr: unknown = JSON.parse(channel.protocols);
-    if (Array.isArray(arr) && arr.length > 0) return arr.map(String);
-  } catch { /* not JSON, try comma */ }
-  if (channel.protocols.includes(",")) {
-    return channel.protocols.split(",").map((s) => s.trim()).filter(Boolean);
+  const raw = channel.protocols;
+  // Already an array from JSON deserialization
+  if (Array.isArray(raw)) return raw.map(String).filter(Boolean);
+  // JSON string like '["AnthropicMessages","OpenaiChat"]'
+  if (typeof raw === "string") {
+    try {
+      const arr: unknown = JSON.parse(raw);
+      if (Array.isArray(arr)) return arr.map(String).filter(Boolean);
+    } catch { /* not valid JSON */ }
+    // Comma-separated string fallback
+    return raw.split(",").map((s) => s.trim()).filter(Boolean);
   }
+  // Fall back to single protocol field
   return [channel.protocol];
 }
 
