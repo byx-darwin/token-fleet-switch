@@ -9,6 +9,7 @@ import {
 import { getRealtimeCost, getProxyStatus, startProxy, stopProxy, getProjectReport, getCompressionSavings, getCostTrend } from "../invoke";
 import type { RealtimeCost, ProxyStatus, TrendPoint } from "../invoke";
 import InviteEntry from "../components/InviteEntry";
+import RouteTopologySection from "../components/topology/RouteTopologySection";
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
 
 function StatCard({
@@ -297,6 +298,9 @@ export default function Dashboard(): React.JSX.Element {
           </div>
         </div>
       </section>
+
+      {/* Model Route Topology */}
+      <RouteTopologySection />
 
       <InviteEntry variant="dashboard-card" />
     </div>
