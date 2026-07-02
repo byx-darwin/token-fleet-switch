@@ -1,10 +1,10 @@
 import { createContext, useContext, useState, useCallback, useRef } from "react";
-import { X, AlertCircle, CheckCircle, Info } from "lucide-react";
+import { AlertCircle, CheckCircle, Info } from "lucide-react";
 
 type ToastType = "error" | "success" | "info";
 
 interface Toast {
-  id: string;
+  id: number;
   type: ToastType;
   message: string;
 }
@@ -12,7 +12,6 @@ interface Toast {
 interface ToastContextType {
   toasts: Toast[];
   addToast: (type: ToastType, message: string) => void;
-  removeToast: (id: number) => void;
 }
 
 const ToastContext = createContext<ToastContextType | null>(null);
@@ -25,12 +24,6 @@ export function useToast(): ToastContextType {
   return context;
 }
 
-interface Toast {
-  id: number;
-  type: ToastType;
-  message: string;
-}
-
 export function ToastProvider({ children }: { children: React.ReactNode }): React.JSX.Element {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const counterRef = useRef(0);
@@ -39,46 +32,31 @@ export function ToastProvider({ children }: { children: React.ReactNode }): Reac
     counterRef.current += 1;
     const id = counterRef.current;
     setToasts(prev => [...prev, { id, type, message }]);
+    // 5 秒后自动消失
     setTimeout(() => {
       setToasts(prev => prev.filter(t => t.id !== id));
     }, 5000);
   }, []);
 
-  const removeToast = useCallback((id: number) => {
-    setToasts(prev => prev.filter(t => t.id !== id));
-  }, []);
-
   return (
-    <ToastContext.Provider value={{ toasts, addToast, removeToast }}>
+    <ToastContext.Provider value={{ toasts, addToast }}>
       {children}
-      <ToastContainer toasts={toasts} onRemove={removeToast} />
+      <ToastContainer toasts={toasts} />
     </ToastContext.Provider>
   );
 }
 
-function ToastContainer({
-  toasts,
-  onRemove,
-}: {
-  toasts: Toast[];
-  onRemove: (id: string) => void;
-}): React.JSX.Element {
+function ToastContainer({ toasts }: { toasts: Toast[] }): React.JSX.Element {
   return (
     <div className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm">
       {toasts.map(toast => (
-        <ToastItem key={toast.id} toast={toast} onRemove={onRemove} />
+        <ToastItem key={toast.id} toast={toast} />
       ))}
     </div>
   );
 }
 
-function ToastItem({
-  toast,
-  onRemove,
-}: {
-  toast: Toast;
-  onRemove: (id: string) => void;
-}): React.JSX.Element {
+function ToastItem({ toast }: { toast: Toast }): React.JSX.Element {
   const Icon = {
     error: AlertCircle,
     success: CheckCircle,
@@ -101,16 +79,6 @@ function ToastItem({
     <div className={`flex items-start gap-3 rounded-lg border px-4 py-3 shadow-lg ${colors}`}>
       <Icon className={`h-5 w-5 shrink-0 mt-0.5 ${iconColors}`} />
       <p className="text-sm flex-1">{toast.message}</p>
-      <button
-        type="button"
-        onClick={(e) => {
-          e.stopPropagation();
-          onRemove(toast.id);
-        }}
-        className="shrink-0 text-slate-400 hover:text-slate-200 transition-colors cursor-pointer"
-      >
-        <X className="h-4 w-4" />
-      </button>
     </div>
   );
 }
