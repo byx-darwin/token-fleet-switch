@@ -620,6 +620,14 @@ pub async fn test_channel_connection(
         .await
         .map_err(|e| format!("Admin API unreachable: {e}"))?;
 
+    if resp.status() == 401 {
+        return Ok(ConnectionTestResult {
+            success: false,
+            latency_ms: 0,
+            message: "Admin API authentication failed (invalid admin key)".into(),
+        });
+    }
+
     if resp.status() == 404 {
         return Ok(ConnectionTestResult {
             success: false,
