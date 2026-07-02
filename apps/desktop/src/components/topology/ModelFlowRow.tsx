@@ -1,13 +1,14 @@
-import type { Channel, Model } from "../../invoke";
+import type { Channel, ChannelModelBinding, Model } from "../../invoke";
 import { selectPrimaryChannel } from "./topologyUtils";
 import { FlowArrow } from "./FlowArrow";
 import { ChannelNode } from "./ChannelNode";
-import { ProviderNode } from "./ProviderNode";
 
 interface ModelFlowRowProps {
   model: Model;
   channels: Channel[];
   providerName: string;
+  /** Channel→binding map for upstream names */
+  bindings: Map<string, ChannelModelBinding>;
   onChannelClick: (channel: Channel) => void;
   /** When set, the channel with this ID is visually marked as failed (simulated failover) */
   simulatedFailedId?: string | null;
@@ -17,6 +18,7 @@ export function ModelFlowRow({
   model,
   channels,
   providerName,
+  bindings,
   onChannelClick,
   simulatedFailedId,
 }: ModelFlowRowProps): React.JSX.Element {
@@ -34,7 +36,7 @@ export function ModelFlowRow({
       {/* Model node — fixed on the left */}
       <div className="flex shrink-0 flex-col items-center rounded-lg border border-slate-700 bg-slate-800/80 px-4 py-3">
         <span className="text-xs font-medium text-slate-300">{model.clientName}</span>
-        <span className="mt-0.5 text-[10px] text-slate-500">Model</span>
+        <span className="mt-0.5 text-[10px] text-slate-500">{providerName}</span>
       </div>
 
       {channels.length === 0 ? (
@@ -48,6 +50,7 @@ export function ModelFlowRow({
           {channels.map((channel) => {
             const isPrimary = primary?.id === channel.id;
             const isFailed = channel.id === simulatedFailedId;
+            const binding = bindings.get(channel.id);
 
             return (
               <div key={channel.id} className="flex items-center gap-2">
@@ -57,9 +60,9 @@ export function ModelFlowRow({
                   isPrimary={isPrimary}
                   animationActive={isPrimary && !isFailed}
                   onClick={() => onChannelClick(channel)}
+                  protocol={channel.protocol}
+                  upstreamName={binding?.upstreamName}
                 />
-                <FlowArrow animated={isPrimary && !isFailed} />
-                <ProviderNode providerName={providerName} />
               </div>
             );
           })}

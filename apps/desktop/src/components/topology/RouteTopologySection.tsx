@@ -262,6 +262,7 @@ export default function RouteTopologySection(): React.JSX.Element {
               model={row.model}
               channels={row.channels}
               providerName={row.providerName}
+              bindings={row.bindings}
               onChannelClick={(ch) => handleChannelClick(ch, row)}
               simulatedFailedId={simulatedFailModelId}
             />

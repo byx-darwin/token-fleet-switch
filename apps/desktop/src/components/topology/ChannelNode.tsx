@@ -6,6 +6,10 @@ interface ChannelNodeProps {
   isPrimary: boolean;
   animationActive: boolean;
   onClick: () => void;
+  /** Protocol display name, e.g. "OpenAI Chat" */
+  protocol?: string;
+  /** Upstream model name this channel routes to */
+  upstreamName?: string;
 }
 
 const colorMap = {
@@ -14,7 +18,7 @@ const colorMap = {
   red: "bg-red-500",
 } as const;
 
-export function ChannelNode({ channel, isPrimary, animationActive, onClick }: ChannelNodeProps): React.JSX.Element {
+export function ChannelNode({ channel, isPrimary, animationActive, onClick, protocol, upstreamName }: ChannelNodeProps): React.JSX.Element {
   const healthColor = getHealthColor(channel);
 
   return (
@@ -39,6 +43,13 @@ export function ChannelNode({ channel, isPrimary, animationActive, onClick }: Ch
       <span className="mt-1 text-[10px] text-slate-500">
         P{channel.priority}
       </span>
+
+      {/* Protocol + upstream */}
+      {protocol && (
+        <span className="mt-0.5 text-[10px] text-slate-500">
+          {protocol}{upstreamName ? ` → ${upstreamName}` : ""}
+        </span>
+      )}
 
       {/* Flow dot indicator */}
       {animationActive && (
