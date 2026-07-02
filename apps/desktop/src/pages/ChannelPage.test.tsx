@@ -28,6 +28,12 @@ vi.mock("react-i18next", () => ({
   }),
 }));
 
+// Mock Toast 组件 — 提供可控的 addToast
+const mockUseToast = vi.hoisted(() => vi.fn());
+vi.mock("../components/Toast", () => ({
+  useToast: mockUseToast,
+}));
+
 // ── 测试数据工厂 ──────────────────────────────────────────────────────────────
 
 function makeChannel(overrides: Partial<{
@@ -98,6 +104,12 @@ function findModelButton(name: string): HTMLElement {
 describe("ChannelPage — default selection (Bug 2 & 3)", () => {
   beforeEach(() => {
     localStorage.clear();
+    mockUseToast.mockReset();
+    mockUseToast.mockReturnValue({
+      addToast: vi.fn(),
+      toasts: [],
+      removeToast: vi.fn(),
+    });
     // 清除 ChannelPage 的 cacheGet/cacheSet 使用的 window 级缓存
     delete (window as Record<string, unknown>).tf_providers;
     delete (window as Record<string, unknown>).tf_models;
@@ -299,5 +311,117 @@ describe("ChannelPage — default selection (Bug 2 & 3)", () => {
 
     // 取消选中后 localStorage 不应包含被取消的模型 ID
     expect(localStorage.getItem("tf_selectedModelId")).not.toBe("m-1");
+  });
+});
+
+// ── 测试连接 handler（Bug 1）────────────────────────────────────────────────
+
+describe("ChannelPage — 测试连接", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    mockUseToast.mockReset();
+    delete (window as Record<string, unknown>).tf_providers;
+    delete (window as Record<string, unknown>).tf_models;
+    delete (window as Record<string, unknown>).tf_channels;
+    delete (window as Record<string, unknown>).tf_channelModels;
+    vi.clearAllMocks();
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("test_should_show_toast_on_successful_connection", async () => {
+    const mockAddToast = vi.fn();
+    mockUseToast.mockReturnValue({
+      addToast: mockAddToast,
+      toasts: [],
+      removeToast: vi.fn(),
+    });
+
+    const { listChannels } = await import("../invoke");
+    vi.mocked(listChannels).mockResolvedValue([
+      makeChannel({ id: "ch-1", name: "Channel A" }),
+    ]);
+
+    render(<ChannelPage />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Channel A" })).toBeInTheDocument();
+    });
+
+    // 点击测试连接按钮
+    fireEvent.click(screen.getByText("channels.testConnection"));
+
+    await waitFor(() => {
+      expect(mockAddToast).toHaveBeenCalledWith("success", "连接成功 — OK");
+    });
+  });
+
+  it("test_should_show_toast_on_connection_error", async () => {
+    const mockAddToast = vi.fn();
+    mockUseToast.mockReturnValue({
+      addToast: mockAddToast,
+      toasts: [],
+      removeToast: vi.fn(),
+    });
+
+    const { testChannelConnection, listChannels } = await import("../invoke");
+    vi.mocked(listChannels).mockResolvedValue([
+      makeChannel({ id: "ch-1", name: "Channel A" }),
+    ]);
+    vi.mocked(testChannelConnection).mockRejectedValue("Connection timeout");
+
+    render(<ChannelPage />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Channel A" })).toBeInTheDocument();
+    });
+
+    // 点击测试连接按钮
+    fireEvent.click(screen.getByText("channels.testConnection"));
+
+    await waitFor(() => {
+      expect(mockAddToast).toHaveBeenCalledWith("error", "测试失败 — Connection timeout");
+    });
+  });
+
+  it("test_should_refresh_channels_after_test", async () => {
+    const mockAddToast = vi.fn();
+    mockUseToast.mockReturnValue({
+      addToast: mockAddToast,
+      toasts: [],
+      removeToast: vi.fn(),
+    });
+
+    const { testChannelConnection, listChannels } = await import("../invoke");
+    // 恢复 testChannelConnection 默认实现（test 2 修改为 rejectedValue）
+    vi.mocked(testChannelConnection).mockResolvedValue({
+      success: true,
+      latencyMs: 100,
+      message: "OK",
+    });
+    vi.mocked(listChannels).mockResolvedValue([
+      makeChannel({ id: "ch-1", name: "Channel A" }),
+    ]);
+
+    render(<ChannelPage />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Channel A" })).toBeInTheDocument();
+    });
+
+    // 测试完成后 fetchData 应被调用 — handler 成功后必调用 fetchData，
+    // 同时 addToast 被调用证明 handler 完整执行
+    fireEvent.click(screen.getByText("channels.testConnection"));
+
+    await waitFor(() => {
+      expect(mockAddToast).toHaveBeenCalledWith("success", expect.any(String));
+      // fetchData 调用了 listChannels：初次加载 + 测试后刷新 = 至少 2 次
+      expect(vi.mocked(listChannels)).toHaveBeenCalledTimes(2);
+    });
   });
 });

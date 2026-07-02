@@ -23,6 +23,7 @@ import {
   testChannelConnection,
 } from "../invoke";
 import type { Provider, Model, Channel, ChannelModelBinding, Protocol, QuotaPolicy } from "../invoke";
+import { useToast } from "../components/Toast";
 
 type Tab = "models" | "channels";
 
@@ -134,6 +135,7 @@ function cacheSet(key: string, val: unknown): void {
 
 export default function ChannelPage(): React.JSX.Element {
   const { t } = useTranslation();
+  const { addToast } = useToast();
 
   // ---- 数据 ----
   // 模块级缓存：页面切换时保留数据，避免重复请求
@@ -147,6 +149,17 @@ export default function ChannelPage(): React.JSX.Element {
   // ---- 详情面板选中状态 ----
   const [selectedModelId, setSelectedModelId] = useState<string | null>(null);
   const [selectedChannelId, setSelectedChannelId] = useState<string | null>(null);
+
+  // 测试连接状态（testResults 供 Task 5 渲染结果 UI 使用）
+  const [testingChannel, setTestingChannel] = useState<string | null>(null);
+  const [testResults, setTestResults] = useState<Record<string, {
+    success: boolean;
+    latencyMs: number;
+    message: string;
+    timestamp: Date;
+  }>>({});
+  void testResults;
+
   const [focusModelId, setFocusModelId] = useState<string | null>(null); // model context when viewing a channel
   const [editingChannel, setEditingChannel] = useState(false);
   const [editingBinding, setEditingBinding] = useState(false);
@@ -225,11 +238,33 @@ export default function ChannelPage(): React.JSX.Element {
 
   // ---- 操作处理 ----
   const handleTestChannel = async (id: string): Promise<void> => {
+    setTestingChannel(id);
     try {
       const result = await testChannelConnection(id);
-      console.warn("Test result:", result);
-    } catch {
-      // ignore
+      const entry = {
+        success: result.success,
+        latencyMs: result.latencyMs,
+        message: result.message,
+        timestamp: new Date(),
+      };
+      setTestResults(prev => ({ ...prev, [id]: entry }));
+
+      if (result.success) {
+        addToast("success", `连接成功 — ${result.message}`);
+      } else {
+        addToast("error", `测试失败 — ${result.message}`);
+      }
+
+      await fetchData(false);
+    } catch (e) {
+      const msg = typeof e === "string" ? e : "Unknown error";
+      setTestResults(prev => ({
+        ...prev,
+        [id]: { success: false, latencyMs: 0, message: msg, timestamp: new Date() },
+      }));
+      addToast("error", `测试失败 — ${msg}`);
+    } finally {
+      setTestingChannel(null);
     }
   };
 
@@ -863,9 +898,10 @@ export default function ChannelPage(): React.JSX.Element {
         <div className="flex items-center gap-2 pt-2 border-t border-slate-800">
           <button
             onClick={() => handleTestChannel(selectedChannel.id)}
-            className="inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs text-slate-400 transition-colors hover:bg-slate-800 hover:text-emerald-400"
+            disabled={testingChannel !== null}
+            className="inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs text-slate-400 transition-colors hover:bg-slate-800 hover:text-emerald-400 disabled:opacity-40 disabled:cursor-not-allowed"
           >
-            <FlaskConical className="h-3.5 w-3.5" />
+            {testingChannel === selectedChannel.id ? <Spinner /> : <FlaskConical className="h-3.5 w-3.5" />}
             {t("channels.testConnection")}
           </button>
           <button
