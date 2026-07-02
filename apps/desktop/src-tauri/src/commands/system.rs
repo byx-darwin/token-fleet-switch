@@ -48,9 +48,13 @@ pub async fn start_proxy(
         .join("token-fleet-switch")
         .join("agent-proxy.db");
 
-    let embedded = crate::embedded_server::start_embedded_server(&db_path, state.port)
-        .await
-        .map_err(|e| format!("Failed to start embedded proxy: {e}"))?;
+    let embedded = crate::embedded_server::start_embedded_server(
+        &db_path,
+        state.port,
+        state.admin_key.clone(),
+    )
+    .await
+    .map_err(|e| format!("Failed to start embedded proxy: {e}"))?;
 
     let proxy_key = embedded.proxy_key.clone();
 

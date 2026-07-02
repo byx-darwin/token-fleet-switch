@@ -91,7 +91,16 @@ pub fn run() {
                 .unwrap_or(11837);
             let admin_base_url = format!("http://127.0.0.1:{port}");
             let admin_key = std::env::var("AGENT_PROXY_ADMIN_KEY")
-                .unwrap_or_else(|_| "token-fleet-switch-dev-key".into());
+                .ok()
+                .filter(|k| !k.is_empty())
+                .unwrap_or_else(|| {
+                    // 未设置环境变量时生成随机 64 字符 hex key，
+                    // 与代理端 resolve_admin_key() 行为一致
+                    (0..32)
+                        .map(|_| format!("{:02x}", rand::random::<u8>()))
+                        .collect::<String>()
+                });
+            let proxy_admin_key = admin_key.clone();
 
             let server_handle: Arc<Mutex<Option<crate::embedded_server::EmbeddedServer>>> =
                 Arc::new(Mutex::new(None));
@@ -135,7 +144,7 @@ pub fn run() {
                     let listen_port = port;
                     eprintln!("[embedded-server] auto-starting...");
                     let embedded =
-                        match crate::embedded_server::start_embedded_server(&db_path, listen_port)
+                        match crate::embedded_server::start_embedded_server(&db_path, listen_port, proxy_admin_key.clone())
                             .await
                         {
                             Ok(embedded) => {

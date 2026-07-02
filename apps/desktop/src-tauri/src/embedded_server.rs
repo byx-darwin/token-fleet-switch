@@ -21,7 +21,7 @@ use agent_proxy_rust_model_router::ModelRouterMiddleware;
 use agent_proxy_rust_storage::{SeedManager, Storage};
 use agent_proxy_rust_storage_sqlite::SqliteStorage;
 
-use crate::{admin::admin_routes, admin_auth::resolve_admin_key};
+use crate::admin::admin_routes;
 
 /// 嵌入式服务器的启动结果。
 #[derive(Debug)]
@@ -90,6 +90,7 @@ pub fn load_or_create_proxy_key(db_dir: &std::path::Path) -> String {
 pub async fn start_embedded_server(
     db_path: &std::path::Path,
     port: u16,
+    admin_key: String,
 ) -> anyhow::Result<EmbeddedServer> {
     let db_dir = db_path.parent().unwrap_or(std::path::Path::new("."));
     if db_dir != std::path::Path::new(".") {
@@ -100,8 +101,7 @@ pub async fn start_embedded_server(
         std::fs::create_dir_all(db_dir)?;
     }
 
-    // ── 生成/读取密钥 ───────────────────────────────────────────
-    let admin_key = resolve_admin_key();
+    // ── 使用传入的密钥 ───────────────────────────────────────────
     let proxy_key = load_or_create_proxy_key(db_dir);
 
     eprintln!("╔══════════════════════════════════════════════════════════╗");
