@@ -12,14 +12,16 @@ interface ChannelNodeProps {
 
 const PROTOCOL_LABELS: Record<string, string> = {
   AnthropicMessages: "Anthropic",
+  anthropic_messages: "Anthropic",
   OpenaiChat: "OpenAI Chat",
+  openai_chat: "OpenAI Chat",
   OpenaiResponses: "OpenAI Resp",
+  openai_responses: "OpenAI Resp",
 };
 
 /** Parse protocols field — format: [{"protocol":"AnthropicMessages","path":"..."}] */
 function parseProtocols(channel: Channel): string[] {
   const raw: unknown = channel.protocols;
-  console.log("[ChannelNode] protocols raw:", raw, "type:", typeof raw);
 
   // Handle array (already parsed from JSON)
   if (Array.isArray(raw)) {

@@ -138,16 +138,11 @@ export default function RouteTopologySection(): React.JSX.Element {
   );
 
   const handleSimulateFailover = useCallback((): void => {
-    console.log("[failover] clicked, displayedRows:", displayedRows.length, "failed:", failedChannelIds);
     const firstRow = displayedRows[0];
-    if (!firstRow || firstRow.channels.length === 0) {
-      console.log("[failover] no row or no channels");
-      return;
-    }
+    if (!firstRow || firstRow.channels.length === 0) return;
 
     // If all channels are already failed, restore everything
     if (failedChannelIds.length >= firstRow.channels.length) {
-      console.log("[failover] all failed, restoring");
       setFailedChannelIds([]);
       return;
     }
@@ -156,9 +151,11 @@ export default function RouteTopologySection(): React.JSX.Element {
     const nextPrimary = firstRow.channels.find(
       (ch) => ch.enabled && ch.healthStatus === "Healthy" && !failedChannelIds.includes(ch.id),
     );
-    console.log("[failover] nextPrimary:", nextPrimary?.name, "channels:", firstRow.channels.map(c => ({name: c.name, enabled: c.enabled, health: c.healthStatus})));
     if (nextPrimary) {
       setFailedChannelIds([...failedChannelIds, nextPrimary.id]);
+    } else {
+      // No healthy channel to fail — all are already Unavailable/Degraded, restore
+      setFailedChannelIds([]);
     }
   }, [displayedRows, failedChannelIds]);
 
