@@ -26,6 +26,9 @@ import type { Provider, Model, Channel, ChannelModelBinding, Protocol, QuotaPoli
 
 type Tab = "models" | "channels";
 
+const LS_SELECTED_CHANNEL = "tf_selectedChannelId";
+const LS_SELECTED_MODEL = "tf_selectedModelId";
+
 // ── Tiny helpers ──────────────────────────────────────────────────────────────
 
 function Spinner(): React.JSX.Element {
@@ -199,6 +202,26 @@ export default function ChannelPage(): React.JSX.Element {
     console.log("[ChannelPage] useEffect, hasCache=", hasCache);
     void fetchData(!hasCache);
   }, [fetchData]);
+
+  // ── Default selection: restore from localStorage or pick first item ──────
+
+  useEffect(() => {
+    if (channels.length === 0) return;
+    const currentValid = selectedChannelId && channels.some(c => c.id === selectedChannelId);
+    if (currentValid) return;
+    const saved = localStorage.getItem(LS_SELECTED_CHANNEL);
+    const savedValid = saved && channels.some(c => c.id === saved);
+    setSelectedChannelId(savedValid ? saved : channels[0].id);
+  }, [channels, selectedChannelId]);
+
+  useEffect(() => {
+    if (models.length === 0) return;
+    const currentValid = selectedModelId && models.some(m => m.id === selectedModelId);
+    if (currentValid) return;
+    const saved = localStorage.getItem(LS_SELECTED_MODEL);
+    const savedValid = saved && models.some(m => m.id === saved);
+    setSelectedModelId(savedValid ? saved : models[0].id);
+  }, [models, selectedModelId]);
 
   // ---- actions ----
   const handleTestChannel = async (id: string): Promise<void> => {
@@ -999,6 +1022,7 @@ export default function ChannelPage(): React.JSX.Element {
                       key={m.id}
                       onClick={() => {
                         setSelectedModelId(selectedModelId === m.id ? null : m.id);
+                        localStorage.setItem(LS_SELECTED_MODEL, m.id);
                         setSelectedChannelId(null);
                       }}
                       className={`w-full px-4 py-3 text-left transition-colors hover:bg-slate-800/40 ${
@@ -1079,6 +1103,7 @@ export default function ChannelPage(): React.JSX.Element {
                         setSelectedChannelId(
                           selectedChannelId === c.id ? null : c.id,
                         );
+                        localStorage.setItem(LS_SELECTED_CHANNEL, c.id);
                         setFocusModelId(null);
                         setEditingChannel(false);
                       }}
