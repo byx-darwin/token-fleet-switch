@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useCallback } from "react";
+import { createContext, useContext, useState, useCallback, useRef } from "react";
 import { X, AlertCircle, CheckCircle, Info } from "lucide-react";
 
 type ToastType = "error" | "success" | "info";
@@ -27,11 +27,13 @@ export function useToast(): ToastContextType {
 
 export function ToastProvider({ children }: { children: React.ReactNode }): React.JSX.Element {
   const [toasts, setToasts] = useState<Toast[]>([]);
+  const idCounter = useRef(0);
 
   const addToast = useCallback((type: ToastType, message: string) => {
-    const id = crypto.randomUUID();
+    idCounter.current += 1;
+    const id = `toast-${idCounter.current}`;
     setToasts(prev => [...prev, { id, type, message }]);
-    // Auto-remove after 5 seconds
+    // 5 秒后自动消失
     setTimeout(() => {
       setToasts(prev => prev.filter(t => t.id !== id));
     }, 5000);
@@ -95,8 +97,12 @@ function ToastItem({
       <Icon className={`h-5 w-5 shrink-0 mt-0.5 ${iconColors}`} />
       <p className="text-sm flex-1">{toast.message}</p>
       <button
-        onClick={() => onRemove(toast.id)}
-        className="shrink-0 text-slate-400 hover:text-slate-200 transition-colors"
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          onRemove(toast.id);
+        }}
+        className="shrink-0 text-slate-400 hover:text-slate-200 transition-colors cursor-pointer"
       >
         <X className="h-4 w-4" />
       </button>
