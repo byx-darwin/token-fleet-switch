@@ -60,7 +60,6 @@ export function ModelFlowRow({
                   isPrimary={isPrimary}
                   animationActive={isPrimary && !isFailed}
                   onClick={() => onChannelClick(channel)}
-                  protocol={channel.protocol}
                   upstreamName={binding?.upstreamName}
                 />
               </div>

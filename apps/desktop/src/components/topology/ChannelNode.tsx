@@ -6,10 +6,30 @@ interface ChannelNodeProps {
   isPrimary: boolean;
   animationActive: boolean;
   onClick: () => void;
-  /** Protocol display name, e.g. "OpenAI Chat" */
-  protocol?: string;
   /** Upstream model name this channel routes to */
   upstreamName?: string;
+}
+
+const PROTOCOL_LABELS: Record<string, string> = {
+  AnthropicMessages: "Anthropic",
+  OpenaiChat: "OpenAI Chat",
+  OpenaiResponses: "OpenAI Resp",
+};
+
+/** Parse protocols JSON string, fall back to single protocol field */
+function parseProtocols(channel: Channel): string[] {
+  try {
+    const arr: unknown = JSON.parse(channel.protocols);
+    if (Array.isArray(arr) && arr.length > 0) return arr.map(String);
+  } catch { /* not JSON, try comma */ }
+  if (channel.protocols.includes(",")) {
+    return channel.protocols.split(",").map((s) => s.trim()).filter(Boolean);
+  }
+  return [channel.protocol];
+}
+
+function protocolLabel(p: string): string {
+  return PROTOCOL_LABELS[p] ?? p;
 }
 
 const colorMap = {
@@ -18,8 +38,9 @@ const colorMap = {
   red: "bg-red-500",
 } as const;
 
-export function ChannelNode({ channel, isPrimary, animationActive, onClick, protocol, upstreamName }: ChannelNodeProps): React.JSX.Element {
+export function ChannelNode({ channel, isPrimary, animationActive, onClick, upstreamName }: ChannelNodeProps): React.JSX.Element {
   const healthColor = getHealthColor(channel);
+  const protocols = parseProtocols(channel);
 
   return (
     <button
@@ -45,11 +66,16 @@ export function ChannelNode({ channel, isPrimary, animationActive, onClick, prot
       </span>
 
       {/* Protocol + upstream */}
-      {protocol && (
-        <span className="mt-0.5 text-[10px] text-slate-500">
-          {protocol}{upstreamName ? ` → ${upstreamName}` : ""}
-        </span>
-      )}
+      <div className="mt-0.5 flex items-center gap-1 flex-wrap justify-center">
+        {protocols.map((p) => (
+          <span key={p} className="rounded border border-slate-700 bg-slate-800 px-1 text-[9px] text-slate-500">
+            {protocolLabel(p)}
+          </span>
+        ))}
+        {upstreamName && (
+          <span className="text-[10px] text-slate-400">→ {upstreamName}</span>
+        )}
+      </div>
 
       {/* Flow dot indicator */}
       {animationActive && (
