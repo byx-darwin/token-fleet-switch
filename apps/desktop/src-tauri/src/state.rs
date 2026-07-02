@@ -54,11 +54,27 @@ impl AppState {
     /// falls back to the startup-configured key.
     #[must_use]
     pub fn active_admin_key(&self) -> String {
-        self.server_handle
-            .lock()
-            .ok()
-            .and_then(|lock| lock.as_ref().map(|es| es.admin_key.clone()))
-            .unwrap_or_else(|| self.admin_key.clone())
+        let lock_result = self.server_handle.lock().ok();
+        let from_handle = lock_result
+            .as_ref()
+            .and_then(|lock| lock.as_ref().map(|es| es.admin_key.clone()));
+        match &from_handle {
+            Some(key) => {
+                eprintln!(
+                    "[active_admin_key] from EmbeddedServer handle, len={}",
+                    key.len()
+                );
+                key.clone()
+            }
+            None => {
+                let fallback = self.admin_key.clone();
+                eprintln!(
+                    "[active_admin_key] fallback to AppState.admin_key, len={}",
+                    fallback.len()
+                );
+                fallback
+            }
+        }
     }
 
     /// Returns the active proxy key for `/v1/*` forwarding requests.

@@ -89,7 +89,9 @@ fi
 
 # ── Launch ──────────────────────────────────────────────────────
 
-export AGENT_PROXY_ADMIN_KEY="${AGENT_PROXY_ADMIN_KEY:-token-fleet-switch-dev-key}"
+# 不再硬编码 admin key — 由 Rust 端统一生成随机 64 字符 key，
+# 确保桌面 app 和嵌入式代理使用相同的 key。
+# 如需自定义，在启动前设置: export AGENT_PROXY_ADMIN_KEY="your-key"
 
 echo "🚀 Launching Tauri dev mode (isolated)..."
 echo "   Press Ctrl+C to stop"
