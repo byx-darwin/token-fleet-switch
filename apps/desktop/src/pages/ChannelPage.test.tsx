@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import ChannelPage from "./ChannelPage";
+import type { Protocol, BillingType, HealthStatus, QuotaPolicy } from "../invoke";
 
 // ── 模块 Mock ─────────────────────────────────────────────────────────────────
 
@@ -36,31 +37,40 @@ vi.mock("../components/Toast", () => ({
 
 // ── 测试数据工厂 ──────────────────────────────────────────────────────────────
 
-function makeChannel(overrides: Partial<{
-  id: string; name: string; healthStatus: string; priority: number;
-}> = {}) {
+function makeChannel(
+  overrides: Partial<{
+    id: string;
+    name: string;
+    healthStatus: string;
+    priority: number;
+  }> = {},
+) {
   return {
     id: overrides.id ?? "ch-1",
     name: overrides.name ?? "Channel A",
     apiKeyRef: "",
     baseUrl: "https://api.example.com",
-    protocol: "OpenaiChat",
+    protocol: "OpenaiChat" as Protocol,
     protocols: "[]",
-    billingType: "Metered",
+    billingType: "Metered" as BillingType,
     priority: overrides.priority ?? 1,
     enabled: true,
-    healthStatus: overrides.healthStatus ?? "Healthy",
+    healthStatus: (overrides.healthStatus ?? "Healthy") as HealthStatus,
     cooldownUntil: null,
     consecutiveFailures: 0,
     monthlyQuota: null,
-    quotaPolicy: "FallbackToMetered",
+    quotaPolicy: "FallbackToMetered" as QuotaPolicy,
     createdAt: "2024-01-01T00:00:00Z",
   };
 }
 
-function makeModel(overrides: Partial<{
-  id: string; clientName: string; providerId: string;
-}> = {}) {
+function makeModel(
+  overrides: Partial<{
+    id: string;
+    clientName: string;
+    providerId: string;
+  }> = {},
+) {
   return {
     id: overrides.id ?? "m-1",
     providerId: overrides.providerId ?? "p-1",
@@ -94,7 +104,7 @@ function findChannelButton(name: string): HTMLElement {
 /** 与 findChannelButton 类似，用于查找模型列表中的按钮 */
 function findModelButton(name: string): HTMLElement {
   const nameEls = screen.getAllByText(name, { selector: "p" });
-  const inButton = nameEls.find(el => el.closest("button"));
+  const inButton = nameEls.find((el) => el.closest("button"));
   if (!inButton) throw new Error(`未找到包含名称 "${name}" 的模型按钮`);
   return inButton.closest("button")!;
 }
@@ -111,10 +121,10 @@ describe("ChannelPage — default selection (Bug 2 & 3)", () => {
       removeToast: vi.fn(),
     });
     // 清除 ChannelPage 的 cacheGet/cacheSet 使用的 window 级缓存
-    delete (window as Record<string, unknown>).tf_providers;
-    delete (window as Record<string, unknown>).tf_models;
-    delete (window as Record<string, unknown>).tf_channels;
-    delete (window as Record<string, unknown>).tf_channelModels;
+    delete (window as unknown as Record<string, unknown>).tf_providers;
+    delete (window as unknown as Record<string, unknown>).tf_models;
+    delete (window as unknown as Record<string, unknown>).tf_channels;
+    delete (window as unknown as Record<string, unknown>).tf_channelModels;
     vi.clearAllMocks();
 
     // 清除 ChannelPage 调试日志使用的 console 输出
@@ -140,7 +150,9 @@ describe("ChannelPage — default selection (Bug 2 & 3)", () => {
 
     // 详情面板标题应显示第一个渠道的名称
     await waitFor(() => {
-      expect(screen.getByRole("heading", { name: "Channel A" })).toBeInTheDocument();
+      expect(
+        screen.getByRole("heading", { name: "Channel A" }),
+      ).toBeInTheDocument();
     });
 
     // 第一个渠道按钮应具有选中样式
@@ -163,7 +175,9 @@ describe("ChannelPage — default selection (Bug 2 & 3)", () => {
 
     // 详情面板应显示已保存的渠道（ch-2），而非第一个
     await waitFor(() => {
-      expect(screen.getByRole("heading", { name: "Channel B" })).toBeInTheDocument();
+      expect(
+        screen.getByRole("heading", { name: "Channel B" }),
+      ).toBeInTheDocument();
     });
 
     // 第二个渠道按钮应被选中
@@ -186,7 +200,9 @@ describe("ChannelPage — default selection (Bug 2 & 3)", () => {
 
     // 已保存的 ID 不存在 → 回退到第一个渠道
     await waitFor(() => {
-      expect(screen.getByRole("heading", { name: "Channel A" })).toBeInTheDocument();
+      expect(
+        screen.getByRole("heading", { name: "Channel A" }),
+      ).toBeInTheDocument();
     });
 
     // 第一个渠道应被选中
@@ -205,7 +221,9 @@ describe("ChannelPage — default selection (Bug 2 & 3)", () => {
 
     // 等待数据加载完成，第一个渠道自动选中
     await waitFor(() => {
-      expect(screen.getByRole("heading", { name: "Channel A" })).toBeInTheDocument();
+      expect(
+        screen.getByRole("heading", { name: "Channel A" }),
+      ).toBeInTheDocument();
     });
 
     // 点击第二个渠道
@@ -213,7 +231,9 @@ describe("ChannelPage — default selection (Bug 2 & 3)", () => {
 
     // 详情面板应切换显示 Channel B
     await waitFor(() => {
-      expect(screen.getByRole("heading", { name: "Channel B" })).toBeInTheDocument();
+      expect(
+        screen.getByRole("heading", { name: "Channel B" }),
+      ).toBeInTheDocument();
     });
 
     // localStorage 应持久化新的选中项
@@ -234,7 +254,9 @@ describe("ChannelPage — default selection (Bug 2 & 3)", () => {
 
     // 模型详情面板标题应显示第一个模型的名称
     await waitFor(() => {
-      expect(screen.getByRole("heading", { name: "Model Alpha" })).toBeInTheDocument();
+      expect(
+        screen.getByRole("heading", { name: "Model Alpha" }),
+      ).toBeInTheDocument();
     });
 
     // 第一个模型按钮应具有选中样式
@@ -256,7 +278,9 @@ describe("ChannelPage — default selection (Bug 2 & 3)", () => {
 
     // 等待数据加载完成，第一个模型自动选中
     await waitFor(() => {
-      expect(screen.getByRole("heading", { name: "Model Alpha" })).toBeInTheDocument();
+      expect(
+        screen.getByRole("heading", { name: "Model Alpha" }),
+      ).toBeInTheDocument();
     });
 
     // 点击第二个模型
@@ -281,7 +305,9 @@ describe("ChannelPage — default selection (Bug 2 & 3)", () => {
 
     // 等待数据加载完成，第一个渠道自动选中
     await waitFor(() => {
-      expect(screen.getByRole("heading", { name: "Channel A" })).toBeInTheDocument();
+      expect(
+        screen.getByRole("heading", { name: "Channel A" }),
+      ).toBeInTheDocument();
     });
 
     // 点击已选中的第一个渠道（取消选中）
@@ -303,7 +329,9 @@ describe("ChannelPage — default selection (Bug 2 & 3)", () => {
 
     // 等待数据加载完成，第一个模型自动选中
     await waitFor(() => {
-      expect(screen.getByRole("heading", { name: "Model Alpha" })).toBeInTheDocument();
+      expect(
+        screen.getByRole("heading", { name: "Model Alpha" }),
+      ).toBeInTheDocument();
     });
 
     // 点击已选中的第一个模型（取消选中）
@@ -320,10 +348,10 @@ describe("ChannelPage — 测试连接", () => {
   beforeEach(() => {
     localStorage.clear();
     mockUseToast.mockReset();
-    delete (window as Record<string, unknown>).tf_providers;
-    delete (window as Record<string, unknown>).tf_models;
-    delete (window as Record<string, unknown>).tf_channels;
-    delete (window as Record<string, unknown>).tf_channelModels;
+    delete (window as unknown as Record<string, unknown>).tf_providers;
+    delete (window as unknown as Record<string, unknown>).tf_models;
+    delete (window as unknown as Record<string, unknown>).tf_channels;
+    delete (window as unknown as Record<string, unknown>).tf_channelModels;
     vi.clearAllMocks();
     vi.spyOn(console, "log").mockImplementation(() => undefined);
     vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -350,7 +378,9 @@ describe("ChannelPage — 测试连接", () => {
     render(<ChannelPage />);
 
     await waitFor(() => {
-      expect(screen.getByRole("heading", { name: "Channel A" })).toBeInTheDocument();
+      expect(
+        screen.getByRole("heading", { name: "Channel A" }),
+      ).toBeInTheDocument();
     });
 
     // 点击测试连接按钮
@@ -378,14 +408,19 @@ describe("ChannelPage — 测试连接", () => {
     render(<ChannelPage />);
 
     await waitFor(() => {
-      expect(screen.getByRole("heading", { name: "Channel A" })).toBeInTheDocument();
+      expect(
+        screen.getByRole("heading", { name: "Channel A" }),
+      ).toBeInTheDocument();
     });
 
     // 点击测试连接按钮
     fireEvent.click(screen.getByText("channels.testConnection"));
 
     await waitFor(() => {
-      expect(mockAddToast).toHaveBeenCalledWith("error", "测试失败 — Connection timeout");
+      expect(mockAddToast).toHaveBeenCalledWith(
+        "error",
+        "测试失败 — Connection timeout",
+      );
     });
   });
 
@@ -411,7 +446,9 @@ describe("ChannelPage — 测试连接", () => {
     render(<ChannelPage />);
 
     await waitFor(() => {
-      expect(screen.getByRole("heading", { name: "Channel A" })).toBeInTheDocument();
+      expect(
+        screen.getByRole("heading", { name: "Channel A" }),
+      ).toBeInTheDocument();
     });
 
     // 测试完成后 fetchData 应被调用 — handler 成功后必调用 fetchData，
@@ -438,8 +475,16 @@ describe("ChannelPage — 测试连接", () => {
     ]);
 
     // 用可控 Promise 模拟异步测试连接
-    let resolveTest!: (v: { success: boolean; latencyMs: number; message: string }) => void;
-    const pendingPromise = new Promise<{ success: boolean; latencyMs: number; message: string }>((resolve) => {
+    let resolveTest!: (v: {
+      success: boolean;
+      latencyMs: number;
+      message: string;
+    }) => void;
+    const pendingPromise = new Promise<{
+      success: boolean;
+      latencyMs: number;
+      message: string;
+    }>((resolve) => {
       resolveTest = resolve;
     });
     vi.mocked(testChannelConnection).mockReturnValue(pendingPromise);
@@ -447,11 +492,15 @@ describe("ChannelPage — 测试连接", () => {
     render(<ChannelPage />);
 
     await waitFor(() => {
-      expect(screen.getByRole("heading", { name: "Channel A" })).toBeInTheDocument();
+      expect(
+        screen.getByRole("heading", { name: "Channel A" }),
+      ).toBeInTheDocument();
     });
 
     // 点击测试连接按钮
-    const testBtn = screen.getByText("channels.testConnection").closest("button")!;
+    const testBtn = screen
+      .getByText("channels.testConnection")
+      .closest("button")!;
     fireEvent.click(testBtn);
 
     // 测试进行中：按钮应显示 "测试中..." 且被禁用
@@ -485,7 +534,9 @@ describe("ChannelPage — 测试连接", () => {
     render(<ChannelPage />);
 
     await waitFor(() => {
-      expect(screen.getByRole("heading", { name: "Channel A" })).toBeInTheDocument();
+      expect(
+        screen.getByRole("heading", { name: "Channel A" }),
+      ).toBeInTheDocument();
     });
 
     // 点击测试连接按钮
@@ -515,7 +566,9 @@ describe("ChannelPage — 测试连接", () => {
     render(<ChannelPage />);
 
     await waitFor(() => {
-      expect(screen.getByRole("heading", { name: "Channel A" })).toBeInTheDocument();
+      expect(
+        screen.getByRole("heading", { name: "Channel A" }),
+      ).toBeInTheDocument();
     });
 
     fireEvent.click(screen.getByText("channels.testConnection"));
@@ -546,7 +599,9 @@ describe("ChannelPage — 测试连接", () => {
     render(<ChannelPage />);
 
     await waitFor(() => {
-      expect(screen.getByRole("heading", { name: "Channel A" })).toBeInTheDocument();
+      expect(
+        screen.getByRole("heading", { name: "Channel A" }),
+      ).toBeInTheDocument();
     });
 
     fireEvent.click(screen.getByText("channels.testConnection"));

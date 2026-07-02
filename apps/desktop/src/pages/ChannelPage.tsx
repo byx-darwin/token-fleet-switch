@@ -22,7 +22,14 @@ import {
   updateChannel,
   testChannelConnection,
 } from "../invoke";
-import type { Provider, Model, Channel, ChannelModelBinding, Protocol, QuotaPolicy } from "../invoke";
+import type {
+  Provider,
+  Model,
+  Channel,
+  ChannelModelBinding,
+  Protocol,
+  QuotaPolicy,
+} from "../invoke";
 import { useToast } from "../components/Toast";
 
 type Tab = "models" | "channels";
@@ -139,33 +146,65 @@ export default function ChannelPage(): React.JSX.Element {
 
   // ---- 数据 ----
   // 模块级缓存：页面切换时保留数据，避免重复请求
-  const [providers, setProviders] = useState<Provider[]>(() => cacheGet("tf_providers", [] as Provider[]));
-  const [models, setModels] = useState<Model[]>(() => cacheGet("tf_models", [] as Model[]));
-  const [channels, setChannels] = useState<Channel[]>(() => cacheGet("tf_channels", [] as Channel[]));
-  const [channelModels, setChannelModels] = useState<ChannelModelBinding[]>(() => cacheGet("tf_channelModels", [] as ChannelModelBinding[]));
+  const [providers, setProviders] = useState<Provider[]>(() =>
+    cacheGet("tf_providers", [] as Provider[]),
+  );
+  const [models, setModels] = useState<Model[]>(() =>
+    cacheGet("tf_models", [] as Model[]),
+  );
+  const [channels, setChannels] = useState<Channel[]>(() =>
+    cacheGet("tf_channels", [] as Channel[]),
+  );
+  const [channelModels, setChannelModels] = useState<ChannelModelBinding[]>(
+    () => cacheGet("tf_channelModels", [] as ChannelModelBinding[]),
+  );
   const [selectedProvider, setSelectedProvider] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   // ---- 详情面板选中状态 ----
   const [selectedModelId, setSelectedModelId] = useState<string | null>(null);
-  const [selectedChannelId, setSelectedChannelId] = useState<string | null>(null);
+  const [selectedChannelId, setSelectedChannelId] = useState<string | null>(
+    null,
+  );
 
   // 测试连接状态（testResults 供 Task 5 渲染结果 UI 使用）
   const [testingChannel, setTestingChannel] = useState<string | null>(null);
-  const [testResults, setTestResults] = useState<Record<string, {
-    success: boolean;
-    latencyMs: number;
-    message: string;
-    timestamp: Date;
-  }>>({});
+  const [testResults, setTestResults] = useState<
+    Record<
+      string,
+      {
+        success: boolean;
+        latencyMs: number;
+        message: string;
+        timestamp: Date;
+      }
+    >
+  >({});
 
   const [focusModelId, setFocusModelId] = useState<string | null>(null); // model context when viewing a channel
   const [editingChannel, setEditingChannel] = useState(false);
   const [editingBinding, setEditingBinding] = useState(false);
-  const [bindingEditForm, setBindingEditForm] = useState({ priceInput: "", priceOutput: "", currency: "", protocol: "OpenaiChat" as Protocol, path: "", upstreamName: "" });
+  const [bindingEditForm, setBindingEditForm] = useState({
+    priceInput: "",
+    priceOutput: "",
+    currency: "",
+    protocol: "OpenaiChat" as Protocol,
+    path: "",
+    upstreamName: "",
+  });
   const [showBindForm, setShowBindForm] = useState(false);
-  const [deletingBindingId, setDeletingBindingId] = useState<string | null>(null);
-  const [bindForm, setBindForm] = useState({ channelId: "", upstreamName: "", priceInput: "", priceOutput: "", currency: "CNY", protocol: "OpenaiChat" as Protocol, path: "" });
+  const [deletingBindingId, setDeletingBindingId] = useState<string | null>(
+    null,
+  );
+  const [bindForm, setBindForm] = useState({
+    channelId: "",
+    upstreamName: "",
+    priceInput: "",
+    priceOutput: "",
+    currency: "CNY",
+    protocol: "OpenaiChat" as Protocol,
+    path: "",
+  });
   const [channelEditForm, setChannelEditForm] = useState({
     name: "",
     priority: "",
@@ -178,22 +217,49 @@ export default function ChannelPage(): React.JSX.Element {
   // ---- 标签页 ----
   const [activeTab, setActiveTab] = useState<Tab>("channels");
 
-
   // ---- 数据请求 ----
   const fetchData = useCallback(async (showLoading: boolean) => {
     console.log("[ChannelPage] fetchData called, showLoading=", showLoading);
     if (showLoading) setLoading(true);
     try {
       const [p, m, c, cm] = await Promise.all([
-        listProviders().catch(e => { console.error("[ChannelPage] listProviders failed:", e); return []; }),
-        listModels().catch(e => { console.error("[ChannelPage] listModels failed:", e); return []; }),
-        listChannels().catch(e => { console.error("[ChannelPage] listChannels failed:", e); return []; }),
-        listChannelModels().catch(e => { console.error("[ChannelPage] listChannelModels failed:", e); return []; }),
+        listProviders().catch((e) => {
+          console.error("[ChannelPage] listProviders failed:", e);
+          return [];
+        }),
+        listModels().catch((e) => {
+          console.error("[ChannelPage] listModels failed:", e);
+          return [];
+        }),
+        listChannels().catch((e) => {
+          console.error("[ChannelPage] listChannels failed:", e);
+          return [];
+        }),
+        listChannelModels().catch((e) => {
+          console.error("[ChannelPage] listChannelModels failed:", e);
+          return [];
+        }),
       ]);
-      console.log("[ChannelPage] providers:", Array.isArray(p) ? p.length : typeof p, p);
-      console.log("[ChannelPage] models:", Array.isArray(m) ? m.length : typeof m, m);
-      console.log("[ChannelPage] channels:", Array.isArray(c) ? c.length : typeof c, c);
-      console.log("[ChannelPage] channelModels:", Array.isArray(cm) ? cm.length : typeof cm, cm);
+      console.log(
+        "[ChannelPage] providers:",
+        Array.isArray(p) ? p.length : typeof p,
+        p,
+      );
+      console.log(
+        "[ChannelPage] models:",
+        Array.isArray(m) ? m.length : typeof m,
+        m,
+      );
+      console.log(
+        "[ChannelPage] channels:",
+        Array.isArray(c) ? c.length : typeof c,
+        c,
+      );
+      console.log(
+        "[ChannelPage] channelModels:",
+        Array.isArray(cm) ? cm.length : typeof cm,
+        cm,
+      );
       cacheSet("tf_providers", p);
       cacheSet("tf_models", m);
       cacheSet("tf_channels", c);
@@ -210,7 +276,8 @@ export default function ChannelPage(): React.JSX.Element {
   }, []);
 
   useEffect(() => {
-    const hasCache = cacheGet("tf_providers", null) && cacheGet("tf_channels", null);
+    const hasCache =
+      cacheGet("tf_providers", null) && cacheGet("tf_channels", null);
     console.log("[ChannelPage] useEffect, hasCache=", hasCache);
     void fetchData(!hasCache);
   }, [fetchData]);
@@ -219,19 +286,21 @@ export default function ChannelPage(): React.JSX.Element {
 
   useEffect(() => {
     if (channels.length === 0) return;
-    const currentValid = selectedChannelId && channels.some(c => c.id === selectedChannelId);
+    const currentValid =
+      selectedChannelId && channels.some((c) => c.id === selectedChannelId);
     if (currentValid) return;
     const saved = localStorage.getItem(LS_SELECTED_CHANNEL);
-    const savedValid = saved && channels.some(c => c.id === saved);
+    const savedValid = saved && channels.some((c) => c.id === saved);
     setSelectedChannelId(savedValid ? saved : channels[0].id);
   }, [channels, selectedChannelId]);
 
   useEffect(() => {
     if (models.length === 0) return;
-    const currentValid = selectedModelId && models.some(m => m.id === selectedModelId);
+    const currentValid =
+      selectedModelId && models.some((m) => m.id === selectedModelId);
     if (currentValid) return;
     const saved = localStorage.getItem(LS_SELECTED_MODEL);
-    const savedValid = saved && models.some(m => m.id === saved);
+    const savedValid = saved && models.some((m) => m.id === saved);
     setSelectedModelId(savedValid ? saved : models[0].id);
   }, [models, selectedModelId]);
 
@@ -246,7 +315,7 @@ export default function ChannelPage(): React.JSX.Element {
         message: result.message,
         timestamp: new Date(),
       };
-      setTestResults(prev => ({ ...prev, [id]: entry }));
+      setTestResults((prev) => ({ ...prev, [id]: entry }));
 
       if (result.success) {
         addToast("success", `连接成功 — ${result.message}`);
@@ -257,9 +326,14 @@ export default function ChannelPage(): React.JSX.Element {
       await fetchData(false);
     } catch (e) {
       const msg = typeof e === "string" ? e : "Unknown error";
-      setTestResults(prev => ({
+      setTestResults((prev) => ({
         ...prev,
-        [id]: { success: false, latencyMs: 0, message: msg, timestamp: new Date() },
+        [id]: {
+          success: false,
+          latencyMs: 0,
+          message: msg,
+          timestamp: new Date(),
+        },
       }));
       addToast("error", `测试失败 — ${msg}`);
     } finally {
@@ -273,7 +347,9 @@ export default function ChannelPage(): React.JSX.Element {
       name: selectedChannel.name,
       priority: String(selectedChannel.priority),
       enabled: selectedChannel.enabled,
-      monthlyQuota: selectedChannel.monthlyQuota ? String(selectedChannel.monthlyQuota) : "",
+      monthlyQuota: selectedChannel.monthlyQuota
+        ? String(selectedChannel.monthlyQuota)
+        : "",
       quotaPolicy: selectedChannel.quotaPolicy,
       apiKeyRef: selectedChannel.apiKeyRef,
     });
@@ -282,7 +358,8 @@ export default function ChannelPage(): React.JSX.Element {
 
   const handleSaveChannel = async (): Promise<void> => {
     if (!selectedChannel) return;
-    const priority = parseInt(channelEditForm.priority, 10) || selectedChannel.priority;
+    const priority =
+      parseInt(channelEditForm.priority, 10) || selectedChannel.priority;
     const monthlyQuota = channelEditForm.monthlyQuota
       ? parseInt(channelEditForm.monthlyQuota, 10)
       : undefined;
@@ -307,7 +384,11 @@ export default function ChannelPage(): React.JSX.Element {
   // 详情面板的派生数据
   const selectedModel = models.find((m) => m.id === selectedModelId) ?? null;
   const modelChannels = selectedModelId
-    ? channels.filter((c) => channelModels.some((cm) => cm.channelId === c.id && cm.modelId === selectedModelId))
+    ? channels.filter((c) =>
+        channelModels.some(
+          (cm) => cm.channelId === c.id && cm.modelId === selectedModelId,
+        ),
+      )
     : [];
   const selectedChannel =
     channels.find((c) => c.id === selectedChannelId) ?? null;
@@ -315,17 +396,21 @@ export default function ChannelPage(): React.JSX.Element {
     ? channelModels.filter((cm) => cm.channelId === selectedChannel.id)
     : [];
   const focusModelBinding = focusModelId
-    ? channelModels.find((cm) => cm.channelId === selectedChannel?.id && cm.modelId === focusModelId) ?? null
+    ? (channelModels.find(
+        (cm) =>
+          cm.channelId === selectedChannel?.id && cm.modelId === focusModelId,
+      ) ?? null)
     : null;
   const focusModel = focusModelBinding
-    ? models.find((m) => m.id === focusModelBinding.modelId) ?? null
+    ? (models.find((m) => m.id === focusModelBinding.modelId) ?? null)
     : null;
-  const channelModel: Model | null = focusModel
-    ?? (channelBoundModels.length > 0
-      ? models.find((m) => m.id === channelBoundModels[0].modelId) ?? null
+  const channelModel: Model | null =
+    focusModel ??
+    (channelBoundModels.length > 0
+      ? (models.find((m) => m.id === channelBoundModels[0].modelId) ?? null)
       : null);
   const channelProvider: Provider | null = channelModel
-    ? providers.find((p) => p.id === channelModel.providerId) ?? null
+    ? (providers.find((p) => p.id === channelModel.providerId) ?? null)
     : null;
 
   // ── 详情面板内容 ─────────────────────────────────────────────────────────
@@ -333,17 +418,18 @@ export default function ChannelPage(): React.JSX.Element {
   /** 渲染模型详情面板（模型信息 + 关联渠道） */
   function renderModelDetail(): React.JSX.Element | null {
     if (!selectedModel) return null;
-    const provider = providers.find(
-      (p) => p.id === selectedModel.providerId,
-    );
+    const provider = providers.find((p) => p.id === selectedModel.providerId);
 
     return (
       <div className="p-4 space-y-4">
         {/* 模型信息 */}
         <div>
-          <h3 className="text-base font-semibold">{selectedModel.clientName}</h3>
+          <h3 className="text-base font-semibold">
+            {selectedModel.clientName}
+          </h3>
           <p className="text-xs text-slate-400">
-            {provider?.name ?? "Unknown"} &middot; {t("channels.contextWindow")}: {formatContext(selectedModel.contextWindow)}
+            {provider?.name ?? "Unknown"} &middot; {t("channels.contextWindow")}
+            : {formatContext(selectedModel.contextWindow)}
           </p>
         </div>
 
@@ -368,47 +454,150 @@ export default function ChannelPage(): React.JSX.Element {
         <div>
           <div className="flex items-center justify-between mb-2">
             <p className="text-xs font-medium text-slate-400">
-              {t("channels.modelChannels") ?? "Channels"} ({modelChannels.length})
+              {t("channels.modelChannels") ?? "Channels"} (
+              {modelChannels.length})
             </p>
             <button
               onClick={() => {
                 setShowBindForm(!showBindForm);
                 if (!showBindForm) {
-                  const ch = channels.find((c) => !channelModels.some((cm) => cm.channelId === c.id && cm.modelId === selectedModel.id));
-                  setBindForm({ channelId: ch?.id ?? "", upstreamName: selectedModel.clientName, priceInput: String(selectedModel.priceInput), priceOutput: String(selectedModel.priceOutput), currency: selectedModel.currency, protocol: "OpenaiChat" as Protocol, path: "/v1/chat/completions" });
+                  const ch = channels.find(
+                    (c) =>
+                      !channelModels.some(
+                        (cm) =>
+                          cm.channelId === c.id &&
+                          cm.modelId === selectedModel.id,
+                      ),
+                  );
+                  setBindForm({
+                    channelId: ch?.id ?? "",
+                    upstreamName: selectedModel.clientName,
+                    priceInput: String(selectedModel.priceInput),
+                    priceOutput: String(selectedModel.priceOutput),
+                    currency: selectedModel.currency,
+                    protocol: "OpenaiChat" as Protocol,
+                    path: "/v1/chat/completions",
+                  });
                 }
               }}
               className="rounded p-1 text-slate-500 hover:bg-slate-800 hover:text-brand-400 text-lg leading-none"
-            >+</button>
+            >
+              +
+            </button>
           </div>
           {showBindForm && (
             <div className="mb-3 rounded-lg border border-brand-500/30 bg-brand-600/5 p-3 space-y-2">
               <Field label="Channel">
-                <select className={selectClass} value={bindForm.channelId} onChange={(e) => {
-                  const c = channels.find((ch) => ch.id === e.target.value);
-                  setBindForm((f) => ({ ...f, channelId: e.target.value, protocol: (c ? (() => { try { const arr = JSON.parse(c.protocols || "[]"); return arr[0]?.protocol ?? "OpenaiChat"; } catch { return "OpenaiChat" as Protocol; } })() : f.protocol), path: (c ? (() => { try { const arr = JSON.parse(c.protocols || "[]"); return arr[0]?.path ?? ""; } catch { return ""; } })() : f.path) }));
-                }}>
+                <select
+                  className={selectClass}
+                  value={bindForm.channelId}
+                  onChange={(e) => {
+                    const c = channels.find((ch) => ch.id === e.target.value);
+                    setBindForm((f) => ({
+                      ...f,
+                      channelId: e.target.value,
+                      protocol: c
+                        ? (() => {
+                            try {
+                              const arr = JSON.parse(c.protocols || "[]");
+                              return arr[0]?.protocol ?? "OpenaiChat";
+                            } catch {
+                              return "OpenaiChat" as Protocol;
+                            }
+                          })()
+                        : f.protocol,
+                      path: c
+                        ? (() => {
+                            try {
+                              const arr = JSON.parse(c.protocols || "[]");
+                              return arr[0]?.path ?? "";
+                            } catch {
+                              return "";
+                            }
+                          })()
+                        : f.path,
+                    }));
+                  }}
+                >
                   <option value="">--</option>
-                  {channels.filter((c) => !channelModels.some((cm) => cm.channelId === c.id && cm.modelId === selectedModel.id)).map((c) => (
-                    <option key={c.id} value={c.id}>{c.name}</option>
-                  ))}
+                  {channels
+                    .filter(
+                      (c) =>
+                        !channelModels.some(
+                          (cm) =>
+                            cm.channelId === c.id &&
+                            cm.modelId === selectedModel.id,
+                        ),
+                    )
+                    .map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
                 </select>
               </Field>
               <Field label="Upstream">
-                <input className={inputClass} value={bindForm.upstreamName} onChange={(e) => setBindForm((f) => ({ ...f, upstreamName: e.target.value }))} />
+                <input
+                  className={inputClass}
+                  value={bindForm.upstreamName}
+                  onChange={(e) =>
+                    setBindForm((f) => ({ ...f, upstreamName: e.target.value }))
+                  }
+                />
               </Field>
               <div className="grid grid-cols-3 gap-2">
-                <Field label="Input $/M"><input className={inputClass} type="number" step="any" value={bindForm.priceInput} onChange={(e) => setBindForm((f) => ({ ...f, priceInput: e.target.value }))} /></Field>
-                <Field label="Output $/M"><input className={inputClass} type="number" step="any" value={bindForm.priceOutput} onChange={(e) => setBindForm((f) => ({ ...f, priceOutput: e.target.value }))} /></Field>
+                <Field label="Input $/M">
+                  <input
+                    className={inputClass}
+                    type="number"
+                    step="any"
+                    value={bindForm.priceInput}
+                    onChange={(e) =>
+                      setBindForm((f) => ({ ...f, priceInput: e.target.value }))
+                    }
+                  />
+                </Field>
+                <Field label="Output $/M">
+                  <input
+                    className={inputClass}
+                    type="number"
+                    step="any"
+                    value={bindForm.priceOutput}
+                    onChange={(e) =>
+                      setBindForm((f) => ({
+                        ...f,
+                        priceOutput: e.target.value,
+                      }))
+                    }
+                  />
+                </Field>
                 <Field label="Currency">
-                  <select className={selectClass} value={bindForm.currency} onChange={(e) => setBindForm((f) => ({ ...f, currency: e.target.value }))}>
-                    <option value="CNY">CNY</option><option value="USD">USD</option>
+                  <select
+                    className={selectClass}
+                    value={bindForm.currency}
+                    onChange={(e) =>
+                      setBindForm((f) => ({ ...f, currency: e.target.value }))
+                    }
+                  >
+                    <option value="CNY">CNY</option>
+                    <option value="USD">USD</option>
                   </select>
                 </Field>
               </div>
               <div className="flex justify-end gap-2">
-                <button onClick={() => setShowBindForm(false)} className="rounded-lg border border-slate-700 px-3 py-1.5 text-sm text-slate-400 hover:text-slate-200">{t("common.cancel")}</button>
-                <button onClick={handleBindChannel} disabled={!bindForm.channelId} className="rounded-lg bg-brand-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-40">{t("common.create")}</button>
+                <button
+                  onClick={() => setShowBindForm(false)}
+                  className="rounded-lg border border-slate-700 px-3 py-1.5 text-sm text-slate-400 hover:text-slate-200"
+                >
+                  {t("common.cancel")}
+                </button>
+                <button
+                  onClick={handleBindChannel}
+                  disabled={!bindForm.channelId}
+                  className="rounded-lg bg-brand-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-40"
+                >
+                  {t("common.create")}
+                </button>
               </div>
             </div>
           )}
@@ -419,7 +608,18 @@ export default function ChannelPage(): React.JSX.Element {
           ) : (
             <div className="space-y-1.5">
               {modelChannels
-                .sort((a, b) => { const o: Record<string,number> = {"Healthy":0,"Degraded":1,"Cooldown":2,"Unavailable":3}; return (o[a.healthStatus]??0) - (o[b.healthStatus]??0) || a.priority - b.priority; })
+                .sort((a, b) => {
+                  const o: Record<string, number> = {
+                    Healthy: 0,
+                    Degraded: 1,
+                    Cooldown: 2,
+                    Unavailable: 3,
+                  };
+                  return (
+                    (o[a.healthStatus] ?? 0) - (o[b.healthStatus] ?? 0) ||
+                    a.priority - b.priority
+                  );
+                })
                 .map((ch) => (
                   <button
                     key={ch.id}
@@ -450,14 +650,44 @@ export default function ChannelPage(): React.JSX.Element {
                         )}
                         {deletingBindingId === ch.id ? (
                           <span className="flex items-center gap-1">
-                            <span className="text-[10px] text-red-400">{t("common.delete")}?</span>
-                            <span onClick={(e) => { e.stopPropagation(); void deleteChannelModel(ch.id, selectedModel!.id).then(() => { setDeletingBindingId(null); void fetchData(false); }); }} className="cursor-pointer text-red-400 text-xs font-bold">&#10003;</span>
-                            <span onClick={(e) => { e.stopPropagation(); setDeletingBindingId(null); }} className="cursor-pointer text-slate-500 text-xs">&#10007;</span>
+                            <span className="text-[10px] text-red-400">
+                              {t("common.delete")}?
+                            </span>
+                            <span
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void deleteChannelModel(
+                                  ch.id,
+                                  selectedModel!.id,
+                                ).then(() => {
+                                  setDeletingBindingId(null);
+                                  void fetchData(false);
+                                });
+                              }}
+                              className="cursor-pointer text-red-400 text-xs font-bold"
+                            >
+                              &#10003;
+                            </span>
+                            <span
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setDeletingBindingId(null);
+                              }}
+                              className="cursor-pointer text-slate-500 text-xs"
+                            >
+                              &#10007;
+                            </span>
                           </span>
                         ) : (
-                          <span onClick={(e) => { e.stopPropagation(); setDeletingBindingId(ch.id); }}
+                          <span
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setDeletingBindingId(ch.id);
+                            }}
                             className="cursor-pointer rounded p-0.5 text-slate-500 hover:text-red-400 text-xs leading-none"
-                          >&times;</span>
+                          >
+                            &times;
+                          </span>
                         )}
                         <ChevronRight className="h-3.5 w-3.5 text-slate-600" />
                       </div>
@@ -482,7 +712,9 @@ export default function ChannelPage(): React.JSX.Element {
     if (!selectedChannel || !focusModelBinding) return;
     const pi = parseFloat(bindingEditForm.priceInput);
     const po = parseFloat(bindingEditForm.priceOutput);
-    const newProtocols = JSON.stringify([{ protocol: bindingEditForm.protocol, path: bindingEditForm.path }]);
+    const newProtocols = JSON.stringify([
+      { protocol: bindingEditForm.protocol, path: bindingEditForm.path },
+    ]);
     await updateChannelModel({
       channelId: selectedChannel.id,
       modelId: focusModelBinding.modelId,
@@ -490,7 +722,8 @@ export default function ChannelPage(): React.JSX.Element {
       ...(po && { priceOutput: po }),
       currency: bindingEditForm.currency,
       protocols: newProtocols,
-      upstreamName: (bindingEditForm.upstreamName || focusModel?.clientName) ?? "",
+      upstreamName:
+        (bindingEditForm.upstreamName || focusModel?.clientName) ?? "",
     });
     setEditingBinding(false);
     await fetchData(false);
@@ -498,7 +731,9 @@ export default function ChannelPage(): React.JSX.Element {
 
   const handleBindChannel = async (): Promise<void> => {
     if (!selectedModel || !bindForm.channelId) return;
-    const protocols = JSON.stringify([{ protocol: bindForm.protocol, path: bindForm.path }]);
+    const protocols = JSON.stringify([
+      { protocol: bindForm.protocol, path: bindForm.path },
+    ]);
     await createChannelModel({
       channelId: bindForm.channelId,
       modelId: selectedModel.id,
@@ -517,66 +752,166 @@ export default function ChannelPage(): React.JSX.Element {
     if (!selectedChannel || !focusModelBinding || !focusModel) return null;
 
     const protocols: { protocol: string; path: string }[] = (() => {
-      try { return JSON.parse(focusModelBinding.protocols || "[]"); } catch { return []; }
+      try {
+        return JSON.parse(focusModelBinding.protocols || "[]");
+      } catch {
+        return [];
+      }
     })();
 
     return (
       <div className="p-4 space-y-4">
         <div className="flex items-center justify-between">
-          <p className="text-xs text-slate-500 uppercase tracking-wider">{t("channels.bindingDetail") ?? "Channel-Model Binding"}</p>
+          <p className="text-xs text-slate-500 uppercase tracking-wider">
+            {t("channels.bindingDetail") ?? "Channel-Model Binding"}
+          </p>
           <button
             onClick={() => {
-              const p = (() => { try { const arr = JSON.parse(focusModelBinding.protocols || "[]") as {protocol:Protocol;path:string}[]; const r = arr[0]; return r ? { protocol: r.protocol, path: r.path } : { protocol: "OpenaiChat" as Protocol, path: "/v1/chat/completions" }; } catch { return { protocol: "OpenaiChat" as Protocol, path: "/v1/chat/completions" }; } })();
-              setBindingEditForm({ priceInput: String(focusModelBinding.priceInput), priceOutput: String(focusModelBinding.priceOutput), currency: focusModelBinding.currency, protocol: p.protocol, path: p.path, upstreamName: focusModelBinding.upstreamName || focusModel.clientName });
+              const p = (() => {
+                try {
+                  const arr = JSON.parse(
+                    focusModelBinding.protocols || "[]",
+                  ) as { protocol: Protocol; path: string }[];
+                  const r = arr[0];
+                  return r
+                    ? { protocol: r.protocol, path: r.path }
+                    : {
+                        protocol: "OpenaiChat" as Protocol,
+                        path: "/v1/chat/completions",
+                      };
+                } catch {
+                  return {
+                    protocol: "OpenaiChat" as Protocol,
+                    path: "/v1/chat/completions",
+                  };
+                }
+              })();
+              setBindingEditForm({
+                priceInput: String(focusModelBinding.priceInput),
+                priceOutput: String(focusModelBinding.priceOutput),
+                currency: focusModelBinding.currency,
+                protocol: p.protocol,
+                path: p.path,
+                upstreamName:
+                  focusModelBinding.upstreamName || focusModel.clientName,
+              });
               setEditingBinding(!editingBinding);
             }}
             className="rounded-lg border border-slate-700 p-1.5 text-slate-500 hover:bg-slate-800 hover:text-brand-400"
           >
-            {editingBinding ? <Save className="h-3.5 w-3.5" /> : <Edit2 className="h-3.5 w-3.5" />}
+            {editingBinding ? (
+              <Save className="h-3.5 w-3.5" />
+            ) : (
+              <Edit2 className="h-3.5 w-3.5" />
+            )}
           </button>
         </div>
         {editingBinding && (
           <div className="space-y-3 rounded-lg border border-brand-500/30 bg-brand-600/5 p-3">
             <Field label={t("channels.upstreamName")}>
-              <input className={inputClass} value={bindingEditForm.upstreamName}
-                onChange={(e) => setBindingEditForm((f) => ({ ...f, upstreamName: e.target.value }))}
-                placeholder={focusModel.clientName} />
+              <input
+                className={inputClass}
+                value={bindingEditForm.upstreamName}
+                onChange={(e) =>
+                  setBindingEditForm((f) => ({
+                    ...f,
+                    upstreamName: e.target.value,
+                  }))
+                }
+                placeholder={focusModel.clientName}
+              />
             </Field>
             <Field label={t("channels.inputPrice") ?? "Input $/M"}>
-              <input className={inputClass} type="number" step="any" value={bindingEditForm.priceInput}
-                onChange={(e) => setBindingEditForm((f) => ({ ...f, priceInput: e.target.value }))} />
+              <input
+                className={inputClass}
+                type="number"
+                step="any"
+                value={bindingEditForm.priceInput}
+                onChange={(e) =>
+                  setBindingEditForm((f) => ({
+                    ...f,
+                    priceInput: e.target.value,
+                  }))
+                }
+              />
             </Field>
             <Field label={t("channels.outputPrice") ?? "Output $/M"}>
-              <input className={inputClass} type="number" step="any" value={bindingEditForm.priceOutput}
-                onChange={(e) => setBindingEditForm((f) => ({ ...f, priceOutput: e.target.value }))} />
+              <input
+                className={inputClass}
+                type="number"
+                step="any"
+                value={bindingEditForm.priceOutput}
+                onChange={(e) =>
+                  setBindingEditForm((f) => ({
+                    ...f,
+                    priceOutput: e.target.value,
+                  }))
+                }
+              />
             </Field>
             <Field label={t("channels.currency") ?? "Currency"}>
-              <select className={selectClass} value={bindingEditForm.currency}
-                onChange={(e) => setBindingEditForm((f) => ({ ...f, currency: e.target.value }))}>
+              <select
+                className={selectClass}
+                value={bindingEditForm.currency}
+                onChange={(e) =>
+                  setBindingEditForm((f) => ({
+                    ...f,
+                    currency: e.target.value,
+                  }))
+                }
+              >
                 <option value="USD">USD</option>
                 <option value="CNY">CNY</option>
               </select>
             </Field>
             <Field label={t("channels.protocolLabel")}>
               {(() => {
-                const chProts: {protocol:Protocol;path:string}[] = (() => { try { return JSON.parse(selectedChannel.protocols || "[]"); } catch { return []; } })();
-                if (chProts.length === 0) return <input className={inputClass} readOnly value="--" />;
+                const chProts: { protocol: Protocol; path: string }[] = (() => {
+                  try {
+                    return JSON.parse(selectedChannel.protocols || "[]");
+                  } catch {
+                    return [];
+                  }
+                })();
+                if (chProts.length === 0)
+                  return <input className={inputClass} readOnly value="--" />;
                 return (
-                  <select className={selectClass} value={bindingEditForm.protocol} onChange={(e) => {
-                    const proto = e.target.value as Protocol;
-                    const match = chProts.find((p) => p.protocol === proto);
-                    setBindingEditForm((f) => ({ ...f, protocol: proto, path: match?.path ?? "" }));
-                  }}>
+                  <select
+                    className={selectClass}
+                    value={bindingEditForm.protocol}
+                    onChange={(e) => {
+                      const proto = e.target.value as Protocol;
+                      const match = chProts.find((p) => p.protocol === proto);
+                      setBindingEditForm((f) => ({
+                        ...f,
+                        protocol: proto,
+                        path: match?.path ?? "",
+                      }));
+                    }}
+                  >
                     {chProts.map((p, i) => (
-                      <option key={i} value={p.protocol}>{tProtocol(p.protocol, t)} ({p.path})</option>
+                      <option key={i} value={p.protocol}>
+                        {tProtocol(p.protocol, t)} ({p.path})
+                      </option>
                     ))}
                   </select>
                 );
               })()}
             </Field>
             <div className="flex justify-end gap-2">
-              <button onClick={() => setEditingBinding(false)} className="rounded-lg border border-slate-700 px-3 py-1.5 text-sm text-slate-400 hover:text-slate-200">{t("common.cancel")}</button>
-              <button onClick={handleSaveBinding} className="inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-brand-700"><Save className="h-3.5 w-3.5" />{t("common.save")}</button>
+              <button
+                onClick={() => setEditingBinding(false)}
+                className="rounded-lg border border-slate-700 px-3 py-1.5 text-sm text-slate-400 hover:text-slate-200"
+              >
+                {t("common.cancel")}
+              </button>
+              <button
+                onClick={handleSaveBinding}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-brand-700"
+              >
+                <Save className="h-3.5 w-3.5" />
+                {t("common.save")}
+              </button>
             </div>
           </div>
         )}
@@ -584,49 +919,66 @@ export default function ChannelPage(): React.JSX.Element {
         <div>
           <h3 className="text-base font-semibold">{focusModel.clientName}</h3>
           {focusModelBinding.upstreamName && (
-            <p className="text-xs text-slate-500 mt-0.5">{t("channels.upstream")}: {focusModelBinding.upstreamName}</p>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {t("channels.upstream")}: {focusModelBinding.upstreamName}
+            </p>
           )}
         </div>
 
         {/* 渠道链接 */}
         <div className="rounded-lg border border-slate-800 bg-slate-900/80 p-3">
           <div className="flex items-center justify-between">
-            <span className="text-xs text-slate-400">{t("channels.channels")}</span>
-            <span className="text-sm text-slate-200">{selectedChannel.name}</span>
+            <span className="text-xs text-slate-400">
+              {t("channels.channels")}
+            </span>
+            <span className="text-sm text-slate-200">
+              {selectedChannel.name}
+            </span>
           </div>
         </div>
 
         {/* 协议信息 */}
         <div>
-          <p className="mb-1 text-xs font-medium text-slate-400">{t("channels.connection")}</p>
+          <p className="mb-1 text-xs font-medium text-slate-400">
+            {t("channels.connection")}
+          </p>
           <div className="rounded-lg border border-slate-800 bg-slate-900/80 p-3 space-y-1">
             <div className="flex items-center justify-between text-xs">
-              <span className="text-slate-500">{protocols[0] ? tProtocol(protocols[0].protocol, t) : "--"}</span>
-              <span className="font-mono text-slate-300">{protocols[0]?.path ?? "--"}</span>
+              <span className="text-slate-500">
+                {protocols[0] ? tProtocol(protocols[0].protocol, t) : "--"}
+              </span>
+              <span className="font-mono text-slate-300">
+                {protocols[0]?.path ?? "--"}
+              </span>
             </div>
             <div className="flex items-center justify-between text-xs pt-1 border-t border-slate-800">
               <span className="text-slate-500">Base URL</span>
-              <span className="font-mono text-slate-300 truncate max-w-[200px]">{selectedChannel.baseUrl}</span>
+              <span className="font-mono text-slate-300 truncate max-w-[200px]">
+                {selectedChannel.baseUrl}
+              </span>
             </div>
           </div>
         </div>
 
         {/* 定价信息 */}
         <div>
-          <p className="mb-1 text-xs font-medium text-slate-400">{t("cost.costColumn") ?? "Pricing"}</p>
+          <p className="mb-1 text-xs font-medium text-slate-400">
+            {t("cost.costColumn") ?? "Pricing"}
+          </p>
           <div className="rounded-lg border border-slate-800 bg-slate-900/80 p-3 space-y-2">
             <DetailItem label={t("channels.inputPrice") ?? "Input $/M"}>
-              {focusModelBinding.currency === "CNY" ? "¥" : "$"}{Number(focusModelBinding.priceInput).toFixed(2)}
+              {focusModelBinding.currency === "CNY" ? "¥" : "$"}
+              {Number(focusModelBinding.priceInput).toFixed(2)}
             </DetailItem>
             <DetailItem label={t("channels.outputPrice") ?? "Output $/M"}>
-              {focusModelBinding.currency === "CNY" ? "¥" : "$"}{Number(focusModelBinding.priceOutput).toFixed(2)}
+              {focusModelBinding.currency === "CNY" ? "¥" : "$"}
+              {Number(focusModelBinding.priceOutput).toFixed(2)}
             </DetailItem>
             <DetailItem label={t("channels.currency") ?? "Currency"}>
               {focusModelBinding.currency}
             </DetailItem>
           </div>
         </div>
-
       </div>
     );
   }
@@ -641,7 +993,9 @@ export default function ChannelPage(): React.JSX.Element {
           {/* 编辑模式标题 */}
           <div className="flex items-center justify-between">
             <div>
-              <h3 className="text-base font-semibold">{t("channels.editChannel") ?? "Edit Channel"}</h3>
+              <h3 className="text-base font-semibold">
+                {t("channels.editChannel") ?? "Edit Channel"}
+              </h3>
               <p className="text-xs text-slate-400">{selectedChannel.name}</p>
             </div>
             <button
@@ -658,14 +1012,21 @@ export default function ChannelPage(): React.JSX.Element {
               <input
                 className={inputClass}
                 value={channelEditForm.name}
-                onChange={(e) => setChannelEditForm((f) => ({ ...f, name: e.target.value }))}
+                onChange={(e) =>
+                  setChannelEditForm((f) => ({ ...f, name: e.target.value }))
+                }
               />
             </Field>
             <Field label={t("channels.apiKeyRef")}>
               <input
                 className={inputClass}
                 value={channelEditForm.apiKeyRef}
-                onChange={(e) => setChannelEditForm((f) => ({ ...f, apiKeyRef: e.target.value }))}
+                onChange={(e) =>
+                  setChannelEditForm((f) => ({
+                    ...f,
+                    apiKeyRef: e.target.value,
+                  }))
+                }
                 placeholder="sk-..."
               />
             </Field>
@@ -676,7 +1037,12 @@ export default function ChannelPage(): React.JSX.Element {
                   type="number"
                   min={1}
                   value={channelEditForm.priority}
-                  onChange={(e) => setChannelEditForm((f) => ({ ...f, priority: e.target.value }))}
+                  onChange={(e) =>
+                    setChannelEditForm((f) => ({
+                      ...f,
+                      priority: e.target.value,
+                    }))
+                  }
                 />
               </Field>
               <Field label={t("channels.monthlyQuota")}>
@@ -686,7 +1052,12 @@ export default function ChannelPage(): React.JSX.Element {
                   min={0}
                   placeholder={t("channels.unlimited")}
                   value={channelEditForm.monthlyQuota}
-                  onChange={(e) => setChannelEditForm((f) => ({ ...f, monthlyQuota: e.target.value }))}
+                  onChange={(e) =>
+                    setChannelEditForm((f) => ({
+                      ...f,
+                      monthlyQuota: e.target.value,
+                    }))
+                  }
                 />
               </Field>
             </div>
@@ -695,7 +1066,12 @@ export default function ChannelPage(): React.JSX.Element {
                 <select
                   className={selectClass}
                   value={String(channelEditForm.enabled)}
-                  onChange={(e) => setChannelEditForm((f) => ({ ...f, enabled: e.target.value === "true" }))}
+                  onChange={(e) =>
+                    setChannelEditForm((f) => ({
+                      ...f,
+                      enabled: e.target.value === "true",
+                    }))
+                  }
                 >
                   <option value="true">{t("channels.yes")}</option>
                   <option value="false">{t("channels.no")}</option>
@@ -705,7 +1081,12 @@ export default function ChannelPage(): React.JSX.Element {
                 <select
                   className={selectClass}
                   value={channelEditForm.quotaPolicy}
-                  onChange={(e) => setChannelEditForm((f) => ({ ...f, quotaPolicy: e.target.value as QuotaPolicy }))}
+                  onChange={(e) =>
+                    setChannelEditForm((f) => ({
+                      ...f,
+                      quotaPolicy: e.target.value as QuotaPolicy,
+                    }))
+                  }
                 >
                   <option value="FallbackToMetered">FallbackToMetered</option>
                   <option value="Block">Block</option>
@@ -718,16 +1099,26 @@ export default function ChannelPage(): React.JSX.Element {
           <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-3 space-y-2">
             <div className="text-xs">
               <span className="text-slate-500">{t("channels.baseUrl")}: </span>
-              <span className="font-mono text-slate-300 break-all">{selectedChannel.baseUrl || t("channels.none")}</span>
+              <span className="font-mono text-slate-300 break-all">
+                {selectedChannel.baseUrl || t("channels.none")}
+              </span>
             </div>
             <div className="grid grid-cols-2 gap-2 text-xs">
               <div>
-                <span className="text-slate-500">{t("channels.protocolLabel")}: </span>
-                <span className="text-slate-300">{tProtocol(selectedChannel.protocol, t)}</span>
+                <span className="text-slate-500">
+                  {t("channels.protocolLabel")}:{" "}
+                </span>
+                <span className="text-slate-300">
+                  {tProtocol(selectedChannel.protocol, t)}
+                </span>
               </div>
               <div>
-                <span className="text-slate-500">{t("channels.billingLabel")}: </span>
-                <span className="text-slate-300">{tBilling(selectedChannel.billingType, t)}</span>
+                <span className="text-slate-500">
+                  {t("channels.billingLabel")}:{" "}
+                </span>
+                <span className="text-slate-300">
+                  {tBilling(selectedChannel.billingType, t)}
+                </span>
               </div>
             </div>
           </div>
@@ -759,7 +1150,13 @@ export default function ChannelPage(): React.JSX.Element {
           <div>
             <h3 className="text-base font-semibold">{selectedChannel.name}</h3>
             <p className="text-xs text-slate-400">
-              {channelProvider?.name ?? channelModel?.providerId ?? t("channels.unknown")} / {channelModel?.clientName ?? t("channels.unknown") ?? t("channels.unknown")}
+              {channelProvider?.name ??
+                channelModel?.providerId ??
+                t("channels.unknown")}{" "}
+              /{" "}
+              {channelModel?.clientName ??
+                t("channels.unknown") ??
+                t("channels.unknown")}
             </p>
           </div>
           <button
@@ -784,7 +1181,9 @@ export default function ChannelPage(): React.JSX.Element {
           {selectedChannel.healthStatus === "Unavailable" && (
             <Wifi className="h-4 w-4 text-red-400" />
           )}
-          <span className="text-sm font-medium">{tHealth(selectedChannel.healthStatus, t)}</span>
+          <span className="text-sm font-medium">
+            {tHealth(selectedChannel.healthStatus, t)}
+          </span>
           {selectedChannel.consecutiveFailures > 0 && (
             <span className="text-xs text-red-400">
               ({selectedChannel.consecutiveFailures} {t("channels.failures")})
@@ -807,18 +1206,31 @@ export default function ChannelPage(): React.JSX.Element {
               <span className="flex items-center gap-1 flex-wrap justify-end">
                 {(() => {
                   try {
-                    const protocols: {protocol:string; path:string}[] = JSON.parse(selectedChannel.protocols || "[]");
+                    const protocols: { protocol: string; path: string }[] =
+                      JSON.parse(selectedChannel.protocols || "[]");
                     return protocols.map((p, i) => (
-                      <span key={i} className="inline-flex items-center rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-mono text-slate-300">
-                        {tProtocol(p.protocol, t)}{p.path && <span className="ml-1 text-slate-500">{p.path}</span>}
+                      <span
+                        key={i}
+                        className="inline-flex items-center rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-mono text-slate-300"
+                      >
+                        {tProtocol(p.protocol, t)}
+                        {p.path && (
+                          <span className="ml-1 text-slate-500">{p.path}</span>
+                        )}
                       </span>
                     ));
-                  } catch { return tProtocol(selectedChannel.protocol, t); }
+                  } catch {
+                    return tProtocol(selectedChannel.protocol, t);
+                  }
                 })()}
               </span>
             </DetailItem>
-            <DetailItem label={t("channels.billingLabel")}>{tBilling(selectedChannel.billingType, t)}</DetailItem>
-            <DetailItem label={t("channels.priority")}>{selectedChannel.priority}</DetailItem>
+            <DetailItem label={t("channels.billingLabel")}>
+              {tBilling(selectedChannel.billingType, t)}
+            </DetailItem>
+            <DetailItem label={t("channels.priority")}>
+              {selectedChannel.priority}
+            </DetailItem>
           </div>
         </div>
 
@@ -832,11 +1244,19 @@ export default function ChannelPage(): React.JSX.Element {
               {channelBoundModels.map((cm) => {
                 const m = models.find((mod) => mod.id === cm.modelId);
                 return (
-                  <div key={cm.modelId} className="px-3 py-2 flex items-center justify-between">
+                  <div
+                    key={cm.modelId}
+                    className="px-3 py-2 flex items-center justify-between"
+                  >
                     <div>
-                      <p className="text-sm font-medium text-slate-200">{m?.clientName ?? t("channels.unknown")}</p>
+                      <p className="text-sm font-medium text-slate-200">
+                        {m?.clientName ?? t("channels.unknown")}
+                      </p>
                       <p className="text-xs text-slate-500">
-                        {cm.currency === "CNY" ? "¥" : "$"}{Number(cm.priceInput).toFixed(2)}/M in &middot; {cm.currency === "CNY" ? "¥" : "$"}{Number(cm.priceOutput).toFixed(2)}/M out
+                        {cm.currency === "CNY" ? "¥" : "$"}
+                        {Number(cm.priceInput).toFixed(2)}/M in &middot;{" "}
+                        {cm.currency === "CNY" ? "¥" : "$"}
+                        {Number(cm.priceOutput).toFixed(2)}/M out
                       </p>
                     </div>
                   </div>
@@ -901,9 +1321,14 @@ export default function ChannelPage(): React.JSX.Element {
             className="inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs text-slate-400 transition-colors hover:bg-slate-800 hover:text-emerald-400 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {testingChannel === selectedChannel.id ? (
-              <><RefreshCw className="h-3.5 w-3.5 animate-spin" /> 测试中...</>
+              <>
+                <RefreshCw className="h-3.5 w-3.5 animate-spin" /> 测试中...
+              </>
             ) : (
-              <><FlaskConical className="h-3.5 w-3.5" /> {t("channels.testConnection")}</>
+              <>
+                <FlaskConical className="h-3.5 w-3.5" />{" "}
+                {t("channels.testConnection")}
+              </>
             )}
           </button>
           <button
@@ -918,41 +1343,50 @@ export default function ChannelPage(): React.JSX.Element {
         </div>
 
         {/* 测试结果内联卡片 */}
-        {testResults[selectedChannel.id] && (() => {
-          const r = testResults[selectedChannel.id];
-          return (
-            <div className={`mt-3 rounded-lg border p-3 space-y-1.5 ${
-              r.success
-                ? "border-emerald-500/30 bg-emerald-950/20"
-                : "border-red-500/30 bg-red-950/20"
-            }`}>
-              <div className="flex items-center justify-between">
-                <span className="flex items-center gap-1.5 text-sm font-medium">
-                  {r.success
-                    ? <span className="text-emerald-400">✅ 连接成功</span>
-                    : <span className="text-red-400">❌ 连接失败</span>}
-                </span>
-                {r.latencyMs > 0 && (
-                  <span className="text-xs text-slate-400">{r.latencyMs}ms</span>
-                )}
+        {testResults[selectedChannel.id] &&
+          (() => {
+            const r = testResults[selectedChannel.id];
+            return (
+              <div
+                className={`mt-3 rounded-lg border p-3 space-y-1.5 ${
+                  r.success
+                    ? "border-emerald-500/30 bg-emerald-950/20"
+                    : "border-red-500/30 bg-red-950/20"
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="flex items-center gap-1.5 text-sm font-medium">
+                    {r.success ? (
+                      <span className="text-emerald-400">✅ 连接成功</span>
+                    ) : (
+                      <span className="text-red-400">❌ 连接失败</span>
+                    )}
+                  </span>
+                  {r.latencyMs > 0 && (
+                    <span className="text-xs text-slate-400">
+                      {r.latencyMs}ms
+                    </span>
+                  )}
+                </div>
+                <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">状态</span>
+                    <span className="text-slate-300">{r.message}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">延迟</span>
+                    <span className="text-slate-300">{r.latencyMs}ms</span>
+                  </div>
+                  <div className="flex justify-between col-span-2">
+                    <span className="text-slate-500">测试时间</span>
+                    <span className="text-slate-300">
+                      {r.timestamp.toLocaleString()}
+                    </span>
+                  </div>
+                </div>
               </div>
-              <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
-                <div className="flex justify-between">
-                  <span className="text-slate-500">状态</span>
-                  <span className="text-slate-300">{r.message}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-500">延迟</span>
-                  <span className="text-slate-300">{r.latencyMs}ms</span>
-                </div>
-                <div className="flex justify-between col-span-2">
-                  <span className="text-slate-500">测试时间</span>
-                  <span className="text-slate-300">{r.timestamp.toLocaleString()}</span>
-                </div>
-              </div>
-            </div>
-          );
-        })()}
+            );
+          })()}
       </div>
     );
   }
@@ -1042,7 +1476,11 @@ export default function ChannelPage(): React.JSX.Element {
                 {providers.map((p) => (
                   <div
                     key={p.id}
-                    onClick={() => setSelectedProvider(selectedProvider === p.id ? null : p.id)}
+                    onClick={() =>
+                      setSelectedProvider(
+                        selectedProvider === p.id ? null : p.id,
+                      )
+                    }
                     className={`group flex items-center justify-between rounded-lg border px-4 py-3 cursor-pointer transition-colors ${
                       selectedProvider === p.id
                         ? "border-brand-500/50 bg-brand-600/10"
@@ -1098,7 +1536,8 @@ export default function ChannelPage(): React.JSX.Element {
                       onClick={() => {
                         const nextId = selectedModelId === m.id ? null : m.id;
                         setSelectedModelId(nextId);
-                        if (nextId) localStorage.setItem(LS_SELECTED_MODEL, nextId);
+                        if (nextId)
+                          localStorage.setItem(LS_SELECTED_MODEL, nextId);
                         setSelectedChannelId(null);
                       }}
                       className={`w-full px-4 py-3 text-left transition-colors hover:bg-slate-800/40 ${
@@ -1116,10 +1555,15 @@ export default function ChannelPage(): React.JSX.Element {
                         </Badge>
                       </div>
                       <p className="mt-1 text-xs text-slate-500">
-                        {m.currency === "CNY" ? "¥" : "$"}{Number(m.priceInput).toFixed(2)}/M in &middot; {m.currency === "CNY" ? "¥" : "$"}{Number(m.priceOutput).toFixed(2)}/M out
+                        {m.currency === "CNY" ? "¥" : "$"}
+                        {Number(m.priceInput).toFixed(2)}/M in &middot;{" "}
+                        {m.currency === "CNY" ? "¥" : "$"}
+                        {Number(m.priceOutput).toFixed(2)}/M out
                       </p>
                       <p className="text-xs text-slate-600">
-                        {t("channels.channels_count", { count: m.channelCount })}
+                        {t("channels.channels_count", {
+                          count: m.channelCount,
+                        })}
                       </p>
                     </button>
                   ))}
@@ -1132,7 +1576,7 @@ export default function ChannelPage(): React.JSX.Element {
               <div className="border-b border-slate-800 px-4 py-3">
                 <p className="text-xs font-medium text-slate-400">
                   {selectedModelId
-                    ? selectedModel?.clientName ?? t("channels.modelDetail")
+                    ? (selectedModel?.clientName ?? t("channels.modelDetail"))
                     : t("channels.modelDetail")}
                 </p>
               </div>
@@ -1141,7 +1585,8 @@ export default function ChannelPage(): React.JSX.Element {
                   <div className="flex flex-col items-center justify-center py-16 text-slate-500">
                     <Shield className="mb-3 h-8 w-8" />
                     <p className="text-sm">
-                      {t("channels.selectModelForDetail") ?? "Select a model to view details"}
+                      {t("channels.selectModelForDetail") ??
+                        "Select a model to view details"}
                     </p>
                   </div>
                 ) : selectedChannel && focusModelBinding ? (
@@ -1171,14 +1616,26 @@ export default function ChannelPage(): React.JSX.Element {
             ) : (
               <div className="divide-y divide-slate-800/50 overflow-y-auto max-h-[60vh]">
                 {channels
-                  .sort((a, b) => { const o: Record<string,number> = {"Healthy":0,"Degraded":1,"Cooldown":2,"Unavailable":3}; return (o[a.healthStatus]??0) - (o[b.healthStatus]??0) || a.priority - b.priority; })
+                  .sort((a, b) => {
+                    const o: Record<string, number> = {
+                      Healthy: 0,
+                      Degraded: 1,
+                      Cooldown: 2,
+                      Unavailable: 3,
+                    };
+                    return (
+                      (o[a.healthStatus] ?? 0) - (o[b.healthStatus] ?? 0) ||
+                      a.priority - b.priority
+                    );
+                  })
                   .map((c) => (
                     <button
                       key={c.id}
                       onClick={() => {
                         const nextId = selectedChannelId === c.id ? null : c.id;
                         setSelectedChannelId(nextId);
-                        if (nextId) localStorage.setItem(LS_SELECTED_CHANNEL, nextId);
+                        if (nextId)
+                          localStorage.setItem(LS_SELECTED_CHANNEL, nextId);
                         setFocusModelId(null);
                         setEditingChannel(false);
                       }}
@@ -1205,7 +1662,8 @@ export default function ChannelPage(): React.JSX.Element {
                         </div>
                       </div>
                       <p className="mt-1 text-xs text-slate-500">
-                        {tProtocol(c.protocol, t)} &middot; {tBilling(c.billingType, t)} &middot; P{c.priority}
+                        {tProtocol(c.protocol, t)} &middot;{" "}
+                        {tBilling(c.billingType, t)} &middot; P{c.priority}
                       </p>
                       <p className="text-xs text-slate-600 truncate">
                         {c.baseUrl}
@@ -1228,7 +1686,8 @@ export default function ChannelPage(): React.JSX.Element {
                 <div className="flex flex-col items-center justify-center py-16 text-slate-500">
                   <Shield className="mb-3 h-8 w-8" />
                   <p className="text-sm">
-                    {t("channels.selectChannelForDetail") ?? "Select a channel to view details"}
+                    {t("channels.selectChannelForDetail") ??
+                      "Select a channel to view details"}
                   </p>
                 </div>
               ) : (
