@@ -41,7 +41,7 @@ pub fn run() {
         "proxy.log",
     );
 
-    let (non_blocking, _guard) = tracing_appender::non_blocking(file_appender);
+    let (non_blocking, guard) = tracing_appender::non_blocking(file_appender);
 
     let subscriber = tracing_subscriber::registry()
         .with(filter)
@@ -54,7 +54,7 @@ pub fn run() {
         ); // file
 
     // Leak the guard so the non-blocking writer lives forever
-    Box::leak(Box::new(_guard));
+    Box::leak(Box::new(guard));
 
     tracing_subscriber::util::SubscriberInitExt::init(subscriber);
 
@@ -96,9 +96,12 @@ pub fn run() {
                 .unwrap_or_else(|| {
                     // 未设置环境变量时生成随机 64 字符 hex key，
                     // 与代理端 resolve_admin_key() 行为一致
-                    (0..32)
-                        .map(|_| format!("{:02x}", rand::random::<u8>()))
-                        .collect::<String>()
+                    let mut key = String::with_capacity(64);
+                    for _ in 0..32 {
+                        use std::fmt::Write;
+                        write!(key, "{:02x}", rand::random::<u8>()).expect("write to String never fails");
+                    }
+                    key
                 });
             let proxy_admin_key = admin_key.clone();
 

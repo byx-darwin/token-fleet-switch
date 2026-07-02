@@ -570,22 +570,19 @@ async fn probe_channel(
         }
     }
 
-    let (result, http_status, latency_ms) = match req.send().await {
-        Ok(resp) => {
-            let status = resp.status().as_u16();
-            let latency = start.elapsed().as_millis() as u64;
-            let result = match status {
-                200..=299 => "healthy",
-                401 | 403 => "invalid_key",
-                429 => "rate_limited",
-                _ => "unknown",
-            };
-            (result, status, latency)
-        }
-        Err(_) => {
-            let latency = start.elapsed().as_millis() as u64;
-            ("unreachable", 0u16, latency)
-        }
+    let (result, http_status, latency_ms) = if let Ok(resp) = req.send().await {
+        let status = resp.status().as_u16();
+        let latency = start.elapsed().as_millis() as u64;
+        let probe_result = match status {
+            200..=299 => "healthy",
+            401 | 403 => "invalid_key",
+            429 => "rate_limited",
+            _ => "unknown",
+        };
+        (probe_result, status, latency)
+    } else {
+        let latency = start.elapsed().as_millis() as u64;
+        ("unreachable", 0u16, latency)
     };
 
     Ok(Json(serde_json::json!({
