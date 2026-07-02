@@ -1,0 +1,179 @@
+import { useCallback, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { GitBranch, Play, RotateCcw, Shield } from "lucide-react";
+import { listModels, listProviders, listChannels, listChannelModels } from "../../invoke";
+import type { Channel, Model, Provider, ChannelModelBinding } from "../../invoke";
+import { ModelFlowRow } from "./ModelFlowRow";
+import { ChannelDetailDrawer } from "./ChannelDetailDrawer";
+
+interface ModelWithChannels {
+  model: Model;
+  channels: Channel[];
+  providerName: string;
+  bindings: Map<string, ChannelModelBinding>;
+}
+
+export default function RouteTopologySection(): React.JSX.Element {
+  const { t } = useTranslation();
+  const [data, setData] = useState<ModelWithChannels[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [simulatedFailModelId, setSimulatedFailModelId] = useState<string | null>(null);
+  const [selectedChannel, setSelectedChannel] = useState<{
+    channel: Channel;
+    upstreamName: string;
+    providerName: string;
+  } | null>(null);
+
+  const fetchData = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [models, providers] = await Promise.all([
+        listModels(),
+        listProviders(),
+      ]);
+
+      const providerMap = new Map<string, Provider>(
+        providers.map((p) => [p.id, p]),
+      );
+
+      const rows: ModelWithChannels[] = [];
+      for (const model of models) {
+        const channels = await listChannels(model.id);
+        if (channels.length === 0) continue;
+
+        const provider = providerMap.get(model.providerId);
+        const providerName = provider?.name ?? "Unknown";
+
+        // Fetch bindings for upstream names
+        const bindingEntries = await Promise.all(
+          channels.map(async (ch) => {
+            const bindings = await listChannelModels(ch.id);
+            const binding = bindings.find((b) => b.modelId === model.id);
+            return [ch.id, binding] as const;
+          }),
+        );
+        const bindings = new Map(
+          bindingEntries.filter(([, b]) => b != null).map(([id, b]) => [id, b as ChannelModelBinding]),
+        );
+
+        rows.push({ model, channels, providerName, bindings });
+      }
+
+      setData(rows);
+    } catch {
+      // Backend not available
+    }
+    setLoading(false);
+  }, []);
+
+  useEffect(() => {
+    void fetchData();
+  }, [fetchData]);
+
+  const handleSimulateFailover = useCallback((): void => {
+    if (simulatedFailModelId) {
+      // Restore
+      setSimulatedFailModelId(null);
+    } else {
+      // Fail the first model's primary channel
+      const firstRow = data[0];
+      if (firstRow) {
+        const primary = firstRow.channels.find(
+          (ch) => ch.enabled && ch.healthStatus === "Healthy",
+        );
+        if (primary) {
+          setSimulatedFailModelId(primary.id);
+        }
+      }
+    }
+  }, [data, simulatedFailModelId]);
+
+  const handleChannelClick = useCallback(
+    (channel: Channel, row: ModelWithChannels): void => {
+      const binding = row.bindings.get(channel.id);
+      setSelectedChannel({
+        channel,
+        upstreamName: binding?.upstreamName ?? "—",
+        providerName: row.providerName,
+      });
+    },
+    [],
+  );
+
+  const closeDrawer = useCallback((): void => {
+    setSelectedChannel(null);
+  }, []);
+
+  // Empty state
+  if (!loading && data.length === 0) {
+    return (
+      <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-6">
+        <div className="flex flex-col items-center py-8 text-slate-500">
+          <Shield className="mb-3 h-8 w-8" />
+          <p className="text-sm">{t("dashboard.topology.empty")}</p>
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-5">
+      {/* Header */}
+      <div className="mb-4 flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <GitBranch className="h-4 w-4 text-slate-400" />
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+            {t("dashboard.topology.title")}
+          </h3>
+        </div>
+        <button
+          type="button"
+          onClick={handleSimulateFailover}
+          className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+            simulatedFailModelId
+              ? "bg-emerald-600/20 text-emerald-400 hover:bg-emerald-600/30"
+              : "bg-amber-600/20 text-amber-400 hover:bg-amber-600/30"
+          }`}
+        >
+          {simulatedFailModelId ? (
+            <>
+              <RotateCcw size={12} />
+              {t("dashboard.topology.restore")}
+            </>
+          ) : (
+            <>
+              <Play size={12} />
+              {t("dashboard.topology.simulateFailover")}
+            </>
+          )}
+        </button>
+      </div>
+
+      {/* Flow rows */}
+      {loading ? (
+        <p className="py-4 text-center text-sm text-slate-500">{t("common.loading")}</p>
+      ) : (
+        <div className="space-y-4 overflow-x-auto">
+          {data.map((row) => (
+            <ModelFlowRow
+              key={row.model.id}
+              model={row.model}
+              channels={row.channels}
+              providerName={row.providerName}
+              onChannelClick={(ch) => handleChannelClick(ch, row)}
+              simulatedFailedId={simulatedFailModelId}
+            />
+          ))}
+        </div>
+      )}
+
+      {/* Detail drawer */}
+      <ChannelDetailDrawer
+        channel={selectedChannel?.channel ?? null}
+        upstreamName={selectedChannel?.upstreamName ?? "—"}
+        providerName={selectedChannel?.providerName ?? "—"}
+        onClose={closeDrawer}
+      />
+    </section>
+  );
+}
