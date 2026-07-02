@@ -2,9 +2,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import ChannelPage from "./ChannelPage";
 
-// ── Mocks ─────────────────────────────────────────────────────────────────────
+// ── 模块 Mock ─────────────────────────────────────────────────────────────────
 
-// Mock ../invoke module — every backend function ChannelPage imports
+// Mock ../invoke 模块 — ChannelPage 引入的所有后端函数
 vi.mock("../invoke", () => ({
   listProviders: vi.fn().mockResolvedValue([]),
   listModels: vi.fn().mockResolvedValue([]),
@@ -21,14 +21,14 @@ vi.mock("../invoke", () => ({
   }),
 }));
 
-// Mock react-i18next — t() returns the key itself
+// Mock react-i18next — t() 直接返回 key 本身
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
     t: (key: string) => key,
   }),
 }));
 
-// ── Test data factories ───────────────────────────────────────────────────────
+// ── 测试数据工厂 ──────────────────────────────────────────────────────────────
 
 function makeChannel(overrides: Partial<{
   id: string; name: string; healthStatus: string; priority: number;
@@ -68,42 +68,44 @@ function makeModel(overrides: Partial<{
   };
 }
 
-/** Switch from the default channels tab to the models tab */
+/** 从默认的渠道标签页切换到模型标签页 */
 function switchToModelsTab(): void {
   const tab = screen.getByRole("button", { name: /channels\.models/ });
   fireEvent.click(tab);
 }
 
 /**
- * Find a channel-list button by its name.
- * The button's accessible name includes all text content (protocol, billing,
- * base URL, etc.), so we locate the <p> element with the channel name and
- * walk up to the closest <button>.
+ * 根据名称查找渠道列表中的按钮。
+ * 按钮的可访问名称包含所有文本内容（协议、计费、
+ * 基础 URL 等），因此先找到包含渠道名称的 <p> 元素，
+ * 再向上查找到最近的 <button>。
  */
 function findChannelButton(name: string): HTMLElement {
   const nameEl = screen.getByText(name, { selector: "p" });
   return nameEl.closest("button")!;
 }
 
-/** Same as findChannelButton but for model-list buttons */
+/** 与 findChannelButton 类似，用于查找模型列表中的按钮 */
 function findModelButton(name: string): HTMLElement {
-  const nameEl = screen.getByText(name, { selector: "p" });
-  return nameEl.closest("button")!;
+  const nameEls = screen.getAllByText(name, { selector: "p" });
+  const inButton = nameEls.find(el => el.closest("button"));
+  if (!inButton) throw new Error(`未找到包含名称 "${name}" 的模型按钮`);
+  return inButton.closest("button")!;
 }
 
-// ── Tests ─────────────────────────────────────────────────────────────────────
+// ── 测试用例 ──────────────────────────────────────────────────────────────────
 
 describe("ChannelPage — default selection (Bug 2 & 3)", () => {
   beforeEach(() => {
     localStorage.clear();
-    // Clear window-level cache used by ChannelPage's cacheGet/cacheSet
+    // 清除 ChannelPage 的 cacheGet/cacheSet 使用的 window 级缓存
     delete (window as Record<string, unknown>).tf_providers;
     delete (window as Record<string, unknown>).tf_models;
     delete (window as Record<string, unknown>).tf_channels;
     delete (window as Record<string, unknown>).tf_channelModels;
     vi.clearAllMocks();
 
-    // Suppress console.log/error from ChannelPage's debug logging
+    // 清除 ChannelPage 调试日志使用的 console 输出
     vi.spyOn(console, "log").mockImplementation(() => undefined);
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
@@ -113,7 +115,7 @@ describe("ChannelPage — default selection (Bug 2 & 3)", () => {
     vi.restoreAllMocks();
   });
 
-  // ── Bug 2: Channel default selection ──────────────────────────────────────
+  // ── Bug 2: 渠道默认选中 ─────────────────────────────────────────────────────
 
   it("test_should_select_first_channel_when_no_saved_selection", async () => {
     const { listChannels } = await import("../invoke");
@@ -124,12 +126,12 @@ describe("ChannelPage — default selection (Bug 2 & 3)", () => {
 
     render(<ChannelPage />);
 
-    // Detail panel heading should show first channel's name
+    // 详情面板标题应显示第一个渠道的名称
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: "Channel A" })).toBeInTheDocument();
     });
 
-    // First channel button should have selected styling
+    // 第一个渠道按钮应具有选中样式
     const ch1Button = findChannelButton("Channel A");
     const ch2Button = findChannelButton("Channel B");
     expect(ch1Button).toHaveClass("bg-slate-800/60");
@@ -147,12 +149,12 @@ describe("ChannelPage — default selection (Bug 2 & 3)", () => {
 
     render(<ChannelPage />);
 
-    // Detail panel should show saved channel (ch-2), not the first one
+    // 详情面板应显示已保存的渠道（ch-2），而非第一个
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: "Channel B" })).toBeInTheDocument();
     });
 
-    // Second channel button should be selected
+    // 第二个渠道按钮应被选中
     const ch1Button = findChannelButton("Channel A");
     const ch2Button = findChannelButton("Channel B");
     expect(ch2Button).toHaveClass("bg-slate-800/60");
@@ -170,12 +172,12 @@ describe("ChannelPage — default selection (Bug 2 & 3)", () => {
 
     render(<ChannelPage />);
 
-    // Saved ID doesn't exist → fallback to first channel
+    // 已保存的 ID 不存在 → 回退到第一个渠道
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: "Channel A" })).toBeInTheDocument();
     });
 
-    // First channel should be selected
+    // 第一个渠道应被选中
     const ch1Button = findChannelButton("Channel A");
     expect(ch1Button).toHaveClass("bg-slate-800/60");
   });
@@ -189,24 +191,24 @@ describe("ChannelPage — default selection (Bug 2 & 3)", () => {
 
     render(<ChannelPage />);
 
-    // Wait for data to load and first channel auto-selected
+    // 等待数据加载完成，第一个渠道自动选中
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: "Channel A" })).toBeInTheDocument();
     });
 
-    // Click second channel
+    // 点击第二个渠道
     fireEvent.click(findChannelButton("Channel B"));
 
-    // Detail panel should now show Channel B
+    // 详情面板应切换显示 Channel B
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: "Channel B" })).toBeInTheDocument();
     });
 
-    // localStorage should persist the new selection
+    // localStorage 应持久化新的选中项
     expect(localStorage.getItem("tf_selectedChannelId")).toBe("ch-2");
   });
 
-  // ── Bug 3: Model default selection ────────────────────────────────────────
+  // ── Bug 3: 模型默认选中 ─────────────────────────────────────────────────────
 
   it("test_should_select_first_model_when_no_saved_selection", async () => {
     const { listModels } = await import("../invoke");
@@ -218,10 +220,16 @@ describe("ChannelPage — default selection (Bug 2 & 3)", () => {
     render(<ChannelPage />);
     switchToModelsTab();
 
-    // Model detail panel heading should show first model's name
+    // 模型详情面板标题应显示第一个模型的名称
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: "Model Alpha" })).toBeInTheDocument();
     });
+
+    // 第一个模型按钮应具有选中样式
+    const m1Button = findModelButton("Model Alpha");
+    const m2Button = findModelButton("Model Beta");
+    expect(m1Button).toHaveClass("bg-slate-800/60");
+    expect(m2Button).not.toHaveClass("bg-slate-800/60");
   });
 
   it("test_should_save_model_to_localStorage_on_click", async () => {
@@ -234,17 +242,62 @@ describe("ChannelPage — default selection (Bug 2 & 3)", () => {
     render(<ChannelPage />);
     switchToModelsTab();
 
-    // Wait for data load and first model auto-selected
+    // 等待数据加载完成，第一个模型自动选中
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: "Model Alpha" })).toBeInTheDocument();
     });
 
-    // Click second model
+    // 点击第二个模型
     fireEvent.click(findModelButton("Model Beta"));
 
-    // localStorage should persist the new selection
+    // localStorage 应持久化新的选中项
     await waitFor(() => {
       expect(localStorage.getItem("tf_selectedModelId")).toBe("m-2");
     });
+  });
+
+  // ── 取消选中（toggle-off）行为 ───────────────────────────────────────────
+
+  it("test_should_not_write_to_localStorage_when_channel_deselected", async () => {
+    const { listChannels } = await import("../invoke");
+    vi.mocked(listChannels).mockResolvedValue([
+      makeChannel({ id: "ch-1", name: "Channel A" }),
+      makeChannel({ id: "ch-2", name: "Channel B" }),
+    ]);
+
+    render(<ChannelPage />);
+
+    // 等待数据加载完成，第一个渠道自动选中
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Channel A" })).toBeInTheDocument();
+    });
+
+    // 点击已选中的第一个渠道（取消选中）
+    fireEvent.click(findChannelButton("Channel A"));
+
+    // 取消选中后 localStorage 不应包含被取消的渠道 ID
+    expect(localStorage.getItem("tf_selectedChannelId")).not.toBe("ch-1");
+  });
+
+  it("test_should_not_write_to_localStorage_when_model_deselected", async () => {
+    const { listModels } = await import("../invoke");
+    vi.mocked(listModels).mockResolvedValue([
+      makeModel({ id: "m-1", clientName: "Model Alpha" }),
+      makeModel({ id: "m-2", clientName: "Model Beta" }),
+    ]);
+
+    render(<ChannelPage />);
+    switchToModelsTab();
+
+    // 等待数据加载完成，第一个模型自动选中
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Model Alpha" })).toBeInTheDocument();
+    });
+
+    // 点击已选中的第一个模型（取消选中）
+    fireEvent.click(findModelButton("Model Alpha"));
+
+    // 取消选中后 localStorage 不应包含被取消的模型 ID
+    expect(localStorage.getItem("tf_selectedModelId")).not.toBe("m-1");
   });
 });

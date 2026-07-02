@@ -29,13 +29,13 @@ type Tab = "models" | "channels";
 const LS_SELECTED_CHANNEL = "tf_selectedChannelId";
 const LS_SELECTED_MODEL = "tf_selectedModelId";
 
-// ── Tiny helpers ──────────────────────────────────────────────────────────────
+// ── 小型辅助组件 ──────────────────────────────────────────────────────────────
 
 function Spinner(): React.JSX.Element {
   return <RefreshCw className="h-4 w-4 animate-spin text-slate-400" />;
 }
 
-/** Format token count with K/M suffix for readability */
+/** 将 token 数量格式化为 K/M 后缀的可读形式 */
 function formatContext(n: unknown): string {
   const v = Number(n ?? 0);
   if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(1)}M`;
@@ -52,7 +52,7 @@ function EmptyState({ message }: { message: string }): React.JSX.Element {
   );
 }
 
-/** A thin pill badge for read-only info */
+/** 只读信息的小型药丸标签 */
 function Badge({ children }: { children: React.ReactNode }): React.JSX.Element {
   return (
     <span className="inline-flex items-center rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-xs text-slate-400">
@@ -61,7 +61,7 @@ function Badge({ children }: { children: React.ReactNode }): React.JSX.Element {
   );
 }
 
-// ── Inline form field (compact) ───────────────────────────────────────────────
+// ── 内联表单字段（紧凑） ───────────────────────────────────────────────────────
 
 function Field({
   label,
@@ -83,9 +83,9 @@ const inputClass =
 
 const selectClass = inputClass;
 
-// ── Page ──────────────────────────────────────────────────────────────────────
+// ── 页面主体 ──────────────────────────────────────────────────────────────────
 
-/** Translate health status enum value */
+/** 翻译健康状态枚举值 */
 function tHealth(s: string, t: (k: string) => string): string {
   const map: Record<string, string> = {
     Healthy: t("channels.healthHealthy"),
@@ -96,7 +96,7 @@ function tHealth(s: string, t: (k: string) => string): string {
   return map[s] ?? s;
 }
 
-/** Translate protocol enum value */
+/** 翻译协议枚举值 */
 function tProtocol(s: string, t: (k: string) => string): string {
   const map: Record<string, string> = {
     AnthropicMessages: t("channels.protoAnthropicMessages"),
@@ -106,7 +106,7 @@ function tProtocol(s: string, t: (k: string) => string): string {
   return map[s] ?? s;
 }
 
-/** Translate billing type enum value */
+/** 翻译计费类型枚举值 */
 function tBilling(s: string, t: (k: string) => string): string {
   const map: Record<string, string> = {
     Metered: t("channels.billingMetered"),
@@ -115,7 +115,7 @@ function tBilling(s: string, t: (k: string) => string): string {
   return map[s] ?? s;
 }
 
-/** Translate quota policy enum value */
+/** 翻译配额策略枚举值 */
 function tQuotaPolicy(s: string, t: (k: string) => string): string {
   const map: Record<string, string> = {
     FallbackToMetered: t("channels.quotaFallbackToMetered"),
@@ -135,8 +135,8 @@ function cacheSet(key: string, val: unknown): void {
 export default function ChannelPage(): React.JSX.Element {
   const { t } = useTranslation();
 
-  // ---- data ----
-  // Module-level cache: survive unmounts between page navigations
+  // ---- 数据 ----
+  // 模块级缓存：页面切换时保留数据，避免重复请求
   const [providers, setProviders] = useState<Provider[]>(() => cacheGet("tf_providers", [] as Provider[]));
   const [models, setModels] = useState<Model[]>(() => cacheGet("tf_models", [] as Model[]));
   const [channels, setChannels] = useState<Channel[]>(() => cacheGet("tf_channels", [] as Channel[]));
@@ -144,7 +144,7 @@ export default function ChannelPage(): React.JSX.Element {
   const [selectedProvider, setSelectedProvider] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
-  // ---- detail panel selection ----
+  // ---- 详情面板选中状态 ----
   const [selectedModelId, setSelectedModelId] = useState<string | null>(null);
   const [selectedChannelId, setSelectedChannelId] = useState<string | null>(null);
   const [focusModelId, setFocusModelId] = useState<string | null>(null); // model context when viewing a channel
@@ -163,11 +163,11 @@ export default function ChannelPage(): React.JSX.Element {
     apiKeyRef: "",
   });
 
-  // ---- tab ----
+  // ---- 标签页 ----
   const [activeTab, setActiveTab] = useState<Tab>("channels");
 
 
-  // ---- fetch ----
+  // ---- 数据请求 ----
   const fetchData = useCallback(async (showLoading: boolean) => {
     console.log("[ChannelPage] fetchData called, showLoading=", showLoading);
     if (showLoading) setLoading(true);
@@ -203,7 +203,7 @@ export default function ChannelPage(): React.JSX.Element {
     void fetchData(!hasCache);
   }, [fetchData]);
 
-  // ── Default selection: restore from localStorage or pick first item ──────
+  // ── 默认选中：从 localStorage 恢复，否则选择第一项 ──────
 
   useEffect(() => {
     if (channels.length === 0) return;
@@ -223,7 +223,7 @@ export default function ChannelPage(): React.JSX.Element {
     setSelectedModelId(savedValid ? saved : models[0].id);
   }, [models, selectedModelId]);
 
-  // ---- actions ----
+  // ---- 操作处理 ----
   const handleTestChannel = async (id: string): Promise<void> => {
     try {
       const result = await testChannelConnection(id);
@@ -265,12 +265,12 @@ export default function ChannelPage(): React.JSX.Element {
     await fetchData(false);
   };
 
-  // Filtered models
+  // 过滤后的模型列表
   const visibleModels = selectedProvider
     ? models.filter((m) => m.providerId === selectedProvider)
     : models;
 
-  // Derived data for detail panels
+  // 详情面板的派生数据
   const selectedModel = models.find((m) => m.id === selectedModelId) ?? null;
   const modelChannels = selectedModelId
     ? channels.filter((c) => channelModels.some((cm) => cm.channelId === c.id && cm.modelId === selectedModelId))
@@ -294,9 +294,9 @@ export default function ChannelPage(): React.JSX.Element {
     ? providers.find((p) => p.id === channelModel.providerId) ?? null
     : null;
 
-  // ── Detail panel content ─────────────────────────────────────────────────
+  // ── 详情面板内容 ─────────────────────────────────────────────────────────
 
-  /** Render the model detail panel (model info + its channels) */
+  /** 渲染模型详情面板（模型信息 + 关联渠道） */
   function renderModelDetail(): React.JSX.Element | null {
     if (!selectedModel) return null;
     const provider = providers.find(
@@ -305,7 +305,7 @@ export default function ChannelPage(): React.JSX.Element {
 
     return (
       <div className="p-4 space-y-4">
-        {/* Model info */}
+        {/* 模型信息 */}
         <div>
           <h3 className="text-base font-semibold">{selectedModel.clientName}</h3>
           <p className="text-xs text-slate-400">
@@ -330,7 +330,7 @@ export default function ChannelPage(): React.JSX.Element {
           </DetailItem>
         </div>
 
-        {/* Channels for this model */}
+        {/* 该模型的关联渠道 */}
         <div>
           <div className="flex items-center justify-between mb-2">
             <p className="text-xs font-medium text-slate-400">
@@ -478,7 +478,7 @@ export default function ChannelPage(): React.JSX.Element {
     await fetchData(false);
   };
 
-  /** Render the channel-model binding detail (independent from channel detail, shown from model tab) */
+  /** 渲染渠道-模型绑定详情（独立于渠道详情，从模型标签页进入） */
   function renderBindingDetail(): React.JSX.Element | null {
     if (!selectedChannel || !focusModelBinding || !focusModel) return null;
 
@@ -546,7 +546,7 @@ export default function ChannelPage(): React.JSX.Element {
             </div>
           </div>
         )}
-        {/* Model info */}
+        {/* 模型信息 */}
         <div>
           <h3 className="text-base font-semibold">{focusModel.clientName}</h3>
           {focusModelBinding.upstreamName && (
@@ -554,7 +554,7 @@ export default function ChannelPage(): React.JSX.Element {
           )}
         </div>
 
-        {/* Channel link */}
+        {/* 渠道链接 */}
         <div className="rounded-lg border border-slate-800 bg-slate-900/80 p-3">
           <div className="flex items-center justify-between">
             <span className="text-xs text-slate-400">{t("channels.channels")}</span>
@@ -562,7 +562,7 @@ export default function ChannelPage(): React.JSX.Element {
           </div>
         </div>
 
-        {/* Protocols */}
+        {/* 协议信息 */}
         <div>
           <p className="mb-1 text-xs font-medium text-slate-400">{t("channels.connection")}</p>
           <div className="rounded-lg border border-slate-800 bg-slate-900/80 p-3 space-y-1">
@@ -577,7 +577,7 @@ export default function ChannelPage(): React.JSX.Element {
           </div>
         </div>
 
-        {/* Pricing */}
+        {/* 定价信息 */}
         <div>
           <p className="mb-1 text-xs font-medium text-slate-400">{t("cost.costColumn") ?? "Pricing"}</p>
           <div className="rounded-lg border border-slate-800 bg-slate-900/80 p-3 space-y-2">
@@ -597,14 +597,14 @@ export default function ChannelPage(): React.JSX.Element {
     );
   }
 
-  /** Render the channel detail panel (full config) */
+  /** 渲染渠道详情面板（完整配置） */
   function renderChannelDetail(): React.JSX.Element | null {
     if (!selectedChannel) return null;
 
     if (editingChannel) {
       return (
         <div className="p-4 space-y-4">
-          {/* Header with edit indicator */}
+          {/* 编辑模式标题 */}
           <div className="flex items-center justify-between">
             <div>
               <h3 className="text-base font-semibold">{t("channels.editChannel") ?? "Edit Channel"}</h3>
@@ -618,7 +618,7 @@ export default function ChannelPage(): React.JSX.Element {
             </button>
           </div>
 
-          {/* Editable fields */}
+          {/* 可编辑字段 */}
           <div className="space-y-3">
             <Field label={t("channels.formName")}>
               <input
@@ -680,7 +680,7 @@ export default function ChannelPage(): React.JSX.Element {
             </div>
           </div>
 
-          {/* Read-only info */}
+          {/* 只读信息 */}
           <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-3 space-y-2">
             <div className="text-xs">
               <span className="text-slate-500">{t("channels.baseUrl")}: </span>
@@ -698,7 +698,7 @@ export default function ChannelPage(): React.JSX.Element {
             </div>
           </div>
 
-          {/* Save button */}
+          {/* 保存按钮 */}
           <div className="flex justify-end gap-2 pt-2 border-t border-slate-800">
             <button
               onClick={() => setEditingChannel(false)}
@@ -720,7 +720,7 @@ export default function ChannelPage(): React.JSX.Element {
 
     return (
       <div className="p-4 space-y-4">
-        {/* Header */}
+        {/* 标题栏 */}
         <div className="flex items-center justify-between">
           <div>
             <h3 className="text-base font-semibold">{selectedChannel.name}</h3>
@@ -736,7 +736,7 @@ export default function ChannelPage(): React.JSX.Element {
           </button>
         </div>
 
-        {/* Health status */}
+        {/* 健康状态 */}
         <div className="flex items-center gap-2">
           {selectedChannel.healthStatus === "Healthy" && (
             <Wifi className="h-4 w-4 text-emerald-400" />
@@ -758,7 +758,7 @@ export default function ChannelPage(): React.JSX.Element {
           )}
         </div>
 
-        {/* Connection details */}
+        {/* 连接详情 */}
         <div>
           <p className="mb-1 text-xs font-medium text-slate-400">
             {t("channels.connection")}
@@ -788,7 +788,7 @@ export default function ChannelPage(): React.JSX.Element {
           </div>
         </div>
 
-        {/* Bound Models */}
+        {/* 关联模型 */}
         {channelBoundModels.length > 0 && (
           <div>
             <p className="mb-1 text-xs font-medium text-slate-400">
@@ -812,7 +812,7 @@ export default function ChannelPage(): React.JSX.Element {
           </div>
         )}
 
-        {/* Quota */}
+        {/* 配额信息 */}
         <div>
           <p className="mb-1 text-xs font-medium text-slate-400">
             {t("channels.quota")}
@@ -829,7 +829,7 @@ export default function ChannelPage(): React.JSX.Element {
           </div>
         </div>
 
-        {/* Status & metadata */}
+        {/* 状态与元数据 */}
         <div>
           <p className="mb-1 text-xs font-medium text-slate-400">
             {t("channels.statusLabel")}
@@ -859,7 +859,7 @@ export default function ChannelPage(): React.JSX.Element {
           </div>
         </div>
 
-        {/* Actions */}
+        {/* 操作按钮 */}
         <div className="flex items-center gap-2 pt-2 border-t border-slate-800">
           <button
             onClick={() => handleTestChannel(selectedChannel.id)}
@@ -882,7 +882,7 @@ export default function ChannelPage(): React.JSX.Element {
     );
   }
 
-  /** A compact detail row used in detail panels */
+  /** 详情面板中的紧凑键值对行 */
   function DetailItem({
     label,
     children,
@@ -909,7 +909,7 @@ export default function ChannelPage(): React.JSX.Element {
         </button>
       </div>
 
-      {/* Tab bar */}
+      {/* 标签栏 */}
       <div className="flex gap-1 border-b border-slate-800">
         {(["channels", "models"] as Tab[]).map((tab) => {
           const count = tab === "models" ? models.length : channels.length;
@@ -935,15 +935,15 @@ export default function ChannelPage(): React.JSX.Element {
           <Spinner />
         </div>
       ) : activeTab === "models" ? (
-        /* ═══════════ MODELS TAB (provider sidebar + model list + detail) ═══════════ */
+        /* ═══════════ 模型标签页（提供商侧边栏 + 模型列表 + 详情） ═══════════ */
         <div className="grid gap-0 lg:grid-cols-[220px_1fr]">
-          {/* Provider sidebar */}
+          {/* 提供商侧边栏 */}
           <section className="space-y-3 border border-slate-800 rounded-xl bg-slate-900/60 overflow-hidden p-4">
             <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
               {t("channels.providers")} ({providers.length})
             </h3>
 
-            {/* "All" filter */}
+            {/* "全部" 过滤器 */}
             <div
               onClick={() => setSelectedProvider(null)}
               className={`flex items-center justify-between rounded-lg border px-4 py-3 cursor-pointer transition-colors ${
@@ -989,9 +989,9 @@ export default function ChannelPage(): React.JSX.Element {
             )}
           </section>
 
-          {/* Model list + detail panel */}
+          {/* 模型列表 + 详情面板 */}
           <div className="grid gap-0 lg:grid-cols-2">
-            {/* Model list */}
+            {/* 模型列表 */}
             <section className="border border-slate-800 rounded-xl bg-slate-900/60 overflow-hidden lg:rounded-r-none lg:ml-[-1px]">
               <div className="border-b border-slate-800 px-4 py-3">
                 <div className="flex items-center justify-between">
@@ -1021,8 +1021,9 @@ export default function ChannelPage(): React.JSX.Element {
                     <button
                       key={m.id}
                       onClick={() => {
-                        setSelectedModelId(selectedModelId === m.id ? null : m.id);
-                        localStorage.setItem(LS_SELECTED_MODEL, m.id);
+                        const nextId = selectedModelId === m.id ? null : m.id;
+                        setSelectedModelId(nextId);
+                        if (nextId) localStorage.setItem(LS_SELECTED_MODEL, nextId);
                         setSelectedChannelId(null);
                       }}
                       className={`w-full px-4 py-3 text-left transition-colors hover:bg-slate-800/40 ${
@@ -1051,7 +1052,7 @@ export default function ChannelPage(): React.JSX.Element {
               )}
             </section>
 
-            {/* Model detail panel */}
+            {/* 模型详情面板 */}
             <section className="border border-slate-800 rounded-xl bg-slate-900/60 overflow-hidden lg:rounded-l-none lg:ml-[-1px]">
               <div className="border-b border-slate-800 px-4 py-3">
                 <p className="text-xs font-medium text-slate-400">
@@ -1078,9 +1079,9 @@ export default function ChannelPage(): React.JSX.Element {
           </div>
         </div>
       ) : (
-        /* ═══════════ CHANNELS TAB (list + detail) ═══════════ */
+        /* ═══════════ 渠道标签页（列表 + 详情） ═══════════ */
         <div className="grid gap-0 lg:grid-cols-5">
-          {/* Channel list */}
+          {/* 渠道列表 */}
           <section className="lg:col-span-2 border border-slate-800 rounded-xl bg-slate-900/60 overflow-hidden">
             <div className="border-b border-slate-800 px-4 py-3">
               <div className="flex items-center justify-between">
@@ -1100,10 +1101,9 @@ export default function ChannelPage(): React.JSX.Element {
                     <button
                       key={c.id}
                       onClick={() => {
-                        setSelectedChannelId(
-                          selectedChannelId === c.id ? null : c.id,
-                        );
-                        localStorage.setItem(LS_SELECTED_CHANNEL, c.id);
+                        const nextId = selectedChannelId === c.id ? null : c.id;
+                        setSelectedChannelId(nextId);
+                        if (nextId) localStorage.setItem(LS_SELECTED_CHANNEL, nextId);
                         setFocusModelId(null);
                         setEditingChannel(false);
                       }}
@@ -1141,7 +1141,7 @@ export default function ChannelPage(): React.JSX.Element {
             )}
           </section>
 
-          {/* Channel detail panel */}
+          {/* 渠道详情面板 */}
           <section className="lg:col-span-3 border border-slate-800 rounded-xl bg-slate-900/60 overflow-hidden lg:ml-[-1px] lg:rounded-l-none">
             <div className="border-b border-slate-800 px-4 py-3">
               <p className="text-xs font-medium text-slate-400">
