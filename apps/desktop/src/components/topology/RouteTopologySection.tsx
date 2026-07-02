@@ -33,48 +33,51 @@ export default function RouteTopologySection(): React.JSX.Element {
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const [models, providers] = await Promise.all([
+      // Fetch all data in parallel — avoids per-model API calls that may fail with model_id filter
+      const [models, providers, allChannels, allBindings] = await Promise.all([
         listModels(),
         listProviders(),
+        listChannels(),
+        listChannelModels(),
       ]);
 
       const providerMap = new Map<string, Provider>(
         providers.map((p) => [p.id, p]),
       );
 
-      const rows: ModelWithChannels[] = [];
-      const channelResults = await Promise.all(
-        models.map(async (model) => {
-          try {
-            const channels = await listChannels(model.id);
-            return { model, channels };
-          } catch {
-            return { model, channels: [] as Channel[] };
-          }
-        }),
-      );
+      // Build channel lookup: channelId → Channel
+      const channelMap = new Map<string, Channel>();
+      for (const ch of allChannels) {
+        channelMap.set(ch.id, ch);
+      }
 
-      for (const { model, channels } of channelResults) {
+      // Group channels by modelId using bindings
+      const modelChannels = new Map<string, Channel[]>();
+      const modelBindings = new Map<string, Map<string, ChannelModelBinding>>();
+      for (const b of allBindings) {
+        if (!channelMap.has(b.channelId)) continue;
+        const channels = modelChannels.get(b.modelId) ?? [];
+        const ch = channelMap.get(b.channelId)!;
+        if (!channels.some((c) => c.id === ch.id)) {
+          channels.push(ch);
+        }
+        modelChannels.set(b.modelId, channels);
+
+        let bindingMap = modelBindings.get(b.modelId);
+        if (!bindingMap) {
+          bindingMap = new Map();
+          modelBindings.set(b.modelId, bindingMap);
+        }
+        bindingMap.set(b.channelId, b);
+      }
+
+      // Build rows
+      const rows: ModelWithChannels[] = [];
+      for (const model of models) {
+        const channels = modelChannels.get(model.id) ?? [];
         const provider = providerMap.get(model.providerId);
         const providerName = provider?.name ?? "Unknown";
-
-        let bindings = new Map<string, ChannelModelBinding>();
-        if (channels.length > 0) {
-          const bindingEntries = await Promise.all(
-            channels.map(async (ch) => {
-              try {
-                const models = await listChannelModels(ch.id);
-                const binding = models.find((b) => b.modelId === model.id);
-                return [ch.id, binding] as const;
-              } catch {
-                return [ch.id, undefined] as const;
-              }
-            }),
-          );
-          bindings = new Map(
-            bindingEntries.filter(([, b]) => b != null).map(([id, b]) => [id, b as ChannelModelBinding]),
-          );
-        }
+        const bindings = modelBindings.get(model.id) ?? new Map();
 
         rows.push({ model, channels, providerName, providerId: model.providerId, bindings });
       }
