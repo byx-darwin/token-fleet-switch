@@ -628,10 +628,18 @@ pub async fn test_channel_connection(
         });
     }
 
-    let body: serde_json::Value = resp
-        .json()
+    let status = resp.status();
+    let body_text = resp
+        .text()
         .await
         .map_err(|e| format!("invalid probe response: {e}"))?;
+
+    let body: serde_json::Value = serde_json::from_str(&body_text).map_err(|e| {
+        format!(
+            "invalid probe response (HTTP {status}): {e} — body: {}",
+            &body_text[..body_text.len().min(200)]
+        )
+    })?;
 
     let result = body
         .get("result")
