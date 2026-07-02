@@ -611,14 +611,25 @@ pub async fn test_channel_connection(
     state: State<'_, AppState>,
 ) -> Result<ConnectionTestResult, String> {
     let url = format!("{}/admin/channels/{id}/probe", state.admin_base_url);
+    let key = state.active_admin_key();
+    eprintln!("[test_channel_connection] URL: {url}");
+    eprintln!(
+        "[test_channel_connection] x-admin-key (len={}): {}...",
+        key.len(),
+        &key[..key.len().min(8)]
+    );
     let resp = state
         .http
         .post(&url)
-        .header("x-admin-key", &state.active_admin_key())
-        .timeout(std::time::Duration::from_secs(15))
+        .header("x-admin-key", &key)
         .send()
         .await
         .map_err(|e| format!("Admin API unreachable: {e}"))?;
+
+    eprintln!(
+        "[test_channel_connection] Response status: {}",
+        resp.status()
+    );
 
     if resp.status() == 401 {
         return Ok(ConnectionTestResult {
