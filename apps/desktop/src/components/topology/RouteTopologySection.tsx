@@ -17,6 +17,7 @@ export default function RouteTopologySection(): React.JSX.Element {
   const { t } = useTranslation();
   const [data, setData] = useState<ModelWithChannels[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [simulatedFailModelId, setSimulatedFailModelId] = useState<string | null>(null);
   const [selectedChannel, setSelectedChannel] = useState<{
     channel: Channel;
@@ -60,8 +61,10 @@ export default function RouteTopologySection(): React.JSX.Element {
       }
 
       setData(rows);
-    } catch {
-      // Backend not available
+      setError(null);
+    } catch (err) {
+      console.error("Failed to load topology data:", err);
+      setError(String(err));
     }
     setLoading(false);
   }, []);
@@ -104,13 +107,20 @@ export default function RouteTopologySection(): React.JSX.Element {
     setSelectedChannel(null);
   }, []);
 
-  // Empty state
+  // Empty / error state
   if (!loading && data.length === 0) {
     return (
       <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-6">
         <div className="flex flex-col items-center py-8 text-slate-500">
           <Shield className="mb-3 h-8 w-8" />
-          <p className="text-sm">{t("dashboard.topology.empty")}</p>
+          <p className="text-sm">
+            {error != null
+              ? "加载路由拓扑失败，请确认后端服务已启动。"
+              : t("dashboard.topology.empty")}
+          </p>
+          {error != null && (
+            <p className="mt-2 max-w-md text-center text-xs text-slate-600">{error}</p>
+          )}
         </div>
       </section>
     );
