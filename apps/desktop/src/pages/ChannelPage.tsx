@@ -158,7 +158,6 @@ export default function ChannelPage(): React.JSX.Element {
     message: string;
     timestamp: Date;
   }>>({});
-  void testResults;
 
   const [focusModelId, setFocusModelId] = useState<string | null>(null); // model context when viewing a channel
   const [editingChannel, setEditingChannel] = useState(false);
@@ -898,11 +897,14 @@ export default function ChannelPage(): React.JSX.Element {
         <div className="flex items-center gap-2 pt-2 border-t border-slate-800">
           <button
             onClick={() => handleTestChannel(selectedChannel.id)}
-            disabled={testingChannel !== null}
+            disabled={testingChannel === selectedChannel.id}
             className="inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs text-slate-400 transition-colors hover:bg-slate-800 hover:text-emerald-400 disabled:opacity-40 disabled:cursor-not-allowed"
           >
-            {testingChannel === selectedChannel.id ? <Spinner /> : <FlaskConical className="h-3.5 w-3.5" />}
-            {t("channels.testConnection")}
+            {testingChannel === selectedChannel.id ? (
+              <><RefreshCw className="h-3.5 w-3.5 animate-spin" /> 测试中...</>
+            ) : (
+              <><FlaskConical className="h-3.5 w-3.5" /> {t("channels.testConnection")}</>
+            )}
           </button>
           <button
             onClick={() => {
@@ -914,6 +916,43 @@ export default function ChannelPage(): React.JSX.Element {
             {t("channels.copyUrl")}
           </button>
         </div>
+
+        {/* 测试结果内联卡片 */}
+        {testResults[selectedChannel.id] && (() => {
+          const r = testResults[selectedChannel.id];
+          return (
+            <div className={`mt-3 rounded-lg border p-3 space-y-1.5 ${
+              r.success
+                ? "border-emerald-500/30 bg-emerald-950/20"
+                : "border-red-500/30 bg-red-950/20"
+            }`}>
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-1.5 text-sm font-medium">
+                  {r.success
+                    ? <span className="text-emerald-400">✅ 连接成功</span>
+                    : <span className="text-red-400">❌ 连接失败</span>}
+                </span>
+                {r.latencyMs > 0 && (
+                  <span className="text-xs text-slate-400">{r.latencyMs}ms</span>
+                )}
+              </div>
+              <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
+                <div className="flex justify-between">
+                  <span className="text-slate-500">状态</span>
+                  <span className="text-slate-300">{r.message}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">延迟</span>
+                  <span className="text-slate-300">{r.latencyMs}ms</span>
+                </div>
+                <div className="flex justify-between col-span-2">
+                  <span className="text-slate-500">测试时间</span>
+                  <span className="text-slate-300">{r.timestamp.toLocaleString()}</span>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
       </div>
     );
   }

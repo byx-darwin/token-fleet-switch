@@ -424,4 +424,95 @@ describe("ChannelPage — 测试连接", () => {
       expect(vi.mocked(listChannels)).toHaveBeenCalledTimes(2);
     });
   });
+
+  it("test_should_show_inline_result_card_after_test", async () => {
+    mockUseToast.mockReturnValue({
+      addToast: vi.fn(),
+      toasts: [],
+      removeToast: vi.fn(),
+    });
+
+    const { listChannels } = await import("../invoke");
+    vi.mocked(listChannels).mockResolvedValue([
+      makeChannel({ id: "ch-1", name: "Channel A" }),
+    ]);
+
+    render(<ChannelPage />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Channel A" })).toBeInTheDocument();
+    });
+
+    // 点击测试连接按钮
+    fireEvent.click(screen.getByText("channels.testConnection"));
+
+    // 测试完成后，应显示内联结果卡片（包含延迟和状态信息）
+    await waitFor(() => {
+      expect(screen.getByText("✅ 连接成功")).toBeInTheDocument();
+      // 100ms 出现两次：卡片标题栏 + 延迟行
+      expect(screen.getAllByText("100ms").length).toBeGreaterThanOrEqual(2);
+      expect(screen.getByText("OK")).toBeInTheDocument();
+    });
+  });
+
+  it("test_should_show_success_card_with_green_border", async () => {
+    mockUseToast.mockReturnValue({
+      addToast: vi.fn(),
+      toasts: [],
+      removeToast: vi.fn(),
+    });
+
+    const { listChannels } = await import("../invoke");
+    vi.mocked(listChannels).mockResolvedValue([
+      makeChannel({ id: "ch-1", name: "Channel A" }),
+    ]);
+
+    render(<ChannelPage />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Channel A" })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByText("channels.testConnection"));
+
+    // 成功卡片应使用绿色样式
+    await waitFor(() => {
+      const successLabel = screen.getByText("✅ 连接成功");
+      expect(successLabel).toBeInTheDocument();
+      // 查找包含绿色样式类的卡片容器
+      const card = successLabel.closest("div[class*='border-emerald']");
+      expect(card).not.toBeNull();
+    });
+  });
+
+  it("test_should_show_error_card_with_red_border", async () => {
+    mockUseToast.mockReturnValue({
+      addToast: vi.fn(),
+      toasts: [],
+      removeToast: vi.fn(),
+    });
+
+    const { testChannelConnection, listChannels } = await import("../invoke");
+    vi.mocked(listChannels).mockResolvedValue([
+      makeChannel({ id: "ch-1", name: "Channel A" }),
+    ]);
+    vi.mocked(testChannelConnection).mockRejectedValue("Connection refused");
+
+    render(<ChannelPage />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Channel A" })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByText("channels.testConnection"));
+
+    // 失败卡片应使用红色样式并显示错误信息
+    await waitFor(() => {
+      const errorLabel = screen.getByText("❌ 连接失败");
+      expect(errorLabel).toBeInTheDocument();
+      const card = errorLabel.closest("div[class*='border-red']");
+      expect(card).not.toBeNull();
+      expect(screen.getByText("Connection refused")).toBeInTheDocument();
+    });
+  });
 });
