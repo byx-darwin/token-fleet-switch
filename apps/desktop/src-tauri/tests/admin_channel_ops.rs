@@ -36,7 +36,7 @@ mod tests {
             common::send_json(app().await, common::authed_get("/admin/channels")).await;
 
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(channels.len(), 9, "seed ships exactly nine channels");
+        assert_eq!(channels.len(), 10, "seed ships exactly ten channels");
 
         // Every channel must expose the fields the admin UI relies on.
         for channel in &channels {

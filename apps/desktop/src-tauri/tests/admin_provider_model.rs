@@ -37,7 +37,7 @@ mod tests {
             common::send_json(app().await, common::authed_get("/admin/providers")).await;
 
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(providers.len(), 9, "seed ships exactly nine providers");
+        assert_eq!(providers.len(), 10, "seed ships exactly ten providers");
 
         // The first provider must expose the fields the admin UI relies on.
         let first = providers.first().expect("at least one provider");
