@@ -22,7 +22,7 @@ import {
   ACTIVE_AGENTS,
 } from "../invoke";
 import type { AgentType, SessionMeta, SessionMessage } from "../invoke";
-import { useToast } from "../components/Toast";
+import { toast } from "sonner";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Card } from "../components/ui/card";
@@ -97,7 +97,6 @@ function projectDisplayName(projectPath: string): string {
 
 export default function SessionPage(): React.JSX.Element {
   const { t } = useTranslation();
-  const { addToast } = useToast();
   const queryClient = useQueryClient();
 
   const [searchQuery, setSearchQuery] = useState("");
@@ -134,8 +133,7 @@ export default function SessionPage(): React.JSX.Element {
   // Show error toast for messages query failures
   useEffect(() => {
     if (messagesQuery.isError && messagesQuery.error) {
-      addToast(
-        "error",
+      toast.error(
         t("sessions.loadMessagesError", "Failed to load messages"),
       );
       console.error(
@@ -160,16 +158,14 @@ export default function SessionPage(): React.JSX.Element {
     mutationFn: (id: string) => resumeSession(id),
     onSuccess: (_data, id) => {
       setCopiedId(id);
-      addToast(
-        "success",
+      toast.success(
         t("sessions.resumeSuccess", "Resume command copied"),
       );
       setTimeout(() => setCopiedId(null), 2000);
     },
     onError: (e: unknown) => {
       const msg = e instanceof Error ? e.message : String(e);
-      addToast(
-        "error",
+      toast.error(
         t("sessions.resumeError", "Failed to copy resume command"),
       );
       console.error("[SessionPage] resume failed:", msg);
@@ -184,12 +180,11 @@ export default function SessionPage(): React.JSX.Element {
         setSelectedSession(null);
       }
       void queryClient.invalidateQueries({ queryKey: ["sessions"] });
-      addToast("success", t("sessions.deleteSuccess", "Session deleted"));
+      toast.success(t("sessions.deleteSuccess", "Session deleted"));
     },
     onError: (e: unknown) => {
       const msg = e instanceof Error ? e.message : String(e);
-      addToast(
-        "error",
+      toast.error(
         t("sessions.deleteError", "Failed to delete session"),
       );
       console.error("[SessionPage] delete failed:", msg);
@@ -211,10 +206,10 @@ export default function SessionPage(): React.JSX.Element {
   const handleScan = (): void => {
     scanMutation.mutate(undefined, {
       onSuccess: () => {
-        addToast("success", t("sessions.scanSuccess", "Scan completed"));
+        toast.success(t("sessions.scanSuccess", "Scan completed"));
       },
       onError: (e) => {
-        addToast("error", t("sessions.scanError", "Scan failed"));
+        toast.error(t("sessions.scanError", "Scan failed"));
         console.error("[SessionPage] scan failed:", e);
       },
     });

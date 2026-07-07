@@ -40,7 +40,7 @@ import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/Spinner";
 import { EmptyState } from "@/components/EmptyState";
 import { ConfirmDeleteDialog } from "@/components/ConfirmDeleteDialog";
-import { useToast } from "@/components/Toast";
+import { toast } from "sonner";
 import {
   useProviders,
   useCreateProvider,
@@ -145,7 +145,6 @@ function healthBadgeVariant(
 
 export default function ChannelPage(): React.JSX.Element {
   const { t } = useTranslation();
-  const { addToast } = useToast();
 
   // ── Queries ──
   const { data: providers = [], isLoading: providersLoading } = useProviders();
@@ -349,9 +348,9 @@ export default function ChannelPage(): React.JSX.Element {
           },
         }));
         if (result.success) {
-          addToast("success", `连接成功 — ${result.message}`);
+          toast.success(`连接成功 — ${result.message}`);
         } else {
-          addToast("error", `测试失败 — ${result.message}`);
+          toast.error(`测试失败 — ${result.message}`);
         }
       } catch (e) {
         const msg = typeof e === "string" ? e : "Unknown error";
@@ -364,10 +363,10 @@ export default function ChannelPage(): React.JSX.Element {
             timestamp: new Date(),
           },
         }));
-        addToast("error", `测试失败 — ${msg}`);
+        toast.error(`测试失败 — ${msg}`);
       }
     },
-    [testConnection, addToast],
+    [testConnection],
   );
 
   const handleStartEditChannel = useCallback(() => {
@@ -403,11 +402,11 @@ export default function ChannelPage(): React.JSX.Element {
         apiKeyRef: channelEditForm.apiKeyRef,
       });
       setEditingChannel(false);
-      addToast("success", t("channels.channelUpdated") ?? "Channel updated");
+      toast.success(t("channels.channelUpdated") ?? "Channel updated");
     } catch (e) {
-      addToast("error", `保存失败: ${String(e)}`);
+      toast.error(`保存失败: ${String(e)}`);
     }
-  }, [selectedChannel, channelEditForm, updateChannel, addToast, t]);
+  }, [selectedChannel, channelEditForm, updateChannel, t]);
 
   const handleSaveBinding = useCallback(async () => {
     if (!selectedChannel || !focusModelBinding) return;
@@ -428,9 +427,9 @@ export default function ChannelPage(): React.JSX.Element {
           (bindingEditForm.upstreamName || focusModel?.clientName) ?? "",
       });
       setEditingBinding(false);
-      addToast("success", t("channels.bindingUpdated") ?? "Binding updated");
+      toast.success(t("channels.bindingUpdated") ?? "Binding updated");
     } catch (e) {
-      addToast("error", `保存失败: ${String(e)}`);
+      toast.error(`保存失败: ${String(e)}`);
     }
   }, [
     selectedChannel,
@@ -438,7 +437,6 @@ export default function ChannelPage(): React.JSX.Element {
     bindingEditForm,
     focusModel,
     updateBinding,
-    addToast,
     t,
   ]);
 
@@ -458,11 +456,11 @@ export default function ChannelPage(): React.JSX.Element {
         protocols,
       });
       setShowBindForm(false);
-      addToast("success", t("channels.bindingCreated") ?? "Binding created");
+      toast.success(t("channels.bindingCreated") ?? "Binding created");
     } catch (e) {
-      addToast("error", `创建失败: ${String(e)}`);
+      toast.error(`创建失败: ${String(e)}`);
     }
-  }, [selectedModel, bindForm, createBinding, addToast, t]);
+  }, [selectedModel, bindForm, createBinding, t]);
 
   // ── Provider CRUD handlers ──
   const handleOpenCreateProvider = useCallback(() => {
@@ -483,30 +481,30 @@ export default function ChannelPage(): React.JSX.Element {
     try {
       if (editingProvider) {
         await updateProvider.mutateAsync({ id: editingProvider.id, name });
-        addToast("success", t("channels.providerUpdated") ?? "Provider updated");
+        toast.success(t("channels.providerUpdated") ?? "Provider updated");
       } else {
         await createProvider.mutateAsync(name);
-        addToast("success", t("channels.providerCreated") ?? "Provider created");
+        toast.success(t("channels.providerCreated") ?? "Provider created");
       }
       setProviderDialogOpen(false);
     } catch (e) {
-      addToast("error", `保存失败: ${String(e)}`);
+      toast.error(`保存失败: ${String(e)}`);
     }
-  }, [providerName, editingProvider, createProvider, updateProvider, addToast, t]);
+  }, [providerName, editingProvider, createProvider, updateProvider, t]);
 
   const handleDeleteProvider = useCallback(async () => {
     if (!deletingProvider) return;
     try {
       await deleteProvider.mutateAsync(deletingProvider.id);
-      addToast("success", t("channels.providerDeleted") ?? "Provider deleted");
+      toast.success(t("channels.providerDeleted") ?? "Provider deleted");
       setDeletingProvider(null);
       if (selectedProviderId === deletingProvider.id) {
         setSelectedProviderId(null);
       }
     } catch (e) {
-      addToast("error", `删除失败: ${String(e)}`);
+      toast.error(`删除失败: ${String(e)}`);
     }
-  }, [deletingProvider, deleteProvider, addToast, t, selectedProviderId]);
+  }, [deletingProvider, deleteProvider, t, selectedProviderId]);
 
   // ── Model CRUD handlers ──
   const handleOpenCreateModel = useCallback(() => {
@@ -535,11 +533,11 @@ export default function ChannelPage(): React.JSX.Element {
         contextWindow: isNaN(contextWindow) ? 0 : contextWindow,
       });
       setModelDialogOpen(false);
-      addToast("success", t("channels.modelCreated") ?? "Model created");
+      toast.success(t("channels.modelCreated") ?? "Model created");
     } catch (e) {
-      addToast("error", `创建失败: ${String(e)}`);
+      toast.error(`创建失败: ${String(e)}`);
     }
-  }, [modelForm, createModel, addToast, t]);
+  }, [modelForm, createModel, t]);
 
   const handleStartEditModel = useCallback(() => {
     if (!selectedModel) return;
@@ -568,25 +566,25 @@ export default function ChannelPage(): React.JSX.Element {
         contextWindow: isNaN(contextWindow) ? undefined : contextWindow,
       });
       setEditingModel(false);
-      addToast("success", t("channels.modelUpdated") ?? "Model updated");
+      toast.success(t("channels.modelUpdated") ?? "Model updated");
     } catch (e) {
-      addToast("error", `保存失败: ${String(e)}`);
+      toast.error(`保存失败: ${String(e)}`);
     }
-  }, [selectedModel, modelEditForm, updateModel, addToast, t]);
+  }, [selectedModel, modelEditForm, updateModel, t]);
 
   const handleDeleteModel = useCallback(async () => {
     if (!deletingModelId) return;
     try {
       await deleteModelMutation.mutateAsync(deletingModelId);
-      addToast("success", t("channels.modelDeleted") ?? "Model deleted");
+      toast.success(t("channels.modelDeleted") ?? "Model deleted");
       setDeletingModelId(null);
       if (selectedModelId === deletingModelId) {
         setSelectedModelId(null);
       }
     } catch (e) {
-      addToast("error", `删除失败: ${String(e)}`);
+      toast.error(`删除失败: ${String(e)}`);
     }
-  }, [deletingModelId, deleteModelMutation, addToast, t, selectedModelId]);
+  }, [deletingModelId, deleteModelMutation, t, selectedModelId]);
 
   // ── Render helpers ──
 

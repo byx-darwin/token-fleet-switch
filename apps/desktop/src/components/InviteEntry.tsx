@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { Button } from "./ui/button";
+import { Card } from "./ui/card";
 
 interface InviteLinks {
   cn: string;
@@ -43,22 +45,26 @@ export default function InviteEntry({ variant }: Props): React.JSX.Element {
   if (variant === "sidebar") {
     return (
       <div className="px-4 py-2">
-        <p className="text-[11px] text-slate-600 mb-1">🎁 邀请好友</p>
-        <div className="space-y-1">
+        <p className="text-[11px] text-muted-foreground mb-1">🎁 邀请好友</p>
+        <div className="space-y-0.5">
           {INVITE_LINKS.global && (
-            <button
+            <Button
+              variant="link"
+              size="sm"
               onClick={() => handleOpen(INVITE_LINKS.global)}
-              className="flex items-center gap-1 text-[11px] text-slate-500 hover:text-slate-300 transition-colors w-full text-left cursor-pointer"
+              className="h-auto py-0 text-[11px] text-muted-foreground hover:text-foreground justify-start w-full font-normal"
             >
               <span className="truncate">🌍 {INVITE_LINKS.global}</span>
-            </button>
+            </Button>
           )}
-          <button
+          <Button
+            variant="link"
+            size="sm"
             onClick={() => handleOpen(INVITE_LINKS.cn)}
-            className="flex items-center gap-1 text-[11px] text-slate-500 hover:text-slate-300 transition-colors w-full text-left cursor-pointer"
+            className="h-auto py-0 text-[11px] text-muted-foreground hover:text-foreground justify-start w-full font-normal"
           >
             <span className="truncate">🇨🇳 {INVITE_LINKS.cn}</span>
-          </button>
+          </Button>
         </div>
       </div>
     );
@@ -66,74 +72,82 @@ export default function InviteEntry({ variant }: Props): React.JSX.Element {
 
   if (variant === "dashboard-card") {
     return (
-      <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
-        <h3 className="text-sm font-semibold text-slate-200">🎁 邀请好友体验 TokenFleet</h3>
+      <Card className="p-4 space-y-3">
+        <h3 className="text-sm font-semibold text-foreground">🎁 邀请好友体验 TokenFleet</h3>
         <div className="space-y-2">
           {INVITE_LINKS.global && (
             <div
               onClick={() => handleOpen(INVITE_LINKS.global)}
-              className="flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-800/50 px-3 py-2 cursor-pointer hover:border-slate-500 transition-colors"
+              className="flex items-center gap-2 rounded-lg border border-border bg-muted/50 px-3 py-2 cursor-pointer hover:border-muted-foreground/50 transition-colors"
             >
-              <span className="text-xs text-slate-300 shrink-0">🌍</span>
-              <span className="text-xs text-slate-400 truncate flex-1 font-mono">{INVITE_LINKS.global}</span>
-              <button
+              <span className="text-xs text-foreground shrink-0">🌍</span>
+              <span className="text-xs text-muted-foreground truncate flex-1 font-mono">{INVITE_LINKS.global}</span>
+              <Button
+                variant="link"
+                size="sm"
                 onClick={(e) => void handleCopy(e, "global", INVITE_LINKS.global)}
-                className="shrink-0 text-xs text-brand-400 hover:text-brand-300 transition-colors"
+                className="h-auto py-0 text-xs text-brand-400 hover:text-brand-300 shrink-0"
               >
                 {copied === "global" ? "已复制" : "复制"}
-              </button>
+              </Button>
             </div>
           )}
           <div
             onClick={() => handleOpen(INVITE_LINKS.cn)}
-            className="flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-800/50 px-3 py-2 cursor-pointer hover:border-slate-500 transition-colors"
+            className="flex items-center gap-2 rounded-lg border border-border bg-muted/50 px-3 py-2 cursor-pointer hover:border-muted-foreground/50 transition-colors"
           >
-            <span className="text-xs text-slate-300 shrink-0">🇨🇳</span>
-            <span className="text-xs text-slate-400 truncate flex-1 font-mono">{INVITE_LINKS.cn}</span>
-            <button
+            <span className="text-xs text-foreground shrink-0">🇨🇳</span>
+            <span className="text-xs text-muted-foreground truncate flex-1 font-mono">{INVITE_LINKS.cn}</span>
+            <Button
+              variant="link"
+              size="sm"
               onClick={(e) => void handleCopy(e, "cn", INVITE_LINKS.cn)}
-              className="shrink-0 text-xs text-brand-400 hover:text-brand-300 transition-colors"
+              className="h-auto py-0 text-xs text-brand-400 hover:text-brand-300 shrink-0"
             >
               {copied === "cn" ? "已复制" : "复制"}
-            </button>
+            </Button>
           </div>
         </div>
-      </div>
+      </Card>
     );
   }
 
   // settings-section
   return (
     <div className="space-y-3">
-      <h3 className="text-xs font-semibold text-slate-300">🎁 推荐计划</h3>
+      <h3 className="text-xs font-semibold text-foreground">🎁 推荐计划</h3>
       <div className="space-y-2">
         {INVITE_LINKS.global && (
           <div
             onClick={() => handleOpen(INVITE_LINKS.global)}
-            className="flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-800/50 px-3 py-2 cursor-pointer hover:border-slate-500 transition-colors"
+            className="flex items-center gap-2 rounded-lg border border-border bg-muted/50 px-3 py-2 cursor-pointer hover:border-muted-foreground/50 transition-colors"
           >
-            <span className="text-xs text-slate-300 shrink-0">🌍 国际站</span>
-            <span className="text-xs text-slate-400 truncate flex-1 font-mono">{INVITE_LINKS.global}</span>
-            <button
+            <span className="text-xs text-foreground shrink-0">🌍 国际站</span>
+            <span className="text-xs text-muted-foreground truncate flex-1 font-mono">{INVITE_LINKS.global}</span>
+            <Button
+              variant="link"
+              size="sm"
               onClick={(e) => void handleCopy(e, "global", INVITE_LINKS.global)}
-              className="shrink-0 text-xs text-brand-400 hover:text-brand-300 transition-colors"
+              className="h-auto py-0 text-xs text-brand-400 hover:text-brand-300 shrink-0"
             >
               {copied === "global" ? "已复制" : "复制"}
-            </button>
+            </Button>
           </div>
         )}
         <div
           onClick={() => handleOpen(INVITE_LINKS.cn)}
-          className="flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-800/50 px-3 py-2 cursor-pointer hover:border-slate-500 transition-colors"
+          className="flex items-center gap-2 rounded-lg border border-border bg-muted/50 px-3 py-2 cursor-pointer hover:border-muted-foreground/50 transition-colors"
         >
-          <span className="text-xs text-slate-300 shrink-0">🇨🇳 中国站</span>
-          <span className="text-xs text-slate-400 truncate flex-1 font-mono">{INVITE_LINKS.cn}</span>
-          <button
+          <span className="text-xs text-foreground shrink-0">🇨🇳 中国站</span>
+          <span className="text-xs text-muted-foreground truncate flex-1 font-mono">{INVITE_LINKS.cn}</span>
+          <Button
+            variant="link"
+            size="sm"
             onClick={(e) => void handleCopy(e, "cn", INVITE_LINKS.cn)}
-            className="shrink-0 text-xs text-brand-400 hover:text-brand-300 transition-colors"
+            className="h-auto py-0 text-xs text-brand-400 hover:text-brand-300 shrink-0"
           >
             {copied === "cn" ? "已复制" : "复制"}
-          </button>
+          </Button>
         </div>
       </div>
     </div>

@@ -5,7 +5,6 @@ import { Toaster } from "sonner";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { Sidebar } from "./components/Sidebar";
 import { Header } from "./components/Header";
-import { ToastProvider } from "./components/Toast";
 import UpdateBanner from "./components/UpdateBanner";
 import UpdateDialog from "./components/UpdateDialog";
 import { checkAppUpdate, getSetting, setSetting, skipUpdateVersion, installAppUpdate } from "./invoke";
@@ -72,7 +71,6 @@ export default function App(): React.JSX.Element {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <ToastProvider>
       <Toaster richColors theme="dark" />
       {showBanner && updateInfo && (
         <UpdateBanner
@@ -117,7 +115,6 @@ export default function App(): React.JSX.Element {
           </main>
         </div>
       </div>
-    </ToastProvider>
     </QueryClientProvider>
   );
 }

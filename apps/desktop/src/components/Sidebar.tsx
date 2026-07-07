@@ -14,11 +14,11 @@ export function Sidebar(): React.JSX.Element {
   ];
 
   return (
-    <aside className="flex w-56 flex-col border-r border-slate-800 bg-slate-900">
+    <aside className="flex w-56 flex-col border-r border-border bg-card">
       {/* Brand */}
-      <div className="flex items-center gap-2 border-b border-slate-800 px-4 py-3">
+      <div className="flex items-center gap-2 border-b border-border px-4 py-3">
         <Activity size={20} color="#38bdf8" />
-        <span className="font-semibold text-white">{t("app.title")}</span>
+        <span className="font-semibold text-foreground">{t("app.title")}</span>
       </div>
 
       {/* Navigation */}
@@ -31,7 +31,7 @@ export function Sidebar(): React.JSX.Element {
               `mb-0.5 flex items-center gap-3 rounded-lg px-3 py-2 text-sm no-underline transition-colors ${
                 isActive
                   ? "bg-brand-400/10 text-brand-400"
-                  : "text-slate-400 hover:bg-slate-800/50 hover:text-slate-300"
+                  : "text-muted-foreground hover:bg-accent/40 hover:text-foreground"
               }`
             }
           >
@@ -42,15 +42,15 @@ export function Sidebar(): React.JSX.Element {
       </nav>
 
       {/* Footer */}
-      <div className="mt-auto border-t border-slate-800">
+      <div className="mt-auto border-t border-border">
         <InviteEntry variant="sidebar" />
         <div className="flex items-center justify-between px-4 py-2">
-        <p className="text-xs text-slate-500">{t("app.version")}</p>
+        <p className="text-xs text-muted-foreground">{t("app.version")}</p>
         <NavLink
           to="/settings"
           className={({ isActive }) =>
             `flex items-center justify-center rounded-lg p-1.5 transition-colors ${
-              isActive ? "bg-brand-400/10 text-brand-400" : "text-slate-500 hover:text-slate-300"
+              isActive ? "bg-brand-400/10 text-brand-400" : "text-muted-foreground hover:text-foreground"
             }`
           }
           title={t("nav.settings")}

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import ChannelPage from "./ChannelPage";
+import { toast } from "sonner";
 import type { Protocol, BillingType, HealthStatus, QuotaPolicy } from "../invoke";
 
 // ── 模块 Mock ─────────────────────────────────────────────────────────────────
@@ -29,10 +30,13 @@ vi.mock("react-i18next", () => ({
   }),
 }));
 
-// Mock Toast 组件 — 提供可控的 addToast
-const mockUseToast = vi.hoisted(() => vi.fn());
-vi.mock("../components/Toast", () => ({
-  useToast: mockUseToast,
+// Mock sonner toast
+vi.mock("sonner", () => ({
+  toast: {
+    success: vi.fn(),
+    error: vi.fn(),
+    info: vi.fn(),
+  },
 }));
 
 // ── 测试数据工厂 ──────────────────────────────────────────────────────────────
@@ -114,12 +118,6 @@ function findModelButton(name: string): HTMLElement {
 describe("ChannelPage — default selection (Bug 2 & 3)", () => {
   beforeEach(() => {
     localStorage.clear();
-    mockUseToast.mockReset();
-    mockUseToast.mockReturnValue({
-      addToast: vi.fn(),
-      toasts: [],
-      removeToast: vi.fn(),
-    });
     // 清除 ChannelPage 的 cacheGet/cacheSet 使用的 window 级缓存
     delete (window as unknown as Record<string, unknown>).tf_providers;
     delete (window as unknown as Record<string, unknown>).tf_models;
@@ -347,7 +345,6 @@ describe("ChannelPage — default selection (Bug 2 & 3)", () => {
 describe("ChannelPage — 测试连接", () => {
   beforeEach(() => {
     localStorage.clear();
-    mockUseToast.mockReset();
     delete (window as unknown as Record<string, unknown>).tf_providers;
     delete (window as unknown as Record<string, unknown>).tf_models;
     delete (window as unknown as Record<string, unknown>).tf_channels;
@@ -363,12 +360,6 @@ describe("ChannelPage — 测试连接", () => {
   });
 
   it("test_should_show_toast_on_successful_connection", async () => {
-    const mockAddToast = vi.fn();
-    mockUseToast.mockReturnValue({
-      addToast: mockAddToast,
-      toasts: [],
-      removeToast: vi.fn(),
-    });
 
     const { listChannels } = await import("../invoke");
     vi.mocked(listChannels).mockResolvedValue([
@@ -387,17 +378,11 @@ describe("ChannelPage — 测试连接", () => {
     fireEvent.click(screen.getByText("channels.testConnection"));
 
     await waitFor(() => {
-      expect(mockAddToast).toHaveBeenCalledWith("success", "连接成功 — OK");
+      expect(toast.success).toHaveBeenCalledWith("连接成功 — OK");
     });
   });
 
   it("test_should_show_toast_on_connection_error", async () => {
-    const mockAddToast = vi.fn();
-    mockUseToast.mockReturnValue({
-      addToast: mockAddToast,
-      toasts: [],
-      removeToast: vi.fn(),
-    });
 
     const { testChannelConnection, listChannels } = await import("../invoke");
     vi.mocked(listChannels).mockResolvedValue([
@@ -417,20 +402,13 @@ describe("ChannelPage — 测试连接", () => {
     fireEvent.click(screen.getByText("channels.testConnection"));
 
     await waitFor(() => {
-      expect(mockAddToast).toHaveBeenCalledWith(
-        "error",
+      expect(toast.error).toHaveBeenCalledWith(
         "测试失败 — Connection timeout",
       );
     });
   });
 
   it("test_should_refresh_channels_after_test", async () => {
-    const mockAddToast = vi.fn();
-    mockUseToast.mockReturnValue({
-      addToast: mockAddToast,
-      toasts: [],
-      removeToast: vi.fn(),
-    });
 
     const { testChannelConnection, listChannels } = await import("../invoke");
     // 恢复 testChannelConnection 默认实现（test 2 修改为 rejectedValue）
@@ -452,22 +430,17 @@ describe("ChannelPage — 测试连接", () => {
     });
 
     // 测试完成后 fetchData 应被调用 — handler 成功后必调用 fetchData，
-    // 同时 addToast 被调用证明 handler 完整执行
+    // 同时 toast 被调用证明 handler 完整执行
     fireEvent.click(screen.getByText("channels.testConnection"));
 
     await waitFor(() => {
-      expect(mockAddToast).toHaveBeenCalledWith("success", expect.any(String));
+      expect(toast.success).toHaveBeenCalledWith(expect.any(String));
       // fetchData 调用了 listChannels：初次加载 + 测试后刷新 = 至少 2 次
       expect(vi.mocked(listChannels)).toHaveBeenCalledTimes(2);
     });
   });
 
   it("test_should_show_loading_on_button_while_testing", async () => {
-    mockUseToast.mockReturnValue({
-      addToast: vi.fn(),
-      toasts: [],
-      removeToast: vi.fn(),
-    });
 
     const { testChannelConnection, listChannels } = await import("../invoke");
     vi.mocked(listChannels).mockResolvedValue([
@@ -520,11 +493,6 @@ describe("ChannelPage — 测试连接", () => {
   });
 
   it("test_should_show_inline_result_card_after_test", async () => {
-    mockUseToast.mockReturnValue({
-      addToast: vi.fn(),
-      toasts: [],
-      removeToast: vi.fn(),
-    });
 
     const { listChannels } = await import("../invoke");
     vi.mocked(listChannels).mockResolvedValue([
@@ -552,11 +520,6 @@ describe("ChannelPage — 测试连接", () => {
   });
 
   it("test_should_show_success_card_with_green_border", async () => {
-    mockUseToast.mockReturnValue({
-      addToast: vi.fn(),
-      toasts: [],
-      removeToast: vi.fn(),
-    });
 
     const { listChannels } = await import("../invoke");
     vi.mocked(listChannels).mockResolvedValue([
@@ -584,11 +547,6 @@ describe("ChannelPage — 测试连接", () => {
   });
 
   it("test_should_show_error_card_with_red_border", async () => {
-    mockUseToast.mockReturnValue({
-      addToast: vi.fn(),
-      toasts: [],
-      removeToast: vi.fn(),
-    });
 
     const { testChannelConnection, listChannels } = await import("../invoke");
     vi.mocked(listChannels).mockResolvedValue([

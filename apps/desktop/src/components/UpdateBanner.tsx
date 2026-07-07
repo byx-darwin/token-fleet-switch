@@ -1,5 +1,6 @@
 import { X } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { Button } from "./ui/button";
 
 interface UpdateBannerProps {
   version: string;
@@ -15,25 +16,31 @@ export default function UpdateBanner({ version, onViewDetails, onDismiss }: Upda
       <span>
         {t("update.newVersion", "New version")} <strong>v{version}</strong> {t("update.available", "available")}
       </span>
-      <div className="flex items-center gap-3">
-        <button
+      <div className="flex items-center gap-1">
+        <Button
+          variant="link"
+          size="sm"
           onClick={onViewDetails}
-          className="underline hover:no-underline font-medium"
+          className="text-white underline hover:no-underline h-auto py-0"
         >
           {t("update.viewDetails", "View Details")}
-        </button>
-        <button
+        </Button>
+        <Button
+          variant="link"
+          size="sm"
           onClick={onDismiss}
-          className="text-white/70 hover:text-white"
+          className="text-white/70 hover:text-white h-auto py-0"
         >
           {t("update.later", "Later")}
-        </button>
-        <button
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
           onClick={onDismiss}
-          className="text-white/50 hover:text-white"
+          className="text-white/50 hover:text-white hover:bg-transparent h-6 w-6"
         >
           <X className="w-3.5 h-3.5" />
-        </button>
+        </Button>
       </div>
     </div>
   );
