@@ -293,24 +293,24 @@ export default function Dashboard(): React.JSX.Element {
                   >
                     <XAxis
                       dataKey="label"
-                      tick={{ fontSize: 10, fill: "#94a3b8" }}
-                      axisLine={{ stroke: "#334155" }}
+                      tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }}
+                      axisLine={{ stroke: "hsl(var(--border))" }}
                       tickLine={false}
                     />
                     <YAxis
-                      tick={{ fontSize: 10, fill: "#94a3b8" }}
-                      axisLine={{ stroke: "#334155" }}
+                      tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }}
+                      axisLine={{ stroke: "hsl(var(--border))" }}
                       tickLine={false}
                       tickFormatter={(v: number) => `$${v.toFixed(2)}`}
                       width={55}
                     />
                     <Tooltip
                       contentStyle={{
-                        background: "#1e293b",
-                        border: "1px solid #334155",
+                        background: "hsl(var(--card))",
+                        border: "1px solid hsl(var(--border))",
                         borderRadius: 8,
                         fontSize: 12,
-                        color: "#e2e8f0",
+                        color: "hsl(var(--card-foreground))",
                       }}
                       formatter={(v: number) => [
                         `$${Number(v).toFixed(4)}`,
@@ -320,9 +320,9 @@ export default function Dashboard(): React.JSX.Element {
                     <Line
                       type="monotone"
                       dataKey="cost"
-                      stroke="#3b82f6"
+                      stroke="hsl(var(--primary))"
                       strokeWidth={2}
-                      dot={{ r: 2, fill: "#3b82f6" }}
+                      dot={{ r: 2, fill: "hsl(var(--primary))" }}
                     />
                   </LineChart>
                 </ResponsiveContainer>
@@ -348,13 +348,13 @@ export default function Dashboard(): React.JSX.Element {
                   >
                     <XAxis
                       dataKey="label"
-                      tick={{ fontSize: 10, fill: "#94a3b8" }}
-                      axisLine={{ stroke: "#334155" }}
+                      tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }}
+                      axisLine={{ stroke: "hsl(var(--border))" }}
                       tickLine={false}
                     />
                     <YAxis
-                      tick={{ fontSize: 10, fill: "#94a3b8" }}
-                      axisLine={{ stroke: "#334155" }}
+                      tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }}
+                      axisLine={{ stroke: "hsl(var(--border))" }}
                       tickLine={false}
                       tickFormatter={(v: number) =>
                         v >= 1_000_000
@@ -367,11 +367,11 @@ export default function Dashboard(): React.JSX.Element {
                     />
                     <Tooltip
                       contentStyle={{
-                        background: "#1e293b",
-                        border: "1px solid #334155",
+                        background: "hsl(var(--card))",
+                        border: "1px solid hsl(var(--border))",
                         borderRadius: 8,
                         fontSize: 12,
-                        color: "#e2e8f0",
+                        color: "hsl(var(--card-foreground))",
                       }}
                       formatter={(v: number) => {
                         const n = Number(v);
@@ -388,9 +388,9 @@ export default function Dashboard(): React.JSX.Element {
                     <Line
                       type="monotone"
                       dataKey="tokens"
-                      stroke="#10b981"
+                      stroke="hsl(var(--chart-2))"
                       strokeWidth={2}
-                      dot={{ r: 2, fill: "#10b981" }}
+                      dot={{ r: 2, fill: "hsl(var(--chart-2))" }}
                     />
                   </LineChart>
                 </ResponsiveContainer>
