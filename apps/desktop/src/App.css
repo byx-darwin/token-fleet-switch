@@ -104,10 +104,6 @@
   border-color: var(--light-input);
 }
 
-.light header .hover\:bg-slate-700\/60:hover {
-  background-color: #e5e5e5;
-}
-
 /* ── Card containers ───────────────────────────────────────────────────── */
 
 .light .rounded-xl.border,
@@ -117,112 +113,14 @@
   box-shadow: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
 }
 
-.light .rounded-xl.border-slate-800,
-.light .rounded-lg.border-slate-800 {
-  border-color: var(--light-border);
-}
-
-.light .rounded-xl.border-slate-925 {
-  border-color: var(--light-border);
-}
-
-/* ── Background colors - all variants ─────────────────────────────────── */
-
-.light .bg-slate-900\/60,
-.light .bg-slate-900\/80,
-.light .bg-slate-900\/50 {
-  background-color: var(--light-card);
-}
-
-.light .bg-slate-900 {
-  background-color: var(--light-background);
-}
-
-.light .bg-slate-800 {
-  background-color: var(--light-muted);
-}
-
-.light .bg-slate-800\/60,
-.light .bg-slate-800\/50,
-.light .bg-slate-800\/40 {
-  background-color: rgba(245, 245, 245, 0.6);
-}
-
-.light .bg-slate-850 {
-  background-color: var(--light-muted);
-}
-
-.light .hover\:bg-slate-800\/40:hover,
-.light .hover\:bg-slate-800\/50:hover {
-  background-color: rgba(245, 245, 245, 0.4);
-}
-
-.light .hover\:bg-slate-700\/60:hover {
-  background-color: #e5e5e5;
-}
-
-/* ── Borders ─────────────────────────────────────────────────────────── */
-
-.light .border-slate-800 {
-  border-color: var(--light-border);
-}
-
-.light .border-slate-700 {
-  border-color: var(--light-input);
-}
-
-.light .border-slate-700\/50 {
-  border-color: rgba(229, 229, 229, 0.5);
-}
-
-.light .border-slate-925 {
-  border-color: var(--light-border);
-}
-
-.light .border-slate-400\/20 {
-  border-color: rgba(82, 82, 91, 0.2);
-}
-
 /* ── Text hierarchy ─────────────────────────────────────────────────── */
-
-.light .text-slate-100,
-.light .text-slate-200 {
-  color: #171717;
-}
-
-.light .text-slate-300 {
-  color: #262626;
-}
 
 .light .text-slate-400 {
   color: #52525b;
 }
 
-.light .text-slate-500 {
-  color: #737373;
-}
-
-.light .text-slate-600 {
-  color: #a3a3a3;
-}
-
-.light .text-slate-700 {
-  color: #d4d4d4;
-}
-
 .light .text-white {
   color: #171717;
-}
-
-.light .hover\:text-slate-200:hover,
-.light .hover\:text-slate-300:hover {
-  color: #171717;
-}
-
-/* ── Placeholder ─────────────────────────────────────────────────────── */
-
-.light .placeholder\:text-slate-600::placeholder {
-  color: #a3a3a3;
 }
 
 /* ── Input/select styling ───────────────────────────────────────────── */
@@ -247,26 +145,8 @@
 
 /* ── Button hover states ─────────────────────────────────────────────── */
 
-.light .hover\:border-slate-600:hover {
-  border-color: #d4d4d4;
-}
-
-.light .hover\:border-slate-500:hover {
-  border-color: #e5e5e5;
-}
-
 .light .hover\:bg-brand-700:hover {
   background-color: #1d4ed8;
-}
-
-/* ── Table/list rows ─────────────────────────────────────────────────── */
-
-.light .border-b.border-slate-800 {
-  border-bottom-color: var(--light-border);
-}
-
-.light .border-b.border-slate-700\/50 {
-  border-bottom-color: rgba(229, 229, 229, 0.5);
 }
 
 /* ── Checkbox ─────────────────────────────────────────────────────────── */
