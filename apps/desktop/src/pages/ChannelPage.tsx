@@ -349,9 +349,9 @@ export default function ChannelPage(): React.JSX.Element {
           },
         }));
         if (result.success) {
-          toast.success(`连接成功 — ${result.message}`);
+          toast.success(`${t("channels.connectionSuccess")} — ${result.message}`);
         } else {
-          toast.error(`测试失败 — ${result.message}`);
+          toast.error(`${t("channels.connectionFailed")} — ${result.message}`);
         }
       } catch (e) {
         const msg = typeof e === "string" ? e : "Unknown error";
@@ -364,7 +364,7 @@ export default function ChannelPage(): React.JSX.Element {
             timestamp: new Date(),
           },
         }));
-        toast.error(`测试失败 — ${msg}`);
+        toast.error(`${t("channels.connectionFailed")} — ${msg}`);
       }
     },
     [testConnection],
@@ -405,7 +405,7 @@ export default function ChannelPage(): React.JSX.Element {
       setEditingChannel(false);
       toast.success(t("channels.channelUpdated") ?? "Channel updated");
     } catch (e) {
-      toast.error(`保存失败: ${String(e)}`);
+      toast.error(`${t("channels.saveFailed") ?? "Save failed"}: ${String(e)}`);
     }
   }, [selectedChannel, channelEditForm, updateChannel, t]);
 
@@ -430,7 +430,7 @@ export default function ChannelPage(): React.JSX.Element {
       setEditingBinding(false);
       toast.success(t("channels.bindingUpdated") ?? "Binding updated");
     } catch (e) {
-      toast.error(`保存失败: ${String(e)}`);
+      toast.error(`${t("channels.saveFailed") ?? "Save failed"}: ${String(e)}`);
     }
   }, [
     selectedChannel,
@@ -459,7 +459,7 @@ export default function ChannelPage(): React.JSX.Element {
       setShowBindForm(false);
       toast.success(t("channels.bindingCreated") ?? "Binding created");
     } catch (e) {
-      toast.error(`创建失败: ${String(e)}`);
+      toast.error(`${t("channels.createFailed") ?? "Create failed"}: ${String(e)}`);
     }
   }, [selectedModel, bindForm, createBinding, t]);
 
@@ -489,7 +489,7 @@ export default function ChannelPage(): React.JSX.Element {
       }
       setProviderDialogOpen(false);
     } catch (e) {
-      toast.error(`保存失败: ${String(e)}`);
+      toast.error(`${t("channels.saveFailed") ?? "Save failed"}: ${String(e)}`);
     }
   }, [providerName, editingProvider, createProvider, updateProvider, t]);
 
@@ -503,7 +503,7 @@ export default function ChannelPage(): React.JSX.Element {
         setSelectedProviderId(null);
       }
     } catch (e) {
-      toast.error(`删除失败: ${String(e)}`);
+      toast.error(`${t("channels.deleteFailed") ?? "Delete failed"}: ${String(e)}`);
     }
   }, [deletingProvider, deleteProvider, t, selectedProviderId]);
 
@@ -536,7 +536,7 @@ export default function ChannelPage(): React.JSX.Element {
       setModelDialogOpen(false);
       toast.success(t("channels.modelCreated") ?? "Model created");
     } catch (e) {
-      toast.error(`创建失败: ${String(e)}`);
+      toast.error(`${t("channels.createFailed") ?? "Create failed"}: ${String(e)}`);
     }
   }, [modelForm, createModel, t]);
 
@@ -569,7 +569,7 @@ export default function ChannelPage(): React.JSX.Element {
       setEditingModel(false);
       toast.success(t("channels.modelUpdated") ?? "Model updated");
     } catch (e) {
-      toast.error(`保存失败: ${String(e)}`);
+      toast.error(`${t("channels.saveFailed") ?? "Save failed"}: ${String(e)}`);
     }
   }, [selectedModel, modelEditForm, updateModel, t]);
 
@@ -583,7 +583,7 @@ export default function ChannelPage(): React.JSX.Element {
         setSelectedModelId(null);
       }
     } catch (e) {
-      toast.error(`删除失败: ${String(e)}`);
+      toast.error(`${t("channels.deleteFailed") ?? "Delete failed"}: ${String(e)}`);
     }
   }, [deletingModelId, deleteModelMutation, t, selectedModelId]);
 
