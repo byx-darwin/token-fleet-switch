@@ -94,6 +94,17 @@ export default function SettingsPage(): React.JSX.Element {
     }
   }, [settings]);
 
+  // Apply theme class to documentElement on mount and when theme changes
+  useEffect(() => {
+    if (theme === "light") {
+      document.documentElement.classList.remove("dark");
+      document.documentElement.classList.add("light");
+    } else {
+      document.documentElement.classList.add("dark");
+      document.documentElement.classList.remove("light");
+    }
+  }, [theme]);
+
   // Sync i18n language with loaded setting
   useEffect(() => {
     if (settings) {
@@ -169,8 +180,10 @@ export default function SettingsPage(): React.JSX.Element {
     (t: "dark" | "light"): void => {
       setTheme(t);
       if (t === "light") {
+        document.documentElement.classList.remove("dark");
         document.documentElement.classList.add("light");
       } else {
+        document.documentElement.classList.add("dark");
         document.documentElement.classList.remove("light");
       }
     },
