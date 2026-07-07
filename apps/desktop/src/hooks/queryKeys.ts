@@ -16,6 +16,7 @@ export const queryKeys = {
     detail: (id: string) => [...queryKeys.channels.all, "detail", id] as const,
     bindings: (channelId: string) =>
       [...queryKeys.channels.all, "bindings", channelId] as const,
+    allBindings: ["channels", "allBindings"] as const,
   },
   settings: {
     all: ["settings"] as const,
@@ -31,5 +32,15 @@ export const queryKeys = {
     projects: ["exceptionCollector", "projects"] as const,
     scanConfig: ["exceptionCollector", "scanConfig"] as const,
     ghInstalled: ["exceptionCollector", "ghInstalled"] as const,
+  },
+  agents: {
+    all: ["agents"] as const,
+    configs: ["agents", "configs"] as const,
+    envCheck: (agent: string) => ["agents", "envCheck", agent] as const,
+    binaries: ["agents", "binaries"] as const,
+    claudeConfig: ["agents", "claudeConfig"] as const,
+    codexConfig: ["agents", "codexConfig"] as const,
+    modelAliases: ["agents", "modelAliases"] as const,
+    savedConfig: (agent: string) => ["agents", "savedConfig", agent] as const,
   },
 } as const;
