@@ -77,31 +77,31 @@ export function ChannelNode({ channel, isPrimary, animationActive, onClick, upst
       className={`relative flex flex-col items-center rounded-lg border px-4 py-3 text-left transition-all ${
         isPrimary
           ? "border-brand-500/50 bg-brand-500/5 shadow-sm shadow-brand-500/10"
-          : "border-slate-700 bg-slate-900/60"
+          : "border-border bg-card"
       } ${!isPrimary ? "opacity-70 hover:opacity-100" : ""}`}
     >
       {/* Health indicator */}
       <span className={`absolute left-2 top-2 h-2 w-2 rounded-full ${colorMap[healthColor]}`} />
 
       {/* Channel name */}
-      <span className={`text-sm font-medium ${isPrimary ? "text-slate-100" : "text-slate-400"}`}>
+      <span className={`text-sm font-medium ${isPrimary ? "text-foreground" : "text-muted-foreground"}`}>
         {channel.name}
       </span>
 
       {/* Priority badge */}
-      <span className="mt-1 text-[10px] text-slate-500">
+      <span className="mt-1 text-[10px] text-muted-foreground">
         P{channel.priority}
       </span>
 
       {/* Protocol + upstream */}
       <div className="mt-0.5 flex items-center gap-1 flex-wrap justify-center">
         {protocols.map((p) => (
-          <span key={p} className="rounded border border-slate-700 bg-slate-800 px-1 text-[9px] text-slate-500">
+          <span key={p} className="rounded border border-border bg-muted px-1 text-[9px] text-muted-foreground">
             {protocolLabel(p)}
           </span>
         ))}
         {upstreamName && (
-          <span className="text-[10px] text-slate-400">→ {upstreamName}</span>
+          <span className="text-[10px] text-muted-foreground">→ {upstreamName}</span>
         )}
       </div>
 
