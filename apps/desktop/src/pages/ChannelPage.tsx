@@ -1765,7 +1765,7 @@ export default function ChannelPage(): React.JSX.Element {
         ) : (
           <>
             <TabsContent value="models" className="mt-0">
-        /* ═══════════ Models Tab (Provider Sidebar + Model List + Detail) ═══════════ */
+        {/* Models Tab (Provider Sidebar + Model List + Detail) */}
         <div className="grid gap-0 lg:grid-cols-[220px_1fr]">
           {/* Provider Sidebar */}
           <section className="space-y-3 border border-border rounded-xl bg-card overflow-hidden p-4">
@@ -1974,7 +1974,7 @@ export default function ChannelPage(): React.JSX.Element {
         </div>
             </TabsContent>
             <TabsContent value="channels" className="mt-0">
-        /* ═══════════ Channels Tab (List + Detail) ═══════════ */
+        {/* Channels Tab (List + Detail) */}
         <div className="grid gap-0 lg:grid-cols-5">
           {/* Channel List */}
           <section className="lg:col-span-2 border border-border rounded-xl bg-card overflow-hidden">
