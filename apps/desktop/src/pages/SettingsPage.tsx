@@ -29,6 +29,7 @@ import { toast } from "sonner";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
+import { Checkbox } from "../components/ui/checkbox";
 import { Switch } from "../components/ui/switch";
 import {
   Select,
@@ -322,15 +323,16 @@ export default function SettingsPage(): React.JSX.Element {
           </div>
 
           <div className="flex items-center gap-3">
-            <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
-              <input
-                type="checkbox"
+            <div className="flex items-center gap-2">
+              <Checkbox
+                id="auto-summary"
                 checked={autoSummary}
-                onChange={(e) => setAutoSummary(e.target.checked)}
-                className="rounded border-border bg-background accent-primary"
+                onCheckedChange={(checked) => setAutoSummary(checked as boolean)}
               />
-              {t("settings.autoSummary")}
-            </label>
+              <Label htmlFor="auto-summary" className="text-xs text-muted-foreground cursor-pointer">
+                {t("settings.autoSummary")}
+              </Label>
+            </div>
             <Button
               variant="outline"
               size="xs"
