@@ -43,4 +43,15 @@ export const queryKeys = {
     modelAliases: ["agents", "modelAliases"] as const,
     savedConfig: (agent: string) => ["agents", "savedConfig", agent] as const,
   },
+  cost: {
+    projects: ["cost", "projects"] as const,
+    report: (project: string, days: number) =>
+      ["cost", "report", project, days] as const,
+    savings: (project: string, days: number) =>
+      ["cost", "savings", project, days] as const,
+    trend: (project: string, days: number) =>
+      ["cost", "trend", project, days] as const,
+    modelRecords: (project: string, model: string, days: number) =>
+      ["cost", "modelRecords", project, model, days] as const,
+  },
 } as const;
