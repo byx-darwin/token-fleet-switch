@@ -355,6 +355,11 @@ export async function createProvider(name: string): Promise<Provider> {
   return invoke<Provider>("create_provider", { name });
 }
 
+/** Update a provider's name. */
+export async function updateProvider(id: string, name: string): Promise<Provider> {
+  return invoke<Provider>("update_provider", { id, name });
+}
+
 /** Delete a provider by ID. */
 export async function deleteProvider(id: string): Promise<void> {
   return invoke<void>("delete_provider", { id });
@@ -388,6 +393,20 @@ export async function createModel(input: {
     priceOutput: input.priceOutput,
     contextWindow: input.contextWindow,
   });
+}
+
+/** Update an existing model's metadata. */
+export async function updateModel(
+  id: string,
+  args: {
+    clientName?: string;
+    priceInput?: number;
+    priceOutput?: number;
+    currency?: string;
+    contextWindow?: number;
+  },
+): Promise<Model> {
+  return invoke<Model>("update_model", { id, ...args });
 }
 
 // ── Channel Commands ─────────────────────────────────────────────────────────
