@@ -15,6 +15,7 @@ use arc_swap::ArcSwap;
 use axum::{Router, body::Body, http::Method};
 use dashmap::DashMap;
 use serde_json::Value;
+use tempfile::TempDir;
 use tower::ServiceExt;
 
 /// Builds an admin router backed by in-memory `SQLite` with seed data.
@@ -39,6 +40,11 @@ pub async fn build_admin_app_with_key(admin_key: &str) -> Router {
     storage.migrate().await.expect("migrate");
     storage.seed_init().await.expect("seed");
     let seed: Arc<dyn SeedManager> = Arc::new(storage.clone());
+    let dir = TempDir::new().expect("tempdir");
+    let local_pool = Arc::new(
+        token_fleet_switch_storage::open_pool(dir.path().join("test.db")).expect("open local pool"),
+    );
+    token_fleet_switch_storage::run_migrations(&local_pool).expect("migrate local");
     token_fleet_switch_desktop::admin::admin_routes(
         Arc::new(storage) as Arc<dyn Storage>,
         seed,
@@ -47,6 +53,7 @@ pub async fn build_admin_app_with_key(admin_key: &str) -> Router {
         Arc::new(DashMap::new()),
         Arc::new(AtomicBool::new(true)),
         Arc::new(ArcSwap::from_pointee(Vec::new())),
+        local_pool,
     )
 }
 

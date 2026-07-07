@@ -20,6 +20,8 @@ use agent_proxy_rust_cost::CostMiddleware;
 use agent_proxy_rust_model_router::ModelRouterMiddleware;
 use agent_proxy_rust_storage::{SeedManager, Storage};
 use agent_proxy_rust_storage_sqlite::SqliteStorage;
+use r2d2::Pool;
+use r2d2_sqlite::SqliteConnectionManager;
 
 use crate::admin::admin_routes;
 
@@ -91,6 +93,7 @@ pub async fn start_embedded_server(
     db_path: &std::path::Path,
     port: u16,
     admin_key: String,
+    local_pool: Arc<Pool<SqliteConnectionManager>>,
 ) -> anyhow::Result<EmbeddedServer> {
     let db_dir = db_path.parent().unwrap_or(std::path::Path::new("."));
     if db_dir != std::path::Path::new(".") {
@@ -147,6 +150,7 @@ pub async fn start_embedded_server(
         api_key_map,
         compress_enabled,
         channels_swap,
+        local_pool,
     );
 
     let listen_addr = proxy_listen_addr(port);

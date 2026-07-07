@@ -52,6 +52,7 @@ pub async fn start_proxy(
         &db_path,
         state.port,
         state.admin_key.clone(),
+        state.db.clone(),
     )
     .await
     .map_err(|e| format!("Failed to start embedded proxy: {e}"))?;

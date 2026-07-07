@@ -85,6 +85,8 @@ pub fn run() {
                 eprintln!("[seed] FAILED: {e}");
             }
 
+            let local_pool = Arc::new(pool.clone());
+
             let port: u16 = std::env::var("TOKENFLEET_PROXY_PORT")
                 .ok()
                 .and_then(|v| v.parse().ok())
@@ -129,6 +131,7 @@ pub fn run() {
             });
 
             let admin_url_for_thread = admin_base_url.clone();
+            let local_pool_for_thread = local_pool.clone();
             let proxy_db_path = if let Ok(dev_dir) = std::env::var("TOKENFLEET_DATA_DIR") {
                 std::path::PathBuf::from(dev_dir).join("agent-proxy.db")
             } else {
@@ -147,7 +150,7 @@ pub fn run() {
                     let listen_port = port;
                     eprintln!("[embedded-server] auto-starting...");
                     let embedded =
-                        match crate::embedded_server::start_embedded_server(&db_path, listen_port, proxy_admin_key.clone())
+                        match crate::embedded_server::start_embedded_server(&db_path, listen_port, proxy_admin_key.clone(), local_pool_for_thread)
                             .await
                         {
                             Ok(embedded) => {

@@ -25,6 +25,7 @@ use axum::{
 use dashmap::DashMap;
 use secrecy::ExposeSecret;
 use serde::{Deserialize, Serialize};
+use token_fleet_switch_core::Crud;
 use tower_http::cors::{Any, CorsLayer};
 
 /// Shared state for admin handlers.
@@ -42,6 +43,8 @@ pub struct AdminState {
     pub compress_enabled: Arc<AtomicBool>,
     /// Channel list shared with the model router, atomically swapped on reload.
     pub channels_swap: Arc<ArcSwap<Vec<ResolvedChannel>>>,
+    /// Local DB pool for provider/model CRUD (agent-proxy Storage doesn't support these).
+    pub local_pool: Arc<r2d2::Pool<r2d2_sqlite::SqliteConnectionManager>>,
 }
 
 impl std::fmt::Debug for AdminState {
@@ -56,6 +59,7 @@ impl std::fmt::Debug for AdminState {
                 &self.compress_enabled.load(Ordering::Relaxed),
             )
             .field("channels_swap", &"<ArcSwap<Vec<ResolvedChannel>>>")
+            .field("local_pool", &"<Pool>")
             .finish()
     }
 }
@@ -85,6 +89,7 @@ pub fn admin_routes(
     api_key_map: Arc<DashMap<String, secrecy::SecretString>>,
     compress_enabled: Arc<AtomicBool>,
     channels_swap: Arc<ArcSwap<Vec<ResolvedChannel>>>,
+    local_pool: Arc<r2d2::Pool<r2d2_sqlite::SqliteConnectionManager>>,
 ) -> Router {
     use axum::middleware;
 
@@ -97,14 +102,21 @@ pub fn admin_routes(
         seed,
         compress_enabled,
         channels_swap,
+        local_pool,
     };
     let mut router = Router::new()
         // Providers
         .route("/admin/providers", get(list_providers))
+        .route("/admin/providers", post(create_provider))
         .route("/admin/providers/{id}", get(get_provider))
+        .route("/admin/providers/{id}", put(update_provider))
+        .route("/admin/providers/{id}", delete(delete_provider))
         // Models
         .route("/admin/models", get(list_models))
+        .route("/admin/models", post(create_model_handler))
         .route("/admin/models/{id}", get(get_model))
+        .route("/admin/models/{id}", put(update_model_handler))
+        .route("/admin/models/{id}", delete(delete_model_handler))
         // Channels
         .route("/admin/channels", get(list_channels))
         .route("/admin/channels/{id}", get(get_channel))
@@ -268,6 +280,105 @@ async fn get_provider(
     }
 }
 
+async fn create_provider(
+    State(state): State<AdminState>,
+    Json(body): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    let Some(name) = body.get("name").and_then(serde_json::Value::as_str) else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"error": "name is required"})),
+        )
+            .into_response();
+    };
+    if name.trim().is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"error": "name is required"})),
+        )
+            .into_response();
+    }
+    let repo = token_fleet_switch_storage::SqliteProviderRepo::new(state.local_pool.clone());
+    let provider = match token_fleet_switch_core::Provider::new(name) {
+        Ok(p) => p,
+        Err(e) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({"error": e.to_string()})),
+            )
+                .into_response();
+        }
+    };
+    match token_fleet_switch_core::Crud::create(&repo, provider).await {
+        Ok(p) => (
+            StatusCode::CREATED,
+            Json(serde_json::to_value(&p).unwrap_or_default()),
+        )
+            .into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({"error": e.to_string()})),
+        )
+            .into_response(),
+    }
+}
+
+async fn update_provider(
+    State(state): State<AdminState>,
+    Path(id): Path<String>,
+    Json(body): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    let name = body
+        .get("name")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default();
+    let repo = token_fleet_switch_storage::SqliteProviderRepo::new(state.local_pool.clone());
+    let uuid = uuid::Uuid::parse_str(&id).unwrap_or_default();
+    match repo.find_by_id(uuid).await {
+        Ok(Some(mut p)) => {
+            p.name = name.to_string();
+            match token_fleet_switch_core::Crud::update(&repo, p).await {
+                Ok(updated) => (
+                    StatusCode::OK,
+                    Json(serde_json::to_value(&updated).unwrap_or_default()),
+                )
+                    .into_response(),
+                Err(e) => (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(serde_json::json!({"error": e.to_string()})),
+                )
+                    .into_response(),
+            }
+        }
+        Ok(None) => (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({"error": "not found"})),
+        )
+            .into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({"error": e.to_string()})),
+        )
+            .into_response(),
+    }
+}
+
+async fn delete_provider(
+    State(state): State<AdminState>,
+    Path(id): Path<String>,
+) -> impl IntoResponse {
+    let repo = token_fleet_switch_storage::SqliteProviderRepo::new(state.local_pool.clone());
+    let uuid = uuid::Uuid::parse_str(&id).unwrap_or_default();
+    match token_fleet_switch_core::Crud::delete(&repo, uuid).await {
+        Ok(()) => (StatusCode::OK, Json(serde_json::json!({"ok": true}))).into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({"error": e.to_string()})),
+        )
+            .into_response(),
+    }
+}
+
 // ── Models ───────────────────────────────────────────────────────────────────
 
 async fn list_models(
@@ -288,6 +399,139 @@ async fn get_model(State(state): State<AdminState>, Path(id): Path<String>) -> A
             status: StatusCode::NOT_FOUND,
             message: format!("model not found: {id}"),
         }),
+    }
+}
+
+async fn create_model_handler(
+    State(state): State<AdminState>,
+    Json(body): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    let client_name = body
+        .get("clientName")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default();
+    let provider_id = body
+        .get("providerId")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default();
+    if client_name.trim().is_empty() || provider_id.trim().is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"error": "clientName and providerId are required"})),
+        )
+            .into_response();
+    }
+    let repo = token_fleet_switch_storage::SqliteModelRepo::new(state.local_pool.clone());
+    let pid = uuid::Uuid::parse_str(provider_id).unwrap_or_default();
+    let mut m = match token_fleet_switch_core::Model::new(client_name, pid) {
+        Ok(m) => m,
+        Err(e) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({"error": e.to_string()})),
+            )
+                .into_response();
+        }
+    };
+    if let Some(v) = body.get("priceInput").and_then(serde_json::Value::as_f64) {
+        m.price_input = rust_decimal::Decimal::from_f64_retain(v).unwrap_or_default();
+    }
+    if let Some(v) = body.get("priceOutput").and_then(serde_json::Value::as_f64) {
+        m.price_output = rust_decimal::Decimal::from_f64_retain(v).unwrap_or_default();
+    }
+    if let Some(v) = body.get("currency").and_then(serde_json::Value::as_str) {
+        m.currency = v.to_string();
+    }
+    if let Some(v) = body
+        .get("contextWindow")
+        .and_then(serde_json::Value::as_u64)
+    {
+        m.context_window = v;
+    }
+    match token_fleet_switch_core::Crud::create(&repo, m).await {
+        Ok(created) => (
+            StatusCode::CREATED,
+            Json(serde_json::to_value(&created).unwrap_or_default()),
+        )
+            .into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({"error": e.to_string()})),
+        )
+            .into_response(),
+    }
+}
+
+async fn update_model_handler(
+    State(state): State<AdminState>,
+    Path(id): Path<String>,
+    Json(body): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    let repo = token_fleet_switch_storage::SqliteModelRepo::new(state.local_pool.clone());
+    let uuid = uuid::Uuid::parse_str(&id).unwrap_or_default();
+    let existing = match repo.find_by_id(uuid).await {
+        Ok(Some(m)) => m,
+        Ok(None) => {
+            return (
+                StatusCode::NOT_FOUND,
+                Json(serde_json::json!({"error": "not found"})),
+            )
+                .into_response();
+        }
+        Err(e) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({"error": e.to_string()})),
+            )
+                .into_response();
+        }
+    };
+    let mut updated = existing;
+    if let Some(v) = body.get("clientName").and_then(serde_json::Value::as_str) {
+        updated.client_name = v.to_string();
+    }
+    if let Some(v) = body.get("priceInput").and_then(serde_json::Value::as_f64) {
+        updated.price_input = rust_decimal::Decimal::from_f64_retain(v).unwrap_or_default();
+    }
+    if let Some(v) = body.get("priceOutput").and_then(serde_json::Value::as_f64) {
+        updated.price_output = rust_decimal::Decimal::from_f64_retain(v).unwrap_or_default();
+    }
+    if let Some(v) = body.get("currency").and_then(serde_json::Value::as_str) {
+        updated.currency = v.to_string();
+    }
+    if let Some(v) = body
+        .get("contextWindow")
+        .and_then(serde_json::Value::as_u64)
+    {
+        updated.context_window = v;
+    }
+    match token_fleet_switch_core::Crud::update(&repo, updated).await {
+        Ok(u) => (
+            StatusCode::OK,
+            Json(serde_json::to_value(&u).unwrap_or_default()),
+        )
+            .into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({"error": e.to_string()})),
+        )
+            .into_response(),
+    }
+}
+
+async fn delete_model_handler(
+    State(state): State<AdminState>,
+    Path(id): Path<String>,
+) -> impl IntoResponse {
+    let repo = token_fleet_switch_storage::SqliteModelRepo::new(state.local_pool.clone());
+    let uuid = uuid::Uuid::parse_str(&id).unwrap_or_default();
+    match token_fleet_switch_core::Crud::delete(&repo, uuid).await {
+        Ok(()) => (StatusCode::OK, Json(serde_json::json!({"ok": true}))).into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({"error": e.to_string()})),
+        )
+            .into_response(),
     }
 }
 
@@ -1095,6 +1339,7 @@ mod tests {
         http::{Method, Request},
     };
     use serde_json::Value;
+    use tempfile::TempDir;
     use tower::ServiceExt;
 
     use super::*;
@@ -1106,6 +1351,10 @@ mod tests {
         let health = Arc::new(DashMap::new());
         let keys = Arc::new(DashMap::new());
         let seed: Arc<dyn SeedManager> = Arc::new(storage.clone());
+        let dir = TempDir::new().unwrap();
+        let local_pool =
+            Arc::new(token_fleet_switch_storage::open_pool(dir.path().join("test.db")).unwrap());
+        token_fleet_switch_storage::run_migrations(&local_pool).unwrap();
         // Use a known test key so auth passes
         admin_routes(
             Arc::new(storage),
@@ -1115,7 +1364,19 @@ mod tests {
             keys,
             Arc::new(AtomicBool::new(true)),
             Arc::new(ArcSwap::from_pointee(Vec::new())),
+            local_pool,
         )
+    }
+
+    fn create_local_pool() -> (
+        Arc<r2d2::Pool<r2d2_sqlite::SqliteConnectionManager>>,
+        TempDir,
+    ) {
+        let dir = TempDir::new().unwrap();
+        let pool =
+            Arc::new(token_fleet_switch_storage::open_pool(dir.path().join("test.db")).unwrap());
+        token_fleet_switch_storage::run_migrations(&pool).unwrap();
+        (pool, dir)
     }
 
     fn make_authed_request(method: Method, uri: &str) -> Request<Body> {
@@ -1132,6 +1393,7 @@ mod tests {
         let storage = SqliteStorage::new_in_memory().unwrap();
         storage.migrate().await.unwrap();
         let seed: Arc<dyn SeedManager> = Arc::new(storage.clone());
+        let (local_pool, _dir) = create_local_pool();
         let app = admin_routes(
             Arc::new(storage),
             seed,
@@ -1140,6 +1402,7 @@ mod tests {
             Arc::new(DashMap::new()),
             Arc::new(AtomicBool::new(true)),
             Arc::new(ArcSwap::from_pointee(Vec::new())),
+            local_pool,
         );
         let resp = app
             .oneshot(
@@ -1159,6 +1422,7 @@ mod tests {
         let storage = SqliteStorage::new_in_memory().unwrap();
         storage.migrate().await.unwrap();
         let seed: Arc<dyn SeedManager> = Arc::new(storage.clone());
+        let (local_pool, _dir) = create_local_pool();
         let app = admin_routes(
             Arc::new(storage),
             seed,
@@ -1167,6 +1431,7 @@ mod tests {
             Arc::new(DashMap::new()),
             Arc::new(AtomicBool::new(true)),
             Arc::new(ArcSwap::from_pointee(Vec::new())),
+            local_pool,
         );
         let resp = app
             .oneshot(
