@@ -105,9 +105,10 @@ fn row_to_provider(row: &rusqlite::Row) -> std::result::Result<Provider, rusqlit
 )]
 mod tests {
     use tempfile::TempDir;
-    use token_fleet_switch_core::{Crud, ProviderRepo};
+    use token_fleet_switch_core::{Crud, Model, ModelRepo, ProviderRepo};
 
     use super::*;
+    use crate::SqliteModelRepo;
 
     fn setup() -> (Arc<Pool<SqliteConnectionManager>>, TempDir) {
         let dir = TempDir::new().unwrap();
@@ -159,5 +160,35 @@ mod tests {
         crate::run_seed(&repo.pool).unwrap();
         let after_rerun = repo.list_all().await.unwrap();
         assert_eq!(all.len(), after_rerun.len());
+    }
+
+    #[tokio::test]
+    async fn test_should_cascade_delete_models_when_provider_deleted() {
+        let (pool, _d) = setup();
+        let repo = SqliteProviderRepo::new(pool.clone());
+        let model_repo = SqliteModelRepo::new(pool);
+        let p = Provider::new("CascadeTest").unwrap();
+        let created = repo.create(p).await.unwrap();
+        model_repo
+            .create(Model::new("model-a", created.id).unwrap())
+            .await
+            .unwrap();
+        model_repo
+            .create(Model::new("model-b", created.id).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(
+            model_repo.list_by_provider(created.id).await.unwrap().len(),
+            2
+        );
+
+        repo.delete(created.id).await.unwrap();
+        assert!(
+            model_repo
+                .list_by_provider(created.id)
+                .await
+                .unwrap()
+                .is_empty()
+        );
     }
 }

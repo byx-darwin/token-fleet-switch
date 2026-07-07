@@ -288,4 +288,39 @@ mod tests {
         assert_eq!(fetched.currency, "CNY");
         assert_eq!(fetched.price_input, rust_decimal::Decimal::new(10, 0));
     }
+
+    #[tokio::test]
+    async fn test_should_cascade_delete_channel_models_when_model_deleted() {
+        let (pool, _d, pid) = setup();
+        let repo = SqliteModelRepo::new(pool.clone());
+        let m = Model::new("bindable-model", pid).unwrap();
+        let created = repo.create(m).await.unwrap();
+
+        // Insert a channel and a binding
+        let c = conn(&pool).unwrap();
+        let channel_id = uuid::Uuid::now_v7();
+        c.execute(
+            "INSERT INTO channels (id,name,base_url,protocol,billing_type,priority,created_at) \
+             VALUES (?1,'test-ch','https://x.com','AnthropicMessages','Metered',1,?2)",
+            rusqlite::params![channel_id.to_string(), chrono::Utc::now().to_rfc3339()],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO channel_models (channel_id,model_id,upstream_name) VALUES \
+             (?1,?2,'upstream')",
+            rusqlite::params![channel_id.to_string(), created.id.to_string()],
+        )
+        .unwrap();
+
+        // Delete model — channel_models should cascade
+        repo.delete(created.id).await.unwrap();
+        let count: i64 = c
+            .query_row(
+                "SELECT COUNT(*) FROM channel_models WHERE model_id=?1",
+                rusqlite::params![created.id.to_string()],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(count, 0);
+    }
 }
