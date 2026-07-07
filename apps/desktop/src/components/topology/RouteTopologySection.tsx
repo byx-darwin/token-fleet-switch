@@ -5,6 +5,14 @@ import { listModels, listProviders, listChannels, listChannelModels } from "../.
 import type { Channel, Model, Provider, ChannelModelBinding } from "../../invoke";
 import { ModelFlowRow } from "./ModelFlowRow";
 import { ChannelDetailDrawer } from "./ChannelDetailDrawer";
+import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 interface ModelWithChannels {
   model: Model;
@@ -177,8 +185,8 @@ export default function RouteTopologySection(): React.JSX.Element {
   // Empty / error state
   if (!loading && data.length === 0) {
     return (
-      <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-6">
-        <div className="flex flex-col items-center py-8 text-slate-500">
+      <section className="rounded-xl border border-border bg-card p-6">
+        <div className="flex flex-col items-center py-8 text-muted-foreground">
           <Shield className="mb-3 h-8 w-8" />
           <p className="text-sm">
             {error != null
@@ -186,7 +194,7 @@ export default function RouteTopologySection(): React.JSX.Element {
               : t("dashboard.topology.empty")}
           </p>
           {error != null && (
-            <p className="mt-2 max-w-md text-center text-xs text-slate-600">{error}</p>
+            <p className="mt-2 max-w-md text-center text-xs text-muted-foreground/60">{error}</p>
           )}
         </div>
       </section>
@@ -194,72 +202,72 @@ export default function RouteTopologySection(): React.JSX.Element {
   }
 
   return (
-    <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-5">
+    <section className="rounded-xl border border-border bg-card p-5">
       {/* Header */}
       <div className="mb-4 flex items-center justify-between gap-3">
         <div className="flex items-center gap-2">
-          <GitBranch className="h-4 w-4 text-slate-400 shrink-0" />
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 shrink-0">
+          <GitBranch className="h-4 w-4 text-muted-foreground shrink-0" />
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground shrink-0">
             {t("dashboard.topology.title")}
           </h3>
         </div>
 
         <div className="flex items-center gap-2">
           {/* Provider filter */}
-          <select
-            value={selectedProviderId}
-            onChange={(e) => handleProviderChange(e.target.value)}
-            className="rounded-md border border-slate-700 bg-slate-800 px-2 py-1 text-xs text-slate-300"
-          >
-            {providers.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
+          <Select value={selectedProviderId} onValueChange={handleProviderChange}>
+            <SelectTrigger className="w-[140px] h-7 text-xs">
+              <SelectValue placeholder="Select provider" />
+            </SelectTrigger>
+            <SelectContent>
+              {providers.map((p) => (
+                <SelectItem key={p.id} value={p.id}>
+                  {p.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
 
           {/* Model filter */}
-          <select
-            value={selectedModelId}
-            onChange={(e) => setSelectedModelId(e.target.value)}
-            className="rounded-md border border-slate-700 bg-slate-800 px-2 py-1 text-xs text-slate-300"
-          >
-            {filteredModels.map((row) => (
-              <option key={row.model.id} value={row.model.id}>
-                {row.model.clientName}
-              </option>
-            ))}
-          </select>
+          <Select value={selectedModelId} onValueChange={setSelectedModelId}>
+            <SelectTrigger className="w-[180px] h-7 text-xs">
+              <SelectValue placeholder="Select model" />
+            </SelectTrigger>
+            <SelectContent>
+              {filteredModels.map((row) => (
+                <SelectItem key={row.model.id} value={row.model.id}>
+                  {row.model.clientName}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
 
           {/* Failover button */}
-          <button
+          <Button
             type="button"
             onClick={handleSimulateFailover}
             disabled={displayedRows.length === 0}
-            className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors shrink-0 ${
-              failedChannelIds.length > 0
-                ? "bg-emerald-600/20 text-emerald-400 hover:bg-emerald-600/30"
-                : "bg-amber-600/20 text-amber-400 hover:bg-amber-600/30"
-            } disabled:opacity-30`}
+            variant={failedChannelIds.length > 0 ? "secondary" : "default"}
+            size="sm"
+            className="h-7 text-xs shrink-0"
           >
             {failedChannelIds.length > 0 ? (
               <>
-                <RotateCcw size={12} />
+                <RotateCcw size={12} className="mr-1.5" />
                 {t("dashboard.topology.restore")}
               </>
             ) : (
               <>
-                <Play size={12} />
+                <Play size={12} className="mr-1.5" />
                 {t("dashboard.topology.simulateFailover")}
               </>
             )}
-          </button>
+          </Button>
         </div>
       </div>
 
       {/* Flow rows */}
       {loading ? (
-        <p className="py-4 text-center text-sm text-slate-500">{t("common.loading")}</p>
+        <p className="py-4 text-center text-sm text-muted-foreground">{t("common.loading")}</p>
       ) : (
         <div className="space-y-4 overflow-x-auto">
           {displayedRows.map((row) => (
