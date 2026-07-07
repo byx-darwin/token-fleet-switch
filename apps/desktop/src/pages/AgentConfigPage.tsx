@@ -39,6 +39,7 @@ import type {
 } from "../invoke";
 import ToolVersionCard from "../components/ToolVersionCard";
 import { Spinner } from "../components/Spinner";
+import { EmptyState } from "../components/EmptyState";
 import { Button } from "../components/ui/button";
 import { Badge } from "../components/ui/badge";
 import { Card, CardContent } from "../components/ui/card";
@@ -49,6 +50,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../components/ui/select";
+import { Switch } from "../components/ui/switch";
 import { queryKeys } from "../hooks/queryKeys";
 import { useChannels } from "../hooks/useChannels";
 
@@ -614,11 +616,6 @@ export default function AgentConfigPage(): React.JSX.Element {
                 variant={isSelected ? "default" : "outline"}
                 size="xs"
                 onClick={() => handleSelectAgent(agent)}
-                className={
-                  isSelected
-                    ? "bg-brand-500/10 text-brand-400 border-brand-500 hover:bg-brand-500/20"
-                    : "border-slate-700 bg-slate-900/60 text-slate-400 hover:border-slate-600 hover:text-slate-300"
-                }
               >
                 {t(`agents.types.${agent}`)}
                 {cfg && (
@@ -636,7 +633,6 @@ export default function AgentConfigPage(): React.JSX.Element {
           size="xs"
           onClick={handleCheckAll}
           disabled={checking}
-          className="bg-brand-600 hover:bg-brand-700 text-white"
         >
           <RefreshCw
             className={`size-3.5 ${checking ? "animate-spin" : ""}`}
@@ -651,215 +647,204 @@ export default function AgentConfigPage(): React.JSX.Element {
           <Spinner />
         </div>
       ) : !selectedAgent ? (
-        <div className="rounded-xl border border-slate-800 bg-slate-900/60 py-16 text-center">
-          <p className="text-sm text-slate-500">{t("agents.noConfigs")}</p>
-        </div>
+        <EmptyState icon={Settings2} title={t("agents.noConfigs")} />
       ) : (
         <div className="grid gap-4 lg:grid-cols-2">
           {/* Left: Configuration */}
           <div className="space-y-4">
             {/* Claude Config (ClaudeCode only) */}
             {selectedAgent === "ClaudeCode" && (
-              <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-4">
-                <p className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
-                  <Key className="size-3.5" />
-                  {t("agents.claudeConfig")}
-                </p>
+              <Card>
+                <CardContent className="space-y-4">
+                  <p className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                    <Key className="size-3.5" />
+                    {t("agents.claudeConfig")}
+                  </p>
 
-                {/* Mode Toggle Card */}
-                <div className="rounded-lg border border-slate-700 bg-slate-800/40 p-3 space-y-3">
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="text-xs font-medium text-slate-300">
-                        {claudeMode === "proxy"
-                          ? t("agents.proxyMode")
-                          : t("agents.directMode")}
-                      </p>
-                      <p className="text-xs text-slate-500 mt-0.5">
-                        {claudeMode === "proxy"
-                          ? "Claude Code → 本地代理 → 自动选最优渠道"
-                          : "Claude Code → 直连上游渠道"}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setClaudeMode(
-                          claudeMode === "proxy" ? "direct" : "proxy",
-                        );
-                        setSelectedChannelId("");
-                        setModelMappings([
-                          { label: "主模型", value: "claude-sonnet-4-6" },
-                          { label: "Haiku", value: "claude-haiku-4-5" },
-                          { label: "Sonnet", value: "claude-sonnet-4-6" },
-                          { label: "Opus", value: "claude-opus-4-7" },
-                        ]);
-                      }}
-                      className={`relative inline-flex h-5 w-9 shrink-0 rounded-full border-2 transition-colors ${
-                        claudeMode === "direct"
-                          ? "border-brand-500 bg-brand-500/20"
-                          : "border-slate-600 bg-slate-700/50"
-                      }`}
-                    >
-                      <span
-                        className={`inline-block size-3.5 rounded-full transition-transform ${
-                          claudeMode === "direct"
-                            ? "translate-x-4 bg-brand-400"
-                            : "translate-x-0.5 bg-slate-400"
-                        }`}
+                  {/* Mode Toggle Card */}
+                  <div className="rounded-lg bg-muted p-3 space-y-3">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-xs font-medium text-foreground">
+                          {claudeMode === "proxy"
+                            ? t("agents.proxyMode")
+                            : t("agents.directMode")}
+                        </p>
+                        <p className="text-xs text-muted-foreground mt-0.5">
+                          {claudeMode === "proxy"
+                            ? "Claude Code → 本地代理 → 自动选最优渠道"
+                            : "Claude Code → 直连上游渠道"}
+                        </p>
+                      </div>
+                      <Switch
+                        checked={claudeMode === "direct"}
+                        onCheckedChange={(checked) => {
+                          setClaudeMode(checked ? "direct" : "proxy");
+                          setSelectedChannelId("");
+                          setModelMappings([
+                            { label: "主模型", value: "claude-sonnet-4-6" },
+                            { label: "Haiku", value: "claude-haiku-4-5" },
+                            { label: "Sonnet", value: "claude-sonnet-4-6" },
+                            { label: "Opus", value: "claude-opus-4-7" },
+                          ]);
+                        }}
                       />
-                    </button>
+                    </div>
+
+                    {/* Proxy Form */}
+                    {claudeMode === "proxy" && (
+                      <div className="space-y-2 pt-1 border-t border-border/50">
+                        {claudeConfig?.mode === "proxy" && (
+                          <div className="grid grid-cols-2 gap-2 text-xs text-muted-foreground">
+                            <div className="flex items-center gap-1">
+                              <span className="text-muted-foreground/70">
+                                {t("agents.currentPort")}:
+                              </span>
+                              <span className="font-mono text-muted-foreground">
+                                {claudeConfig.proxyPort ?? "--"}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1">
+                              <span className="text-muted-foreground/70">
+                                {t("agents.currentToken")}:
+                              </span>
+                              <span className="font-mono text-muted-foreground truncate">
+                                {maskToken(
+                                  claudeConfig.env["ANTHROPIC_AUTH_TOKEN"],
+                                )}
+                              </span>
+                            </div>
+                          </div>
+                        )}
+                        <Button
+                          variant="default"
+                          size="xs"
+                          className="w-full"
+                          onClick={() =>
+                            void applyProxyConfigMutation.mutateAsync()
+                          }
+                          disabled={applyProxyConfigMutation.isPending}
+                        >
+                          {t("agents.applyConfig")}
+                        </Button>
+                      </div>
+                    )}
+
+                    {/* Direct Form */}
+                    {claudeMode === "direct" && (
+                      <div className="space-y-2 pt-1 border-t border-border/50">
+                        <label className="text-xs text-muted-foreground">
+                          {t("agents.selectChannel")}
+                        </label>
+                        <Select
+                          value={selectedChannelId}
+                          onValueChange={setSelectedChannelId}
+                        >
+                          <SelectTrigger className="w-full h-7 text-xs">
+                            <SelectValue
+                              placeholder={t("agents.selectChannel")}
+                            />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {directModeChannels.map((ch) => (
+                              <SelectItem key={ch.id} value={ch.id}>
+                                {ch.name} ({ch.healthStatus})
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        {selectedChannel && (
+                          <div className="text-xs text-muted-foreground space-y-1">
+                            <div className="flex items-center gap-1">
+                              <span className="text-muted-foreground/70">URL:</span>
+                              <span className="font-mono text-muted-foreground truncate">
+                                {channelBaseUrl}
+                              </span>
+                            </div>
+                          </div>
+                        )}
+                        <Button
+                          variant="default"
+                          size="xs"
+                          className="w-full"
+                          onClick={() =>
+                            void applyDirectConfigMutation.mutateAsync()
+                          }
+                          disabled={
+                            !selectedChannelId ||
+                            applyDirectConfigMutation.isPending
+                          }
+                        >
+                          {t("agents.applyConfig")}
+                        </Button>
+                      </div>
+                    )}
                   </div>
-
-                  {/* Proxy Form */}
-                  {claudeMode === "proxy" && (
-                    <div className="space-y-2 pt-1 border-t border-slate-700/50">
-                      {claudeConfig?.mode === "proxy" && (
-                        <div className="grid grid-cols-2 gap-2 text-xs text-slate-500">
-                          <div className="flex items-center gap-1">
-                            <span className="text-slate-600">
-                              {t("agents.currentPort")}:
-                            </span>
-                            <span className="font-mono text-slate-400">
-                              {claudeConfig.proxyPort ?? "--"}
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-1">
-                            <span className="text-slate-600">
-                              {t("agents.currentToken")}:
-                            </span>
-                            <span className="font-mono text-slate-400 truncate">
-                              {maskToken(
-                                claudeConfig.env["ANTHROPIC_AUTH_TOKEN"],
-                              )}
-                            </span>
-                          </div>
-                        </div>
-                      )}
-                      <Button
-                        variant="default"
-                        size="xs"
-                        className="w-full bg-brand-600/90 hover:bg-brand-600"
-                        onClick={() =>
-                          void applyProxyConfigMutation.mutateAsync()
-                        }
-                        disabled={applyProxyConfigMutation.isPending}
-                      >
-                        {t("agents.applyConfig")}
-                      </Button>
-                    </div>
-                  )}
-
-                  {/* Direct Form */}
-                  {claudeMode === "direct" && (
-                    <div className="space-y-2 pt-1 border-t border-slate-700/50">
-                      <label className="text-xs text-slate-400">
-                        {t("agents.selectChannel")}
-                      </label>
-                      <Select
-                        value={selectedChannelId}
-                        onValueChange={setSelectedChannelId}
-                      >
-                        <SelectTrigger className="w-full h-7 text-xs">
-                          <SelectValue
-                            placeholder={t("agents.selectChannel")}
-                          />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {directModeChannels.map((ch) => (
-                            <SelectItem key={ch.id} value={ch.id}>
-                              {ch.name} ({ch.healthStatus})
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      {selectedChannel && (
-                        <div className="text-xs text-slate-500 space-y-1">
-                          <div className="flex items-center gap-1">
-                            <span className="text-slate-600">URL:</span>
-                            <span className="font-mono text-slate-400 truncate">
-                              {channelBaseUrl}
-                            </span>
-                          </div>
-                        </div>
-                      )}
-                      <Button
-                        variant="default"
-                        size="xs"
-                        className="w-full bg-brand-600/90 hover:bg-brand-600"
-                        onClick={() =>
-                          void applyDirectConfigMutation.mutateAsync()
-                        }
-                        disabled={
-                          !selectedChannelId ||
-                          applyDirectConfigMutation.isPending
-                        }
-                      >
-                        {t("agents.applyConfig")}
-                      </Button>
-                    </div>
-                  )}
-                </div>
-              </div>
+                </CardContent>
+              </Card>
             )}
 
             {/* Model Mapping Section */}
             {selectedAgent === "ClaudeCode" && (
-              <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
-                <p className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
-                  <ArrowRightLeft className="size-3.5" />
-                  模型映射
-                </p>
-                <div className="space-y-2.5">
-                  {modelMappings.map((mapping, i) => (
-                    <div key={i} className="space-y-1">
-                      <label className="text-xs text-slate-400">
-                        {mapping.label}
-                      </label>
-                      <Select
-                        value={mapping.value}
-                        onValueChange={(v) => {
-                          const next = [...modelMappings];
-                          next[i] = { ...next[i], value: v };
-                          setModelMappings(next);
-                        }}
-                      >
-                        <SelectTrigger className="w-full h-7 text-xs font-mono">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {availableModels.map((name) => (
-                            <SelectItem key={name} value={name}>
-                              {name}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  ))}
-                </div>
-              </div>
+              <Card>
+                <CardContent className="space-y-3">
+                  <p className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                    <ArrowRightLeft className="size-3.5" />
+                    模型映射
+                  </p>
+                  <div className="space-y-2.5">
+                    {modelMappings.map((mapping, i) => (
+                      <div key={i} className="space-y-1">
+                        <label className="text-xs text-muted-foreground">
+                          {mapping.label}
+                        </label>
+                        <Select
+                          value={mapping.value}
+                          onValueChange={(v) => {
+                            const next = [...modelMappings];
+                            next[i] = { ...next[i], value: v };
+                            setModelMappings(next);
+                          }}
+                        >
+                          <SelectTrigger className="w-full h-7 text-xs font-mono">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {availableModels.map((name) => (
+                              <SelectItem key={name} value={name}>
+                                {name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    ))}
+                  </div>
+                </CardContent>
+              </Card>
             )}
 
             {/* JSON Config Section */}
             {selectedAgent === "ClaudeCode" &&
               (claudeConfig ?? displayContent) && (
-                <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
-                  <p className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
-                    <Code2 className="size-3.5" />
-                    配置 JSON
-                  </p>
-                  <pre className="rounded-lg border border-slate-700 bg-slate-950 p-3 text-xs font-mono text-slate-400 overflow-x-auto max-h-96 overflow-y-auto whitespace-pre-wrap break-all">
-                    {maskJsonContent(displayContent)}
-                  </pre>
-                </div>
+                <Card>
+                  <CardContent className="space-y-3">
+                    <p className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                      <Code2 className="size-3.5" />
+                      配置 JSON
+                    </p>
+                    <pre className="rounded-lg border border-border bg-background p-3 text-xs font-mono text-muted-foreground overflow-x-auto max-h-96 overflow-y-auto whitespace-pre-wrap break-all">
+                      {maskJsonContent(displayContent)}
+                    </pre>
+                  </CardContent>
+                </Card>
               )}
 
             {/* ── Codex Config (shown when Codex agent is selected) ────── */}
             {selectedAgent === "Codex" && (
-              <>
-                <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
-                  <p className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
+              <Card>
+                <CardContent className="space-y-3">
+                  <p className="text-xs font-semibold text-foreground flex items-center gap-1.5">
                     <Key className="size-3.5" />
                     Codex 配置
                   </p>
@@ -878,54 +863,39 @@ export default function AgentConfigPage(): React.JSX.Element {
                     </div>
                   )}
 
-                  <div className="rounded-lg border border-slate-700 bg-slate-800/40 p-3 space-y-3">
+                  <div className="rounded-lg bg-muted p-3 space-y-3">
                     <div className="flex items-center justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="text-xs font-medium text-slate-300">
+                        <p className="text-xs font-medium text-foreground">
                           {codexMode === "proxy" ? "代理模式" : "直连模式"}
                         </p>
-                        <p className="text-xs text-slate-500 mt-0.5">
+                        <p className="text-xs text-muted-foreground mt-0.5">
                           {codexMode === "proxy"
                             ? "Codex → 本地代理 → 自动选最优渠道"
                             : "Codex → 直连上游渠道"}
                         </p>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCodexMode(
-                            codexMode === "proxy" ? "direct" : "proxy",
-                          );
+                      <Switch
+                        checked={codexMode === "direct"}
+                        onCheckedChange={(checked) => {
+                          setCodexMode(checked ? "direct" : "proxy");
                           setSelectedChannelId("");
                         }}
-                        className={`relative inline-flex h-5 w-9 shrink-0 rounded-full border-2 transition-colors ${
-                          codexMode === "direct"
-                            ? "border-brand-500 bg-brand-500/20"
-                            : "border-slate-600 bg-slate-700/50"
-                        }`}
-                      >
-                        <span
-                          className={`inline-block size-3.5 rounded-full transition-transform ${
-                            codexMode === "direct"
-                              ? "translate-x-4 bg-brand-400"
-                              : "translate-x-0.5 bg-slate-400"
-                          }`}
-                        />
-                      </button>
+                      />
                     </div>
 
                     {/* Proxy Mode */}
                     {codexMode === "proxy" && (
-                      <div className="space-y-2 pt-1 border-t border-slate-700/50">
-                        <p className="text-xs text-slate-500">
+                      <div className="space-y-2 pt-1 border-t border-border/50">
+                        <p className="text-xs text-muted-foreground">
                           代理地址: http://127.0.0.1:{proxyPort}
                         </p>
                       </div>
                     )}
 
                     {/* Model Selector */}
-                    <div className="space-y-2 pt-1 border-t border-slate-700/50">
-                      <label className="text-xs text-slate-400">模型</label>
+                    <div className="space-y-2 pt-1 border-t border-border/50">
+                      <label className="text-xs text-muted-foreground">模型</label>
                       <Select
                         value={codexModel}
                         onValueChange={setCodexModel}
@@ -952,15 +922,15 @@ export default function AgentConfigPage(): React.JSX.Element {
                           )}
                         </SelectContent>
                       </Select>
-                      <p className="text-xs text-slate-500">
+                      <p className="text-xs text-muted-foreground">
                         默认 {codexModel} · 支持 5 个官方模型
                       </p>
                     </div>
 
                     {/* Direct Mode */}
                     {codexMode === "direct" && (
-                      <div className="space-y-2 pt-1 border-t border-slate-700/50">
-                        <label className="text-xs text-slate-400">
+                      <div className="space-y-2 pt-1 border-t border-border/50">
+                        <label className="text-xs text-muted-foreground">
                           渠道
                         </label>
                         <Select
@@ -979,16 +949,16 @@ export default function AgentConfigPage(): React.JSX.Element {
                           </SelectContent>
                         </Select>
                         {selectedChannel && (
-                          <div className="text-xs text-slate-500 space-y-1">
+                          <div className="text-xs text-muted-foreground space-y-1">
                             <div className="flex items-center gap-1">
-                              <span className="text-slate-600">URL:</span>
-                              <span className="font-mono text-slate-400 truncate">
+                              <span className="text-muted-foreground/70">URL:</span>
+                              <span className="font-mono text-muted-foreground truncate">
                                 {channelBaseUrl || "(空)"}
                               </span>
                             </div>
                             <div className="flex items-center gap-1">
-                              <span className="text-slate-600">协议:</span>
-                              <span className="font-mono text-slate-400">
+                              <span className="text-muted-foreground/70">协议:</span>
+                              <span className="font-mono text-muted-foreground">
                                 {agentProtocol}
                               </span>
                             </div>
@@ -1002,7 +972,7 @@ export default function AgentConfigPage(): React.JSX.Element {
                   <Button
                     variant="default"
                     size="xs"
-                    className="w-full bg-brand-600/90 hover:bg-brand-600"
+                    className="w-full"
                     onClick={() =>
                       void applyCodexConfigMutation.mutateAsync()
                     }
@@ -1013,327 +983,331 @@ export default function AgentConfigPage(): React.JSX.Element {
                   >
                     应用配置
                   </Button>
-                </div>
-              </>
+                </CardContent>
+              </Card>
             )}
 
             {/* ── Model Alias Management (Codex proxy mode only) ────── */}
             {selectedAgent === "Codex" && codexMode === "proxy" && (
-              <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
-                <p className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
-                  模型别名映射
-                </p>
-
-                {modelAliases.length === 0 ? (
-                  <p className="text-xs text-slate-500 text-center py-4">
-                    暂无映射
+              <Card>
+                <CardContent className="space-y-3">
+                  <p className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                    模型别名映射
                   </p>
-                ) : (
-                  <div className="space-y-2">
-                    {modelAliases.map((a, i) => (
-                      <div
-                        key={a.aliasName}
-                        className="flex items-center gap-2"
-                      >
-                        <span
-                          className="font-mono text-xs text-slate-300 w-28 shrink-0 truncate"
-                          title={a.aliasName}
-                        >
-                          {a.aliasName}
-                        </span>
-                        <span className="text-slate-500 text-xs">→</span>
-                        <Select
-                          value={a.targetModel}
-                          onValueChange={(v) => {
-                            const next = [...modelAliases];
-                            next[i] = { ...next[i], targetModel: v };
-                            // Update via query cache for consistency
-                            queryClient.setQueryData(
-                              queryKeys.agents.modelAliases,
-                              next,
-                            );
-                          }}
-                        >
-                          <SelectTrigger
-                            className={`flex-1 h-7 text-xs font-mono ${
-                              a.targetModel
-                                ? "border-slate-700"
-                                : "border-amber-700"
-                            }`}
-                          >
-                            <SelectValue placeholder="(选择目标模型)" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {availableModels.map((n) => (
-                              <SelectItem key={n} value={n}>
-                                {n}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </div>
-                    ))}
-                  </div>
-                )}
 
-                <p className="text-xs text-slate-500">
-                  {modelAliases.filter((a) => a.targetModel).length}/
-                  {modelAliases.length} 条已设置 · 点击「应用配置」保存
-                </p>
-              </div>
+                  {modelAliases.length === 0 ? (
+                    <p className="text-xs text-muted-foreground text-center py-4">
+                      暂无映射
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      {modelAliases.map((a, i) => (
+                        <div
+                          key={a.aliasName}
+                          className="flex items-center gap-2"
+                        >
+                          <span
+                            className="font-mono text-xs text-foreground w-28 shrink-0 truncate"
+                            title={a.aliasName}
+                          >
+                            {a.aliasName}
+                          </span>
+                          <span className="text-muted-foreground text-xs">→</span>
+                          <Select
+                            value={a.targetModel}
+                            onValueChange={(v) => {
+                              const next = [...modelAliases];
+                              next[i] = { ...next[i], targetModel: v };
+                              // Update via query cache for consistency
+                              queryClient.setQueryData(
+                                queryKeys.agents.modelAliases,
+                                next,
+                              );
+                            }}
+                          >
+                            <SelectTrigger
+                              className={`flex-1 h-7 text-xs font-mono ${
+                                a.targetModel
+                                  ? ""
+                                  : "border-amber-700"
+                              }`}
+                            >
+                              <SelectValue placeholder="(选择目标模型)" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {availableModels.map((n) => (
+                                <SelectItem key={n} value={n}>
+                                  {n}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <p className="text-xs text-muted-foreground">
+                    {modelAliases.filter((a) => a.targetModel).length}/
+                    {modelAliases.length} 条已设置 · 点击「应用配置」保存
+                  </p>
+                </CardContent>
+              </Card>
             )}
           </div>
 
           {/* Right: Environment Check */}
-          <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-4">
-            <p className="text-xs font-medium text-slate-400 flex items-center gap-2">
-              {t("agents.envSummary")}
-              {check && <StatusBadge status={check.status} />}
-            </p>
+          <Card>
+            <CardContent className="space-y-4">
+              <p className="text-xs font-medium text-muted-foreground flex items-center gap-2">
+                {t("agents.envSummary")}
+                {check && <StatusBadge status={check.status} />}
+              </p>
 
-            {!check ? (
-              <div className="flex items-center justify-center py-12">
-                <Spinner />
-              </div>
-            ) : (
-              <>
-                {/* Summary Grid */}
-                <div className="grid grid-cols-2 gap-2">
-                  <Card className="border-slate-800 bg-slate-900/80">
-                    <CardContent className="p-3">
-                      <p className="text-xs text-slate-500">
-                        {t("agents.binary")}
-                      </p>
-                      <p className="mt-1 text-lg font-semibold tabular-nums">
-                        {check.binary.filter((b) => b.installed).length}
-                        <span className="text-xs font-normal text-slate-500">
-                          /{check.binary.length}
-                        </span>
-                      </p>
-                    </CardContent>
-                  </Card>
-                  <Card className="border-slate-800 bg-slate-900/80">
-                    <CardContent className="p-3">
-                      <p className="text-xs text-slate-500">
-                        {t("agents.permission")}
-                      </p>
-                      <p className="mt-1 text-lg font-semibold tabular-nums">
-                        {check.permission.filter((p) => p.granted).length}
-                        <span className="text-xs font-normal text-slate-500">
-                          /{check.permission.length}
-                        </span>
-                      </p>
-                    </CardContent>
-                  </Card>
-                  <Card className="border-slate-800 bg-slate-900/80">
-                    <CardContent className="p-3">
-                      <p className="text-xs text-slate-500">
-                        {t("agents.network")}
-                      </p>
-                      <p className="mt-1 text-lg font-semibold tabular-nums">
-                        {check.network.filter((n) => n.reachable).length}
-                        <span className="text-xs font-normal text-slate-500">
-                          /{check.network.length}
-                        </span>
-                      </p>
-                    </CardContent>
-                  </Card>
+              {!check ? (
+                <div className="flex items-center justify-center py-12">
+                  <Spinner />
                 </div>
-
-                {/* Binary Details */}
-                <DetailsSection
-                  icon={Settings2}
-                  title={t("agents.binaryDetails")}
-                >
-                  {check.binary.map((b, i) => (
-                    <div
-                      key={i}
-                      className="flex items-center justify-between px-3 py-2 text-xs"
-                    >
-                      <span className="text-slate-300">{b.name}</span>
-                      <span className="flex items-center gap-1">
-                        {b.installed ? (
-                          <>
-                            <CheckCircle2 className="size-3 text-emerald-400" />
-                            <span className="text-emerald-400">
-                              {b.version ?? ""}
-                            </span>
-                          </>
-                        ) : (
-                          <>
-                            <XCircle className="size-3 text-red-400" />
-                            <span className="text-red-400">
-                              {t("agents.notInstalled")}
-                            </span>
-                          </>
-                        )}
-                      </span>
-                    </div>
-                  ))}
-                  {check.binary.some((b) => !b.installed) && (
-                    <div className="px-3 py-2">
-                      {depsMsg && (
-                        <p className="text-xs text-slate-400 mb-2">
-                          {depsMsg}
+              ) : (
+                <>
+                  {/* Summary Grid */}
+                  <div className="grid grid-cols-2 gap-2">
+                    <Card>
+                      <CardContent className="p-3">
+                        <p className="text-xs text-muted-foreground">
+                          {t("agents.binary")}
                         </p>
-                      )}
-                      <Button
-                        variant="default"
-                        size="xs"
-                        className="w-full bg-brand-600 hover:bg-brand-700"
-                        onClick={handleInstallDeps}
-                        disabled={depsInstalling}
-                      >
-                        {depsInstalling
-                          ? t("agents.installing")
-                          : t(
-                              "agents.installDeps",
-                              "Install CLI Dependencies",
-                            )}
-                      </Button>
-                    </div>
-                  )}
-                </DetailsSection>
+                        <p className="mt-1 text-lg font-semibold tabular-nums">
+                          {check.binary.filter((b) => b.installed).length}
+                          <span className="text-xs font-normal text-muted-foreground">
+                            /{check.binary.length}
+                          </span>
+                        </p>
+                      </CardContent>
+                    </Card>
+                    <Card>
+                      <CardContent className="p-3">
+                        <p className="text-xs text-muted-foreground">
+                          {t("agents.permission")}
+                        </p>
+                        <p className="mt-1 text-lg font-semibold tabular-nums">
+                          {check.permission.filter((p) => p.granted).length}
+                          <span className="text-xs font-normal text-muted-foreground">
+                            /{check.permission.length}
+                          </span>
+                        </p>
+                      </CardContent>
+                    </Card>
+                    <Card>
+                      <CardContent className="p-3">
+                        <p className="text-xs text-muted-foreground">
+                          {t("agents.network")}
+                        </p>
+                        <p className="mt-1 text-lg font-semibold tabular-nums">
+                          {check.network.filter((n) => n.reachable).length}
+                          <span className="text-xs font-normal text-muted-foreground">
+                            /{check.network.length}
+                          </span>
+                        </p>
+                      </CardContent>
+                    </Card>
+                  </div>
 
-                {/* Permissions */}
-                <DetailsSection
-                  icon={ShieldCheck}
-                  title={t("agents.permissions")}
-                >
-                  {check.permission.map((p, i) => (
-                    <div
-                      key={i}
-                      className="flex items-center justify-between px-3 py-2 text-xs"
-                    >
-                      <span className="text-slate-300">{p.name}</span>
-                      {p.granted ? (
-                        <CheckCircle2 className="size-3 text-emerald-400" />
-                      ) : (
-                        <XCircle className="size-3 text-red-400" />
-                      )}
-                    </div>
-                  ))}
-                </DetailsSection>
-
-                {/* Network */}
-                <DetailsSection
-                  icon={Network}
-                  title={t("agents.networkChecks")}
-                >
-                  {check.network.map((n, i) => (
-                    <div
-                      key={i}
-                      className="flex items-center justify-between px-3 py-2 text-xs"
-                    >
-                      <span
-                        className="font-mono text-slate-300 truncate"
-                        title={n.target}
+                  {/* Binary Details */}
+                  <DetailsSection
+                    icon={Settings2}
+                    title={t("agents.binaryDetails")}
+                  >
+                    {check.binary.map((b, i) => (
+                      <div
+                        key={i}
+                        className="flex items-center justify-between px-3 py-2 text-xs"
                       >
-                        {n.target}
-                      </span>
-                      <span className="flex items-center gap-1 ml-2 shrink-0">
-                        {n.reachable ? (
-                          <>
-                            <CheckCircle2 className="size-3 text-emerald-400" />
-                            {n.latencyMs != null && (
+                        <span className="text-foreground">{b.name}</span>
+                        <span className="flex items-center gap-1">
+                          {b.installed ? (
+                            <>
+                              <CheckCircle2 className="size-3 text-emerald-400" />
                               <span className="text-emerald-400">
-                                {n.latencyMs}ms
+                                {b.version ?? ""}
                               </span>
-                            )}
-                          </>
-                        ) : (
-                          <>
-                            <XCircle className="size-3 text-red-400" />
-                            <span className="text-red-400">
-                              {t("agents.unreachable")}
-                            </span>
-                          </>
+                            </>
+                          ) : (
+                            <>
+                              <XCircle className="size-3 text-red-400" />
+                              <span className="text-red-400">
+                                {t("agents.notInstalled")}
+                              </span>
+                            </>
+                          )}
+                        </span>
+                      </div>
+                    ))}
+                    {check.binary.some((b) => !b.installed) && (
+                      <div className="px-3 py-2">
+                        {depsMsg && (
+                          <p className="text-xs text-muted-foreground mb-2">
+                            {depsMsg}
+                          </p>
                         )}
-                      </span>
-                    </div>
-                  ))}
-                </DetailsSection>
+                        <Button
+                          variant="default"
+                          size="xs"
+                          className="w-full"
+                          onClick={handleInstallDeps}
+                          disabled={depsInstalling}
+                        >
+                          {depsInstalling
+                            ? t("agents.installing")
+                            : t(
+                                "agents.installDeps",
+                                "Install CLI Dependencies",
+                              )}
+                        </Button>
+                      </div>
+                    )}
+                  </DetailsSection>
 
-                {/* Tokenless usage */}
-                {(() => {
-                  const tl = check.binary.find(
-                    (b) => b.name === "tokenless",
-                  );
-                  if (!tl?.installed) return null;
-                  const tokenlessAgent = selectedAgent
-                    ? (TOKENLESS_AGENT[selectedAgent] ?? "claude")
-                    : "claude";
-                  const hookMode = isHookAgent(selectedAgent);
-                  return (
-                    <DetailsSection
-                      icon={Terminal}
-                      title={t("agents.tokenlessUsage")}
-                    >
-                      <div className="space-y-2 px-3 py-2">
-                        {hookMode ? (
-                          <>
-                            <p className="text-xs text-slate-400">
-                              {t("agents.tokenlessInitDesc")}
-                            </p>
-                            <div className="rounded-md bg-slate-950 border border-slate-800 px-3 py-2">
-                              <code className="text-xs text-emerald-400 font-mono select-all">
-                                tokenless init --agent {tokenlessAgent}
-                              </code>
-                            </div>
-                            <div className="rounded-md bg-slate-950 border border-slate-800 px-3 py-2">
-                              <code className="text-xs text-amber-400 font-mono select-all">
-                                tokenless init --agent {tokenlessAgent}{" "}
-                                --passthrough
-                              </code>
-                            </div>
-                            <p className="text-xs text-amber-500">
-                              {t("agents.tokenlessPassthrough")}
-                            </p>
-                            <div className="rounded-md bg-slate-950 border border-slate-800 px-3 py-2">
-                              <code className="text-xs text-slate-400 font-mono select-all">
-                                tokenless init --agent {tokenlessAgent}{" "}
-                                --no-compress
-                              </code>
-                            </div>
-                            <p className="text-xs text-slate-500">
-                              {t("agents.tokenlessNoCompress")}
-                            </p>
-                          </>
+                  {/* Permissions */}
+                  <DetailsSection
+                    icon={ShieldCheck}
+                    title={t("agents.permissions")}
+                  >
+                    {check.permission.map((p, i) => (
+                      <div
+                        key={i}
+                        className="flex items-center justify-between px-3 py-2 text-xs"
+                      >
+                        <span className="text-foreground">{p.name}</span>
+                        {p.granted ? (
+                          <CheckCircle2 className="size-3 text-emerald-400" />
                         ) : (
-                          <>
-                            <p className="text-xs text-slate-400">
-                              {t("agents.tokenlessCodexDesc")}
-                            </p>
-                            <div className="rounded-md bg-slate-950 border border-slate-800 px-3 py-2">
-                              <code className="text-xs text-emerald-400 font-mono select-all">
-                                tokenless init --agent {tokenlessAgent}
-                              </code>
-                            </div>
-                            <div className="rounded-md bg-slate-950 border border-slate-800 px-3 py-2">
-                              <code className="text-xs text-blue-400 font-mono select-all">
-                                tokenless init -g --agent{" "}
-                                {tokenlessAgent}
-                              </code>
-                            </div>
-                            <p className="text-xs text-amber-500">
-                              {t("agents.tokenlessNotApplicable")}
-                            </p>
-                          </>
+                          <XCircle className="size-3 text-red-400" />
                         )}
                       </div>
-                    </DetailsSection>
-                  );
-                })()}
-              </>
-            )}
-          </div>
+                    ))}
+                  </DetailsSection>
+
+                  {/* Network */}
+                  <DetailsSection
+                    icon={Network}
+                    title={t("agents.networkChecks")}
+                  >
+                    {check.network.map((n, i) => (
+                      <div
+                        key={i}
+                        className="flex items-center justify-between px-3 py-2 text-xs"
+                      >
+                        <span
+                          className="font-mono text-foreground truncate"
+                          title={n.target}
+                        >
+                          {n.target}
+                        </span>
+                        <span className="flex items-center gap-1 ml-2 shrink-0">
+                          {n.reachable ? (
+                            <>
+                              <CheckCircle2 className="size-3 text-emerald-400" />
+                              {n.latencyMs != null && (
+                                <span className="text-emerald-400">
+                                  {n.latencyMs}ms
+                                </span>
+                              )}
+                            </>
+                          ) : (
+                            <>
+                              <XCircle className="size-3 text-red-400" />
+                              <span className="text-red-400">
+                                {t("agents.unreachable")}
+                              </span>
+                            </>
+                          )}
+                        </span>
+                      </div>
+                    ))}
+                  </DetailsSection>
+
+                  {/* Tokenless usage */}
+                  {(() => {
+                    const tl = check.binary.find(
+                      (b) => b.name === "tokenless",
+                    );
+                    if (!tl?.installed) return null;
+                    const tokenlessAgent = selectedAgent
+                      ? (TOKENLESS_AGENT[selectedAgent] ?? "claude")
+                      : "claude";
+                    const hookMode = isHookAgent(selectedAgent);
+                    return (
+                      <DetailsSection
+                        icon={Terminal}
+                        title={t("agents.tokenlessUsage")}
+                      >
+                        <div className="space-y-2 px-3 py-2">
+                          {hookMode ? (
+                            <>
+                              <p className="text-xs text-muted-foreground">
+                                {t("agents.tokenlessInitDesc")}
+                              </p>
+                              <div className="rounded-md bg-background border border-border px-3 py-2">
+                                <code className="text-xs text-emerald-400 font-mono select-all">
+                                  tokenless init --agent {tokenlessAgent}
+                                </code>
+                              </div>
+                              <div className="rounded-md bg-background border border-border px-3 py-2">
+                                <code className="text-xs text-amber-400 font-mono select-all">
+                                  tokenless init --agent {tokenlessAgent}{" "}
+                                  --passthrough
+                                </code>
+                              </div>
+                              <p className="text-xs text-amber-500">
+                                {t("agents.tokenlessPassthrough")}
+                              </p>
+                              <div className="rounded-md bg-background border border-border px-3 py-2">
+                                <code className="text-xs text-muted-foreground font-mono select-all">
+                                  tokenless init --agent {tokenlessAgent}{" "}
+                                  --no-compress
+                                </code>
+                              </div>
+                              <p className="text-xs text-muted-foreground">
+                                {t("agents.tokenlessNoCompress")}
+                              </p>
+                            </>
+                          ) : (
+                            <>
+                              <p className="text-xs text-muted-foreground">
+                                {t("agents.tokenlessCodexDesc")}
+                              </p>
+                              <div className="rounded-md bg-background border border-border px-3 py-2">
+                                <code className="text-xs text-emerald-400 font-mono select-all">
+                                  tokenless init --agent {tokenlessAgent}
+                                </code>
+                              </div>
+                              <div className="rounded-md bg-background border border-border px-3 py-2">
+                                <code className="text-xs text-blue-400 font-mono select-all">
+                                  tokenless init -g --agent{" "}
+                                  {tokenlessAgent}
+                                </code>
+                              </div>
+                              <p className="text-xs text-amber-500">
+                                {t("agents.tokenlessNotApplicable")}
+                              </p>
+                            </>
+                          )}
+                        </div>
+                      </DetailsSection>
+                    );
+                  })()}
+                </>
+              )}
+            </CardContent>
+          </Card>
         </div>
       )}
 
       {/* ── Dev Tools Section ──────────────────────────── */}
-      <div className="mt-8 rounded-xl border border-slate-700 bg-slate-900/40 p-4 space-y-3">
-        <h3 className="text-sm font-semibold text-slate-300 flex items-center gap-2">
-          🔧 {t("tools.devTools", "Dev Tools")}
+      <div className="rounded-xl border border-border bg-card/40 p-4 space-y-3">
+        <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
+          {t("tools.devTools", "Dev Tools")}
         </h3>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <ToolVersionCard tool="tokenless" />
@@ -1361,13 +1335,13 @@ function DetailsSection({
         variant="ghost"
         size="xs"
         onClick={() => setOpen(!open)}
-        className="w-full justify-start gap-1 text-xs font-medium text-slate-400 hover:text-slate-300"
+        className="w-full justify-start gap-1 text-xs font-medium"
       >
         <Icon className="size-3" />
         {title}
       </Button>
       {open && (
-        <div className="mt-1 rounded-lg border border-slate-800 bg-slate-900/80 divide-y divide-slate-800">
+        <div className="mt-1 rounded-lg border border-border bg-card/80 divide-y divide-border">
           {children}
         </div>
       )}
