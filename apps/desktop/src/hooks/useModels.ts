@@ -13,14 +13,15 @@ import type { Model } from "../invoke";
  *
  * When `providerId` is provided, the query key includes the provider so the
  * cache is segmented. Filtering is done client-side against the full model list.
+ * When `availableOnly` is true, only models with channel bindings are returned.
  */
-export function useModels(providerId?: string) {
+export function useModels(providerId?: string, availableOnly = false) {
   return useQuery<Model[]>({
     queryKey: providerId
       ? queryKeys.models.byProvider(providerId)
       : queryKeys.models.lists(),
     queryFn: () =>
-      listModels().then((v) => {
+      listModels(providerId, availableOnly).then((v) => {
         const arr = Array.isArray(v) ? v : [];
         return providerId
           ? arr.filter((m) => m.providerId === providerId)

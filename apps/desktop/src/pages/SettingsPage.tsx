@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback } from "react";
 import { useTranslation } from "react-i18next";
+import { useQueryClient } from "@tanstack/react-query";
 import i18n from "../i18n";
 import {
   useSettings,
@@ -20,6 +21,7 @@ import {
   useSetExceptionCollectorEnabled,
   useTriggerExceptionScan,
 } from "../hooks/useSettings";
+import { queryKeys } from "../hooks/queryKeys";
 import { useModels } from "../hooks/useModels";
 import type { ProjectInfo, UpdateCheckResult } from "../invoke";
 import { Trash2, Wifi, Loader2 } from "lucide-react";
@@ -48,8 +50,8 @@ export default function SettingsPage(): React.JSX.Element {
   const { t } = useTranslation();
 
   // ── Queries ──────────────────────────────────────────────────────────
-  const { data: settings, isLoading: settingsLoading } = useSettings();
-  const { data: models = [] } = useModels();
+  const { data: settings, isLoading: settingsLoading, isError: settingsError, error: settingsErrorObj } = useSettings();
+  const { data: models = [] } = useModels(undefined, true);
   const { data: proxyToken } = useProxyAuthToken();
   const { data: proxyStatus } = useProxyStatus();
   const { data: appVersion } = useAppVersion();
@@ -100,9 +102,7 @@ export default function SettingsPage(): React.JSX.Element {
         setLanguage(currentLang as "zh" | "en");
       }
     }
-    // Only run on initial load; language handled separately by handlers
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settings]);
+  }, [settings, language]);
 
   // Sync proxy port from proxy status
   useEffect(() => {
@@ -113,17 +113,23 @@ export default function SettingsPage(): React.JSX.Element {
 
   // ── Handlers ─────────────────────────────────────────────────────────
   const handleSaveAI = useCallback(async (): Promise<void> => {
-    await setSettingsMutation.mutateAsync({
-      aiSummaryModel: model,
-      aiMaxTokens: maxTokens,
-      aiAutoSummary: autoSummary,
-      aiSummaryLang: summaryLang,
-      dataRetentionDays: retentionDays,
-      appTheme: theme,
-      appLanguage: language,
-      appExchangeRate: exchangeRate,
-    });
-    toast.success(t("settings.saved"));
+    try {
+      await setSettingsMutation.mutateAsync({
+        aiSummaryModel: model,
+        aiMaxTokens: maxTokens,
+        aiAutoSummary: autoSummary,
+        aiSummaryLang: summaryLang,
+        dataRetentionDays: retentionDays,
+        appTheme: theme,
+        appLanguage: language,
+        appExchangeRate: exchangeRate,
+      });
+      toast.success(t("settings.saved"));
+    } catch (e: unknown) {
+      toast.error(
+        `Save failed: ${e instanceof Error ? e.message : String(e)}`,
+      );
+    }
   }, [model, maxTokens, autoSummary, summaryLang, retentionDays, theme, language, exchangeRate, setSettingsMutation, t]);
 
   const handleTestConnection = useCallback(async (): Promise<void> => {
@@ -226,6 +232,21 @@ export default function SettingsPage(): React.JSX.Element {
     return (
       <div className="flex items-center justify-center py-20">
         <Spinner />
+      </div>
+    );
+  }
+
+  if (settingsError) {
+    return (
+      <div className="flex flex-col items-center justify-center py-20 gap-3">
+        <p className="text-sm text-red-400">
+          {t("settings.loadError", "Failed to load settings")}
+        </p>
+        <p className="text-xs text-muted-foreground">
+          {settingsErrorObj instanceof Error
+            ? settingsErrorObj.message
+            : String(settingsErrorObj)}
+        </p>
       </div>
     );
   }
@@ -592,6 +613,7 @@ function ExceptionCollectorSection(): React.JSX.Element {
   const { data: ghInstalled } = useGhInstalled();
   const { data: projects = [] } = useProjectList();
   const { data: scanConfig } = useScanConfig();
+  const queryClient = useQueryClient();
 
   // Mutations
   const triggerScanMutation = useTriggerExceptionScan();
@@ -654,10 +676,17 @@ function ExceptionCollectorSection(): React.JSX.Element {
   );
 
   const handleRefreshGhStatus = useCallback((): void => {
-    void checkGhAuthMutation.mutateAsync().then((authed) => {
+    void queryClient.invalidateQueries({
+      queryKey: queryKeys.exceptionCollector.ghInstalled,
+    }).then(() => {
+      // Also re-check auth to update the warning state
+      return checkGhAuthMutation.mutateAsync();
+    }).then((authed) => {
       if (authed) setGhWarning(false);
+    }).catch(() => {
+      // Silently handle refresh failure
     });
-  }, [checkGhAuthMutation]);
+  }, [queryClient, checkGhAuthMutation]);
 
   const isScanning = triggerScanMutation.isPending;
 
