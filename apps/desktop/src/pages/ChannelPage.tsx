@@ -37,6 +37,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Spinner } from "@/components/Spinner";
 import { EmptyState } from "@/components/EmptyState";
 import { ConfirmDeleteDialog } from "@/components/ConfirmDeleteDialog";
@@ -1747,35 +1748,23 @@ export default function ChannelPage(): React.JSX.Element {
       </div>
 
       {/* Tab bar */}
-      <div className="flex gap-1 border-b border-border">
-        {(["channels", "models"] as Tab[]).map((tab) => {
-          const count = tab === "models" ? models.length : channels.length;
-          return (
-            <button
-              key={tab}
-              onClick={() => setActiveTab(tab)}
-              className={`rounded-t px-4 py-2 text-sm font-medium transition-colors ${
-                activeTab === tab
-                  ? "border-b-2 border-primary text-foreground"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              {tab === "models"
-                ? t("channels.models")
-                : t("channels.channels")}
-              <span className="ml-1.5 text-xs text-muted-foreground">
-                ({count})
-              </span>
-            </button>
-          );
-        })}
-      </div>
+      <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as Tab)}>
+        <TabsList className="justify-start">
+          <TabsTrigger value="channels">
+            {t("channels.channels")} ({channels.length})
+          </TabsTrigger>
+          <TabsTrigger value="models">
+            {t("channels.models")} ({models.length})
+          </TabsTrigger>
+        </TabsList>
 
-      {isLoading ? (
-        <div className="flex items-center justify-center py-16">
-          <Spinner />
-        </div>
-      ) : activeTab === "models" ? (
+        {isLoading ? (
+          <div className="flex items-center justify-center py-16">
+            <Spinner />
+          </div>
+        ) : (
+          <>
+            <TabsContent value="models" className="mt-0">
         /* ═══════════ Models Tab (Provider Sidebar + Model List + Detail) ═══════════ */
         <div className="grid gap-0 lg:grid-cols-[220px_1fr]">
           {/* Provider Sidebar */}
@@ -1885,12 +1874,14 @@ export default function ChannelPage(): React.JSX.Element {
                         : `${t("channels.models")} (${models.length})`}
                     </h3>
                     {selectedProviderId && (
-                      <button
+                      <Button
+                        variant="ghost"
+                        size="xs"
                         onClick={() => setSelectedProviderId(null)}
-                        className="text-xs text-muted-foreground hover:text-foreground"
+                        className="text-xs"
                       >
                         {t("channels.clear")}
-                      </button>
+                      </Button>
                     )}
                   </div>
                   <Button
@@ -1981,7 +1972,8 @@ export default function ChannelPage(): React.JSX.Element {
             </section>
           </div>
         </div>
-      ) : (
+            </TabsContent>
+            <TabsContent value="channels" className="mt-0">
         /* ═══════════ Channels Tab (List + Detail) ═══════════ */
         <div className="grid gap-0 lg:grid-cols-5">
           {/* Channel List */}
@@ -2087,7 +2079,10 @@ export default function ChannelPage(): React.JSX.Element {
             </div>
           </section>
         </div>
-      )}
+            </TabsContent>
+          </>
+        )}
+      </Tabs>
 
       {/* ═══════════ Provider Dialog (Create/Edit) ═══════════ */}
       <Dialog open={providerDialogOpen} onOpenChange={setProviderDialogOpen}>
