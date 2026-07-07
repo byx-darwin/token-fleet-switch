@@ -10,40 +10,77 @@ import {
   Save,
   Copy,
   Clock,
+  Plus,
+  Trash2,
 } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
 import {
-  listProviders,
-  listModels,
-  listChannels,
+  Card,
+  CardContent,
+} from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Label } from "@/components/ui/label";
+import { Spinner } from "@/components/Spinner";
+import { EmptyState } from "@/components/EmptyState";
+import { ConfirmDeleteDialog } from "@/components/ConfirmDeleteDialog";
+import { useToast } from "@/components/Toast";
+import {
+  useProviders,
+  useCreateProvider,
+  useUpdateProvider,
+  useDeleteProvider,
+} from "@/hooks/useProviders";
+import {
+  useModels,
+  useCreateModel,
+  useUpdateModel,
+  useDeleteModel,
+} from "@/hooks/useModels";
+import {
+  useChannels,
+  useUpdateChannel,
+  useChannelBindings,
+  useCreateChannelBinding,
+  useUpdateChannelBinding,
+  useDeleteChannelBinding,
+  useTestChannelConnection,
+} from "@/hooks/useChannels";
+import { queryKeys } from "@/hooks/queryKeys";
+import {
   listChannelModels,
-  updateChannelModel,
-  createChannelModel,
-  deleteChannelModel,
-  updateChannel,
-  testChannelConnection,
 } from "../invoke";
 import type {
   Provider,
   Model,
-  Channel,
-  ChannelModelBinding,
   Protocol,
   QuotaPolicy,
 } from "../invoke";
-import { useToast } from "../components/Toast";
 
 type Tab = "models" | "channels";
 
 const LS_SELECTED_CHANNEL = "tf_selectedChannelId";
 const LS_SELECTED_MODEL = "tf_selectedModelId";
 
-// ── 小型辅助组件 ──────────────────────────────────────────────────────────────
+// ── Helper functions ───────────────────────────────────────────────────────────
 
-function Spinner(): React.JSX.Element {
-  return <RefreshCw className="h-4 w-4 animate-spin text-slate-400" />;
-}
-
-/** 将 token 数量格式化为 K/M 后缀的可读形式 */
+/** Format token count into K/M suffix. */
 function formatContext(n: unknown): string {
   const v = Number(n ?? 0);
   if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(1)}M`;
@@ -51,49 +88,6 @@ function formatContext(n: unknown): string {
   return v.toString();
 }
 
-function EmptyState({ message }: { message: string }): React.JSX.Element {
-  return (
-    <div className="flex flex-col items-center justify-center py-12 text-slate-500">
-      <Shield className="mb-3 h-8 w-8" />
-      <p className="text-sm">{message}</p>
-    </div>
-  );
-}
-
-/** 只读信息的小型药丸标签 */
-function Badge({ children }: { children: React.ReactNode }): React.JSX.Element {
-  return (
-    <span className="inline-flex items-center rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-xs text-slate-400">
-      {children}
-    </span>
-  );
-}
-
-// ── 内联表单字段（紧凑） ───────────────────────────────────────────────────────
-
-function Field({
-  label,
-  children,
-}: {
-  label: string;
-  children: React.ReactNode;
-}): React.JSX.Element {
-  return (
-    <label className="flex flex-col gap-1">
-      <span className="text-xs font-medium text-slate-500">{label}</span>
-      {children}
-    </label>
-  );
-}
-
-const inputClass =
-  "w-full rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-sm text-slate-200 placeholder:text-slate-600 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500";
-
-const selectClass = inputClass;
-
-// ── 页面主体 ──────────────────────────────────────────────────────────────────
-
-/** 翻译健康状态枚举值 */
 function tHealth(s: string, t: (k: string) => string): string {
   const map: Record<string, string> = {
     Healthy: t("channels.healthHealthy"),
@@ -104,7 +98,6 @@ function tHealth(s: string, t: (k: string) => string): string {
   return map[s] ?? s;
 }
 
-/** 翻译协议枚举值 */
 function tProtocol(s: string, t: (k: string) => string): string {
   const map: Record<string, string> = {
     AnthropicMessages: t("channels.protoAnthropicMessages"),
@@ -114,7 +107,6 @@ function tProtocol(s: string, t: (k: string) => string): string {
   return map[s] ?? s;
 }
 
-/** 翻译计费类型枚举值 */
 function tBilling(s: string, t: (k: string) => string): string {
   const map: Record<string, string> = {
     Metered: t("channels.billingMetered"),
@@ -123,7 +115,6 @@ function tBilling(s: string, t: (k: string) => string): string {
   return map[s] ?? s;
 }
 
-/** 翻译配额策略枚举值 */
 function tQuotaPolicy(s: string, t: (k: string) => string): string {
   const map: Record<string, string> = {
     FallbackToMetered: t("channels.quotaFallbackToMetered"),
@@ -132,57 +123,99 @@ function tQuotaPolicy(s: string, t: (k: string) => string): string {
   return map[s] ?? s;
 }
 
-function cacheGet<T>(key: string, fallback: T): T {
-  const w = window as unknown as Record<string, unknown>;
-  return (w[key] as T) ?? fallback;
+/** Map health status to Badge variant. */
+function healthBadgeVariant(
+  status: string,
+): "default" | "secondary" | "destructive" | "outline" {
+  switch (status) {
+    case "Healthy":
+      return "default";
+    case "Degraded":
+      return "secondary";
+    case "Cooldown":
+      return "outline";
+    case "Unavailable":
+      return "destructive";
+    default:
+      return "outline";
+  }
 }
-function cacheSet(key: string, val: unknown): void {
-  (window as unknown as Record<string, unknown>)[key] = val;
-}
+
+// ── Page Component ─────────────────────────────────────────────────────────────
 
 export default function ChannelPage(): React.JSX.Element {
   const { t } = useTranslation();
   const { addToast } = useToast();
 
-  // ---- 数据 ----
-  // 模块级缓存：页面切换时保留数据，避免重复请求
-  const [providers, setProviders] = useState<Provider[]>(() =>
-    cacheGet("tf_providers", [] as Provider[]),
-  );
-  const [models, setModels] = useState<Model[]>(() =>
-    cacheGet("tf_models", [] as Model[]),
-  );
-  const [channels, setChannels] = useState<Channel[]>(() =>
-    cacheGet("tf_channels", [] as Channel[]),
-  );
-  const [channelModels, setChannelModels] = useState<ChannelModelBinding[]>(
-    () => cacheGet("tf_channelModels", [] as ChannelModelBinding[]),
-  );
-  const [selectedProvider, setSelectedProvider] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  // ── Queries ──
+  const { data: providers = [], isLoading: providersLoading } = useProviders();
+  const { data: channels = [], isLoading: channelsLoading } = useChannels();
 
-  // ---- 详情面板选中状态 ----
-  const [selectedModelId, setSelectedModelId] = useState<string | null>(null);
+  const [selectedProviderId, setSelectedProviderId] = useState<string | null>(
+    null,
+  );
+  const { data: models = [] } = useModels(selectedProviderId ?? undefined);
+
   const [selectedChannelId, setSelectedChannelId] = useState<string | null>(
     null,
   );
+  const { data: bindings = [] } = useChannelBindings(
+    selectedChannelId ?? "",
+  );
 
-  // 测试连接状态（testResults 供 Task 5 渲染结果 UI 使用）
-  const [testingChannel, setTestingChannel] = useState<string | null>(null);
+  // All channel-model bindings (for model-to-channel lookup)
+  const { data: allBindings = [] } = useQuery({
+    queryKey: queryKeys.channels.allBindings,
+    queryFn: () =>
+      listChannelModels().then((v) => (Array.isArray(v) ? v : [])),
+  });
+
+  const isLoading = providersLoading || channelsLoading;
+
+  // ── Mutations ──
+  const createProvider = useCreateProvider();
+  const updateProvider = useUpdateProvider();
+  const deleteProvider = useDeleteProvider();
+
+  const createModel = useCreateModel();
+  const updateModel = useUpdateModel();
+  const deleteModelMutation = useDeleteModel();
+
+  const updateChannel = useUpdateChannel();
+  const createBinding = useCreateChannelBinding();
+  const updateBinding = useUpdateChannelBinding();
+  const deleteBinding = useDeleteChannelBinding();
+  const testConnection = useTestChannelConnection();
+
+  // ── Local State ──
+
+  // Tab
+  const [activeTab, setActiveTab] = useState<Tab>("channels");
+
+  // Model / Channel selection
+  const [selectedModelId, setSelectedModelId] = useState<string | null>(null);
+  const [focusModelId, setFocusModelId] = useState<string | null>(null);
+
+  // Test connection
   const [testResults, setTestResults] = useState<
     Record<
       string,
-      {
-        success: boolean;
-        latencyMs: number;
-        message: string;
-        timestamp: Date;
-      }
+      { success: boolean; latencyMs: number; message: string; timestamp: Date }
     >
   >({});
 
-  const [focusModelId, setFocusModelId] = useState<string | null>(null); // model context when viewing a channel
+  // Channel editing
   const [editingChannel, setEditingChannel] = useState(false);
+  const [channelEditForm, setChannelEditForm] = useState({
+    name: "",
+    priority: "",
+    enabled: true,
+    monthlyQuota: "",
+    quotaPolicy: "FallbackToMetered" as QuotaPolicy,
+    apiKeyRef: "",
+  });
+
+  // Binding editing (from model tab -> channel detail)
   const [editingBinding, setEditingBinding] = useState(false);
   const [bindingEditForm, setBindingEditForm] = useState({
     priceInput: "",
@@ -192,6 +225,8 @@ export default function ChannelPage(): React.JSX.Element {
     path: "",
     upstreamName: "",
   });
+
+  // Bind form (create new binding from model detail)
   const [showBindForm, setShowBindForm] = useState(false);
   const [deletingBindingId, setDeletingBindingId] = useState<string | null>(
     null,
@@ -205,85 +240,79 @@ export default function ChannelPage(): React.JSX.Element {
     protocol: "OpenaiChat" as Protocol,
     path: "",
   });
-  const [channelEditForm, setChannelEditForm] = useState({
-    name: "",
-    priority: "",
-    enabled: true,
-    monthlyQuota: "",
-    quotaPolicy: "FallbackToMetered" as QuotaPolicy,
-    apiKeyRef: "",
+
+  // ── Provider CRUD state ──
+  const [providerDialogOpen, setProviderDialogOpen] = useState(false);
+  const [editingProvider, setEditingProvider] = useState<Provider | null>(null);
+  const [providerName, setProviderName] = useState("");
+  const [deletingProvider, setDeletingProvider] = useState<Provider | null>(
+    null,
+  );
+
+  // ── Model CRUD state ──
+  const [modelDialogOpen, setModelDialogOpen] = useState(false);
+  const [modelForm, setModelForm] = useState({
+    providerId: "",
+    clientName: "",
+    priceInput: "",
+    priceOutput: "",
+    currency: "CNY",
+    contextWindow: "",
   });
+  const [editingModel, setEditingModel] = useState(false);
+  const [modelEditForm, setModelEditForm] = useState({
+    clientName: "",
+    priceInput: "",
+    priceOutput: "",
+    currency: "CNY",
+    contextWindow: "",
+  });
+  const [deletingModelId, setDeletingModelId] = useState<string | null>(null);
 
-  // ---- 标签页 ----
-  const [activeTab, setActiveTab] = useState<Tab>("channels");
+  // ── Derived data ──
+  const visibleModels = selectedProviderId
+    ? models.filter((m) => m.providerId === selectedProviderId)
+    : models;
 
-  // ---- 数据请求 ----
-  const fetchData = useCallback(async (showLoading: boolean) => {
-    console.log("[ChannelPage] fetchData called, showLoading=", showLoading);
-    if (showLoading) setLoading(true);
-    try {
-      const [p, m, c, cm] = await Promise.all([
-        listProviders().catch((e) => {
-          console.error("[ChannelPage] listProviders failed:", e);
-          return [];
-        }),
-        listModels().catch((e) => {
-          console.error("[ChannelPage] listModels failed:", e);
-          return [];
-        }),
-        listChannels().catch((e) => {
-          console.error("[ChannelPage] listChannels failed:", e);
-          return [];
-        }),
-        listChannelModels().catch((e) => {
-          console.error("[ChannelPage] listChannelModels failed:", e);
-          return [];
-        }),
-      ]);
-      console.log(
-        "[ChannelPage] providers:",
-        Array.isArray(p) ? p.length : typeof p,
-        p,
-      );
-      console.log(
-        "[ChannelPage] models:",
-        Array.isArray(m) ? m.length : typeof m,
-        m,
-      );
-      console.log(
-        "[ChannelPage] channels:",
-        Array.isArray(c) ? c.length : typeof c,
-        c,
-      );
-      console.log(
-        "[ChannelPage] channelModels:",
-        Array.isArray(cm) ? cm.length : typeof cm,
-        cm,
-      );
-      cacheSet("tf_providers", p);
-      cacheSet("tf_models", m);
-      cacheSet("tf_channels", c);
-      cacheSet("tf_channelModels", cm);
-      setProviders(p);
-      setModels(m);
-      setChannels(c);
-      setChannelModels(cm);
-    } catch (e) {
-      console.error("[ChannelPage] fetchData error:", e);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const selectedModel = models.find((m) => m.id === selectedModelId) ?? null;
 
-  useEffect(() => {
-    const hasCache =
-      cacheGet("tf_providers", null) && cacheGet("tf_channels", null);
-    console.log("[ChannelPage] useEffect, hasCache=", hasCache);
-    void fetchData(!hasCache);
-  }, [fetchData]);
+  const modelChannels = selectedModelId
+    ? channels.filter((c) =>
+        allBindings.some(
+          (cm) => cm.channelId === c.id && cm.modelId === selectedModelId,
+        ),
+      )
+    : [];
 
-  // ── 默认选中：从 localStorage 恢复，否则选择第一项 ──────
+  const selectedChannel =
+    channels.find((c) => c.id === selectedChannelId) ?? null;
 
+  const channelBoundModels = selectedChannel
+    ? bindings.filter((cm) => cm.channelId === selectedChannel.id)
+    : [];
+
+  const focusModelBinding = focusModelId
+    ? (bindings.find(
+        (cm) =>
+          cm.channelId === selectedChannel?.id && cm.modelId === focusModelId,
+      ) ?? null)
+    : null;
+
+  const focusModel = focusModelBinding
+    ? (models.find((m) => m.id === focusModelBinding.modelId) ?? null)
+    : null;
+
+  const channelModel: Model | null =
+    focusModel ??
+    (channelBoundModels.length > 0
+      ? (models.find((m) => m.id === channelBoundModels[0].modelId) ?? null)
+      : null);
+
+  const channelProvider: Provider | null = channelModel
+    ? (providers.find((p) => p.id === channelModel.providerId) ?? null)
+    : null;
+
+  // ── Effects: restore selection from localStorage ──
   useEffect(() => {
     if (channels.length === 0) return;
     const currentValid =
@@ -304,44 +333,44 @@ export default function ChannelPage(): React.JSX.Element {
     setSelectedModelId(savedValid ? saved : models[0].id);
   }, [models, selectedModelId]);
 
-  // ---- 操作处理 ----
-  const handleTestChannel = async (id: string): Promise<void> => {
-    setTestingChannel(id);
-    try {
-      const result = await testChannelConnection(id);
-      const entry = {
-        success: result.success,
-        latencyMs: result.latencyMs,
-        message: result.message,
-        timestamp: new Date(),
-      };
-      setTestResults((prev) => ({ ...prev, [id]: entry }));
+  // ── Handlers ──
 
-      if (result.success) {
-        addToast("success", `连接成功 — ${result.message}`);
-      } else {
-        addToast("error", `测试失败 — ${result.message}`);
+  const handleTestChannel = useCallback(
+    async (id: string) => {
+      try {
+        const result = await testConnection.mutateAsync(id);
+        setTestResults((prev) => ({
+          ...prev,
+          [id]: {
+            success: result.success,
+            latencyMs: result.latencyMs,
+            message: result.message,
+            timestamp: new Date(),
+          },
+        }));
+        if (result.success) {
+          addToast("success", `连接成功 — ${result.message}`);
+        } else {
+          addToast("error", `测试失败 — ${result.message}`);
+        }
+      } catch (e) {
+        const msg = typeof e === "string" ? e : "Unknown error";
+        setTestResults((prev) => ({
+          ...prev,
+          [id]: {
+            success: false,
+            latencyMs: 0,
+            message: msg,
+            timestamp: new Date(),
+          },
+        }));
+        addToast("error", `测试失败 — ${msg}`);
       }
+    },
+    [testConnection, addToast],
+  );
 
-      await fetchData(false);
-    } catch (e) {
-      const msg = typeof e === "string" ? e : "Unknown error";
-      setTestResults((prev) => ({
-        ...prev,
-        [id]: {
-          success: false,
-          latencyMs: 0,
-          message: msg,
-          timestamp: new Date(),
-        },
-      }));
-      addToast("error", `测试失败 — ${msg}`);
-    } finally {
-      setTestingChannel(null);
-    }
-  };
-
-  const handleStartEditChannel = (): void => {
+  const handleStartEditChannel = useCallback(() => {
     if (!selectedChannel) return;
     setChannelEditForm({
       name: selectedChannel.name,
@@ -354,85 +383,388 @@ export default function ChannelPage(): React.JSX.Element {
       apiKeyRef: selectedChannel.apiKeyRef,
     });
     setEditingChannel(true);
-  };
+  }, [selectedChannel]);
 
-  const handleSaveChannel = async (): Promise<void> => {
+  const handleSaveChannel = useCallback(async () => {
     if (!selectedChannel) return;
     const priority =
       parseInt(channelEditForm.priority, 10) || selectedChannel.priority;
     const monthlyQuota = channelEditForm.monthlyQuota
       ? parseInt(channelEditForm.monthlyQuota, 10)
       : undefined;
-    await updateChannel({
-      id: selectedChannel.id,
-      name: channelEditForm.name.trim() || selectedChannel.name,
-      enabled: channelEditForm.enabled,
-      priority,
-      ...(monthlyQuota !== undefined && { monthlyQuota }),
-      quotaPolicy: channelEditForm.quotaPolicy,
-      apiKeyRef: channelEditForm.apiKeyRef,
+    try {
+      await updateChannel.mutateAsync({
+        id: selectedChannel.id,
+        name: channelEditForm.name.trim() || selectedChannel.name,
+        enabled: channelEditForm.enabled,
+        priority,
+        ...(monthlyQuota !== undefined && { monthlyQuota }),
+        quotaPolicy: channelEditForm.quotaPolicy,
+        apiKeyRef: channelEditForm.apiKeyRef,
+      });
+      setEditingChannel(false);
+      addToast("success", t("channels.channelUpdated") ?? "Channel updated");
+    } catch (e) {
+      addToast("error", `保存失败: ${String(e)}`);
+    }
+  }, [selectedChannel, channelEditForm, updateChannel, addToast, t]);
+
+  const handleSaveBinding = useCallback(async () => {
+    if (!selectedChannel || !focusModelBinding) return;
+    const pi = parseFloat(bindingEditForm.priceInput);
+    const po = parseFloat(bindingEditForm.priceOutput);
+    const newProtocols = JSON.stringify([
+      { protocol: bindingEditForm.protocol, path: bindingEditForm.path },
+    ]);
+    try {
+      await updateBinding.mutateAsync({
+        channelId: selectedChannel.id,
+        modelId: focusModelBinding.modelId,
+        ...(pi && { priceInput: pi }),
+        ...(po && { priceOutput: po }),
+        currency: bindingEditForm.currency,
+        protocols: newProtocols,
+        upstreamName:
+          (bindingEditForm.upstreamName || focusModel?.clientName) ?? "",
+      });
+      setEditingBinding(false);
+      addToast("success", t("channels.bindingUpdated") ?? "Binding updated");
+    } catch (e) {
+      addToast("error", `保存失败: ${String(e)}`);
+    }
+  }, [
+    selectedChannel,
+    focusModelBinding,
+    bindingEditForm,
+    focusModel,
+    updateBinding,
+    addToast,
+    t,
+  ]);
+
+  const handleBindChannel = useCallback(async () => {
+    if (!selectedModel || !bindForm.channelId) return;
+    const protocols = JSON.stringify([
+      { protocol: bindForm.protocol, path: bindForm.path },
+    ]);
+    try {
+      await createBinding.mutateAsync({
+        channelId: bindForm.channelId,
+        modelId: selectedModel.id,
+        upstreamName: bindForm.upstreamName || selectedModel.clientName,
+        priceInput: parseFloat(bindForm.priceInput) || 0,
+        priceOutput: parseFloat(bindForm.priceOutput) || 0,
+        currency: bindForm.currency,
+        protocols,
+      });
+      setShowBindForm(false);
+      addToast("success", t("channels.bindingCreated") ?? "Binding created");
+    } catch (e) {
+      addToast("error", `创建失败: ${String(e)}`);
+    }
+  }, [selectedModel, bindForm, createBinding, addToast, t]);
+
+  // ── Provider CRUD handlers ──
+  const handleOpenCreateProvider = useCallback(() => {
+    setEditingProvider(null);
+    setProviderName("");
+    setProviderDialogOpen(true);
+  }, []);
+
+  const handleOpenEditProvider = useCallback((p: Provider) => {
+    setEditingProvider(p);
+    setProviderName(p.name);
+    setProviderDialogOpen(true);
+  }, []);
+
+  const handleSaveProvider = useCallback(async () => {
+    const name = providerName.trim();
+    if (!name) return;
+    try {
+      if (editingProvider) {
+        await updateProvider.mutateAsync({ id: editingProvider.id, name });
+        addToast("success", t("channels.providerUpdated") ?? "Provider updated");
+      } else {
+        await createProvider.mutateAsync(name);
+        addToast("success", t("channels.providerCreated") ?? "Provider created");
+      }
+      setProviderDialogOpen(false);
+    } catch (e) {
+      addToast("error", `保存失败: ${String(e)}`);
+    }
+  }, [providerName, editingProvider, createProvider, updateProvider, addToast, t]);
+
+  const handleDeleteProvider = useCallback(async () => {
+    if (!deletingProvider) return;
+    try {
+      await deleteProvider.mutateAsync(deletingProvider.id);
+      addToast("success", t("channels.providerDeleted") ?? "Provider deleted");
+      setDeletingProvider(null);
+      if (selectedProviderId === deletingProvider.id) {
+        setSelectedProviderId(null);
+      }
+    } catch (e) {
+      addToast("error", `删除失败: ${String(e)}`);
+    }
+  }, [deletingProvider, deleteProvider, addToast, t, selectedProviderId]);
+
+  // ── Model CRUD handlers ──
+  const handleOpenCreateModel = useCallback(() => {
+    setModelForm({
+      providerId: selectedProviderId ?? providers[0]?.id ?? "",
+      clientName: "",
+      priceInput: "",
+      priceOutput: "",
+      currency: "CNY",
+      contextWindow: "",
     });
-    setEditingChannel(false);
-    await fetchData(false);
-  };
+    setModelDialogOpen(true);
+  }, [selectedProviderId, providers]);
 
-  // 过滤后的模型列表
-  const visibleModels = selectedProvider
-    ? models.filter((m) => m.providerId === selectedProvider)
-    : models;
+  const handleSaveNewModel = useCallback(async () => {
+    const priceInput = parseFloat(modelForm.priceInput);
+    const priceOutput = parseFloat(modelForm.priceOutput);
+    const contextWindow = parseInt(modelForm.contextWindow, 10);
+    if (!modelForm.providerId || !modelForm.clientName.trim()) return;
+    try {
+      await createModel.mutateAsync({
+        providerId: modelForm.providerId,
+        clientName: modelForm.clientName.trim(),
+        priceInput: isNaN(priceInput) ? 0 : priceInput,
+        priceOutput: isNaN(priceOutput) ? 0 : priceOutput,
+        contextWindow: isNaN(contextWindow) ? 0 : contextWindow,
+      });
+      setModelDialogOpen(false);
+      addToast("success", t("channels.modelCreated") ?? "Model created");
+    } catch (e) {
+      addToast("error", `创建失败: ${String(e)}`);
+    }
+  }, [modelForm, createModel, addToast, t]);
 
-  // 详情面板的派生数据
-  const selectedModel = models.find((m) => m.id === selectedModelId) ?? null;
-  const modelChannels = selectedModelId
-    ? channels.filter((c) =>
-        channelModels.some(
-          (cm) => cm.channelId === c.id && cm.modelId === selectedModelId,
-        ),
-      )
-    : [];
-  const selectedChannel =
-    channels.find((c) => c.id === selectedChannelId) ?? null;
-  const channelBoundModels = selectedChannel
-    ? channelModels.filter((cm) => cm.channelId === selectedChannel.id)
-    : [];
-  const focusModelBinding = focusModelId
-    ? (channelModels.find(
-        (cm) =>
-          cm.channelId === selectedChannel?.id && cm.modelId === focusModelId,
-      ) ?? null)
-    : null;
-  const focusModel = focusModelBinding
-    ? (models.find((m) => m.id === focusModelBinding.modelId) ?? null)
-    : null;
-  const channelModel: Model | null =
-    focusModel ??
-    (channelBoundModels.length > 0
-      ? (models.find((m) => m.id === channelBoundModels[0].modelId) ?? null)
-      : null);
-  const channelProvider: Provider | null = channelModel
-    ? (providers.find((p) => p.id === channelModel.providerId) ?? null)
-    : null;
+  const handleStartEditModel = useCallback(() => {
+    if (!selectedModel) return;
+    setModelEditForm({
+      clientName: selectedModel.clientName,
+      priceInput: String(selectedModel.priceInput),
+      priceOutput: String(selectedModel.priceOutput),
+      currency: selectedModel.currency,
+      contextWindow: String(selectedModel.contextWindow),
+    });
+    setEditingModel(true);
+  }, [selectedModel]);
 
-  // ── 详情面板内容 ─────────────────────────────────────────────────────────
+  const handleSaveEditModel = useCallback(async () => {
+    if (!selectedModel) return;
+    const priceInput = parseFloat(modelEditForm.priceInput);
+    const priceOutput = parseFloat(modelEditForm.priceOutput);
+    const contextWindow = parseInt(modelEditForm.contextWindow, 10);
+    try {
+      await updateModel.mutateAsync({
+        id: selectedModel.id,
+        clientName: modelEditForm.clientName.trim() || undefined,
+        priceInput: isNaN(priceInput) ? undefined : priceInput,
+        priceOutput: isNaN(priceOutput) ? undefined : priceOutput,
+        currency: modelEditForm.currency || undefined,
+        contextWindow: isNaN(contextWindow) ? undefined : contextWindow,
+      });
+      setEditingModel(false);
+      addToast("success", t("channels.modelUpdated") ?? "Model updated");
+    } catch (e) {
+      addToast("error", `保存失败: ${String(e)}`);
+    }
+  }, [selectedModel, modelEditForm, updateModel, addToast, t]);
 
-  /** 渲染模型详情面板（模型信息 + 关联渠道） */
+  const handleDeleteModel = useCallback(async () => {
+    if (!deletingModelId) return;
+    try {
+      await deleteModelMutation.mutateAsync(deletingModelId);
+      addToast("success", t("channels.modelDeleted") ?? "Model deleted");
+      setDeletingModelId(null);
+      if (selectedModelId === deletingModelId) {
+        setSelectedModelId(null);
+      }
+    } catch (e) {
+      addToast("error", `删除失败: ${String(e)}`);
+    }
+  }, [deletingModelId, deleteModelMutation, addToast, t, selectedModelId]);
+
+  // ── Render helpers ──
+
+  /** Compact key-value row for detail panels. */
+  function DetailItem({
+    label,
+    children,
+  }: {
+    label: string;
+    children: React.ReactNode;
+  }): React.JSX.Element {
+    return (
+      <div className="flex items-start justify-between gap-4">
+        <span className="text-xs text-muted-foreground shrink-0">{label}</span>
+        <span className="text-xs text-foreground text-right">{children}</span>
+      </div>
+    );
+  }
+
+  /** Inline form field wrapper. */
+  function Field({
+    label,
+    children,
+  }: {
+    label: string;
+    children: React.ReactNode;
+  }): React.JSX.Element {
+    return (
+      <label className="flex flex-col gap-1">
+        <span className="text-xs font-medium text-muted-foreground">
+          {label}
+        </span>
+        {children}
+      </label>
+    );
+  }
+
+  // ── Render: Model Detail Panel ──
+
   function renderModelDetail(): React.JSX.Element | null {
     if (!selectedModel) return null;
     const provider = providers.find((p) => p.id === selectedModel.providerId);
 
+    if (editingModel) {
+      return (
+        <div className="p-4 space-y-4">
+          <div className="flex items-center justify-between">
+            <h3 className="text-base font-semibold">
+              {t("channels.editModel") ?? "Edit Model"}
+            </h3>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setEditingModel(false)}
+            >
+              {t("common.cancel")}
+            </Button>
+          </div>
+          <div className="space-y-3">
+            <Field label={t("channels.clientName") ?? "Client Name"}>
+              <Input
+                value={modelEditForm.clientName}
+                onChange={(e) =>
+                  setModelEditForm((f) => ({ ...f, clientName: e.target.value }))
+                }
+              />
+            </Field>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label={t("channels.inputPrice") ?? "Input $/M"}>
+                <Input
+                  type="number"
+                  step="any"
+                  value={modelEditForm.priceInput}
+                  onChange={(e) =>
+                    setModelEditForm((f) => ({
+                      ...f,
+                      priceInput: e.target.value,
+                    }))
+                  }
+                />
+              </Field>
+              <Field label={t("channels.outputPrice") ?? "Output $/M"}>
+                <Input
+                  type="number"
+                  step="any"
+                  value={modelEditForm.priceOutput}
+                  onChange={(e) =>
+                    setModelEditForm((f) => ({
+                      ...f,
+                      priceOutput: e.target.value,
+                    }))
+                  }
+                />
+              </Field>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label={t("channels.currency") ?? "Currency"}>
+                <Select
+                  value={modelEditForm.currency}
+                  onValueChange={(v) =>
+                    setModelEditForm((f) => ({ ...f, currency: v }))
+                  }
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="CNY">CNY</SelectItem>
+                    <SelectItem value="USD">USD</SelectItem>
+                  </SelectContent>
+                </Select>
+              </Field>
+              <Field label={t("channels.contextWindow") ?? "Context"}>
+                <Input
+                  type="number"
+                  value={modelEditForm.contextWindow}
+                  onChange={(e) =>
+                    setModelEditForm((f) => ({
+                      ...f,
+                      contextWindow: e.target.value,
+                    }))
+                  }
+                />
+              </Field>
+            </div>
+          </div>
+          <div className="flex justify-end gap-2 pt-2 border-t border-border">
+            <Button variant="outline" onClick={() => setEditingModel(false)}>
+              {t("common.cancel")}
+            </Button>
+            <Button onClick={handleSaveEditModel} disabled={updateModel.isPending}>
+              {updateModel.isPending ? (
+                <Spinner className="h-4 w-4" />
+              ) : (
+                <Save className="h-3.5 w-3.5" />
+              )}
+              {t("common.save")}
+            </Button>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div className="p-4 space-y-4">
-        {/* 模型信息 */}
-        <div>
-          <h3 className="text-base font-semibold">
-            {selectedModel.clientName}
-          </h3>
-          <p className="text-xs text-slate-400">
-            {provider?.name ?? "Unknown"} &middot; {t("channels.contextWindow")}
-            : {formatContext(selectedModel.contextWindow)}
-          </p>
+        {/* Header with actions */}
+        <div className="flex items-center justify-between">
+          <div>
+            <h3 className="text-base font-semibold">
+              {selectedModel.clientName}
+            </h3>
+            <p className="text-xs text-muted-foreground">
+              {provider?.name ?? "Unknown"} &middot;{" "}
+              {t("channels.contextWindow")}: {formatContext(selectedModel.contextWindow)}
+            </p>
+          </div>
+          <div className="flex items-center gap-1">
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              onClick={handleStartEditModel}
+              title={t("common.edit") ?? "Edit"}
+            >
+              <Edit2 className="h-3.5 w-3.5" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              onClick={() => setDeletingModelId(selectedModel.id)}
+              title={t("common.delete") ?? "Delete"}
+              className="text-destructive hover:text-destructive"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </Button>
+          </div>
         </div>
 
+        {/* Pricing / info */}
         <div className="grid grid-cols-2 gap-3">
           <DetailItem label={t("channels.inputPrice") ?? "Input $/M"}>
             {selectedModel.currency === "CNY" ? "¥" : "$"}
@@ -450,20 +782,21 @@ export default function ChannelPage(): React.JSX.Element {
           </DetailItem>
         </div>
 
-        {/* 该模型的关联渠道 */}
+        {/* Bound channels */}
         <div>
           <div className="flex items-center justify-between mb-2">
-            <p className="text-xs font-medium text-slate-400">
-              {t("channels.modelChannels") ?? "Channels"} (
-              {modelChannels.length})
+            <p className="text-xs font-medium text-muted-foreground">
+              {t("channels.modelChannels") ?? "Channels"} ({modelChannels.length})
             </p>
-            <button
+            <Button
+              variant="ghost"
+              size="icon-xs"
               onClick={() => {
                 setShowBindForm(!showBindForm);
                 if (!showBindForm) {
                   const ch = channels.find(
                     (c) =>
-                      !channelModels.some(
+                      !allBindings.some(
                         (cm) =>
                           cm.channelId === c.id &&
                           cm.modelId === selectedModel.id,
@@ -480,27 +813,29 @@ export default function ChannelPage(): React.JSX.Element {
                   });
                 }
               }}
-              className="rounded p-1 text-slate-500 hover:bg-slate-800 hover:text-brand-400 text-lg leading-none"
             >
-              +
-            </button>
+              <Plus className="h-4 w-4" />
+            </Button>
           </div>
+
           {showBindForm && (
-            <div className="mb-3 rounded-lg border border-brand-500/30 bg-brand-600/5 p-3 space-y-2">
+            <div className="mb-3 rounded-lg border border-primary/30 bg-primary/5 p-3 space-y-2">
               <Field label="Channel">
-                <select
-                  className={selectClass}
+                <Select
                   value={bindForm.channelId}
-                  onChange={(e) => {
-                    const c = channels.find((ch) => ch.id === e.target.value);
+                  onValueChange={(v) => {
+                    const c = channels.find((ch) => ch.id === v);
                     setBindForm((f) => ({
                       ...f,
-                      channelId: e.target.value,
+                      channelId: v,
                       protocol: c
                         ? (() => {
                             try {
-                              const arr = JSON.parse(c.protocols || "[]");
-                              return arr[0]?.protocol ?? "OpenaiChat";
+                              const arr = JSON.parse(c.protocols || "[]") as {
+                                protocol: string;
+                                path: string;
+                              }[];
+                              return (arr[0]?.protocol as Protocol) ?? "OpenaiChat";
                             } catch {
                               return "OpenaiChat" as Protocol;
                             }
@@ -509,7 +844,10 @@ export default function ChannelPage(): React.JSX.Element {
                       path: c
                         ? (() => {
                             try {
-                              const arr = JSON.parse(c.protocols || "[]");
+                              const arr = JSON.parse(c.protocols || "[]") as {
+                                protocol: string;
+                                path: string;
+                              }[];
                               return arr[0]?.path ?? "";
                             } catch {
                               return "";
@@ -519,26 +857,29 @@ export default function ChannelPage(): React.JSX.Element {
                     }));
                   }}
                 >
-                  <option value="">--</option>
-                  {channels
-                    .filter(
-                      (c) =>
-                        !channelModels.some(
-                          (cm) =>
-                            cm.channelId === c.id &&
-                            cm.modelId === selectedModel.id,
-                        ),
-                    )
-                    .map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                </select>
+                  <SelectTrigger className="w-full">
+                    <SelectValue placeholder="--" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {channels
+                      .filter(
+                        (c) =>
+                          !allBindings.some(
+                            (cm) =>
+                              cm.channelId === c.id &&
+                              cm.modelId === selectedModel.id,
+                          ),
+                      )
+                      .map((c) => (
+                        <SelectItem key={c.id} value={c.id}>
+                          {c.name}
+                        </SelectItem>
+                      ))}
+                  </SelectContent>
+                </Select>
               </Field>
               <Field label="Upstream">
-                <input
-                  className={inputClass}
+                <Input
                   value={bindForm.upstreamName}
                   onChange={(e) =>
                     setBindForm((f) => ({ ...f, upstreamName: e.target.value }))
@@ -547,8 +888,7 @@ export default function ChannelPage(): React.JSX.Element {
               </Field>
               <div className="grid grid-cols-3 gap-2">
                 <Field label="Input $/M">
-                  <input
-                    className={inputClass}
+                  <Input
                     type="number"
                     step="any"
                     value={bindForm.priceInput}
@@ -558,8 +898,7 @@ export default function ChannelPage(): React.JSX.Element {
                   />
                 </Field>
                 <Field label="Output $/M">
-                  <input
-                    className={inputClass}
+                  <Input
                     type="number"
                     step="any"
                     value={bindForm.priceOutput}
@@ -572,37 +911,46 @@ export default function ChannelPage(): React.JSX.Element {
                   />
                 </Field>
                 <Field label="Currency">
-                  <select
-                    className={selectClass}
+                  <Select
                     value={bindForm.currency}
-                    onChange={(e) =>
-                      setBindForm((f) => ({ ...f, currency: e.target.value }))
+                    onValueChange={(v) =>
+                      setBindForm((f) => ({ ...f, currency: v }))
                     }
                   >
-                    <option value="CNY">CNY</option>
-                    <option value="USD">USD</option>
-                  </select>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="CNY">CNY</SelectItem>
+                      <SelectItem value="USD">USD</SelectItem>
+                    </SelectContent>
+                  </Select>
                 </Field>
               </div>
               <div className="flex justify-end gap-2">
-                <button
+                <Button
+                  variant="outline"
+                  size="sm"
                   onClick={() => setShowBindForm(false)}
-                  className="rounded-lg border border-slate-700 px-3 py-1.5 text-sm text-slate-400 hover:text-slate-200"
                 >
                   {t("common.cancel")}
-                </button>
-                <button
+                </Button>
+                <Button
+                  size="sm"
                   onClick={handleBindChannel}
-                  disabled={!bindForm.channelId}
-                  className="rounded-lg bg-brand-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-40"
+                  disabled={!bindForm.channelId || createBinding.isPending}
                 >
+                  {createBinding.isPending ? (
+                    <Spinner className="h-3.5 w-3.5" />
+                  ) : null}
                   {t("common.create")}
-                </button>
+                </Button>
               </div>
             </div>
           )}
+
           {modelChannels.length === 0 ? (
-            <div className="rounded-lg border border-slate-800 bg-slate-900/60 px-4 py-6 text-center text-sm text-slate-500">
+            <div className="rounded-lg border border-border bg-muted/30 px-4 py-6 text-center text-sm text-muted-foreground">
               {t("channels.noChannelsForModel") ?? "No channels configured"}
             </div>
           ) : (
@@ -627,10 +975,10 @@ export default function ChannelPage(): React.JSX.Element {
                       setSelectedChannelId(ch.id);
                       setFocusModelId(selectedModel?.id ?? null);
                     }}
-                    className={`w-full rounded-lg border px-3 py-2.5 text-left transition-colors hover:bg-slate-800/40 ${
+                    className={`w-full rounded-lg border px-3 py-2.5 text-left transition-colors hover:bg-accent/40 ${
                       selectedChannelId === ch.id
-                        ? "border-brand-500/50 bg-brand-600/10"
-                        : "border-slate-800 bg-slate-900/50"
+                        ? "border-primary/50 bg-primary/10"
+                        : "border-border bg-muted/30"
                     }`}
                   >
                     <div className="flex items-center justify-between">
@@ -650,21 +998,20 @@ export default function ChannelPage(): React.JSX.Element {
                         )}
                         {deletingBindingId === ch.id ? (
                           <span className="flex items-center gap-1">
-                            <span className="text-[10px] text-red-400">
+                            <span className="text-[10px] text-destructive">
                               {t("common.delete")}?
                             </span>
                             <span
                               onClick={(e) => {
                                 e.stopPropagation();
-                                void deleteChannelModel(
-                                  ch.id,
-                                  selectedModel!.id,
-                                ).then(() => {
-                                  setDeletingBindingId(null);
-                                  void fetchData(false);
-                                });
+                                void deleteBinding
+                                  .mutateAsync({
+                                    channelId: ch.id,
+                                    modelId: selectedModel!.id,
+                                  })
+                                  .then(() => setDeletingBindingId(null));
                               }}
-                              className="cursor-pointer text-red-400 text-xs font-bold"
+                              className="cursor-pointer text-destructive text-xs font-bold"
                             >
                               &#10003;
                             </span>
@@ -673,7 +1020,7 @@ export default function ChannelPage(): React.JSX.Element {
                                 e.stopPropagation();
                                 setDeletingBindingId(null);
                               }}
-                              className="cursor-pointer text-slate-500 text-xs"
+                              className="cursor-pointer text-muted-foreground text-xs"
                             >
                               &#10007;
                             </span>
@@ -684,15 +1031,15 @@ export default function ChannelPage(): React.JSX.Element {
                               e.stopPropagation();
                               setDeletingBindingId(ch.id);
                             }}
-                            className="cursor-pointer rounded p-0.5 text-slate-500 hover:text-red-400 text-xs leading-none"
+                            className="cursor-pointer rounded p-0.5 text-muted-foreground hover:text-destructive text-xs leading-none"
                           >
                             &times;
                           </span>
                         )}
-                        <ChevronRight className="h-3.5 w-3.5 text-slate-600" />
+                        <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" />
                       </div>
                     </div>
-                    <div className="mt-0.5 flex items-center gap-2 text-xs text-slate-500">
+                    <div className="mt-0.5 flex items-center gap-2 text-xs text-muted-foreground">
                       <span>{tProtocol(ch.protocol, t)}</span>
                       <span>&middot;</span>
                       <span>P{ch.priority}</span>
@@ -708,52 +1055,17 @@ export default function ChannelPage(): React.JSX.Element {
     );
   }
 
-  const handleSaveBinding = async (): Promise<void> => {
-    if (!selectedChannel || !focusModelBinding) return;
-    const pi = parseFloat(bindingEditForm.priceInput);
-    const po = parseFloat(bindingEditForm.priceOutput);
-    const newProtocols = JSON.stringify([
-      { protocol: bindingEditForm.protocol, path: bindingEditForm.path },
-    ]);
-    await updateChannelModel({
-      channelId: selectedChannel.id,
-      modelId: focusModelBinding.modelId,
-      ...(pi && { priceInput: pi }),
-      ...(po && { priceOutput: po }),
-      currency: bindingEditForm.currency,
-      protocols: newProtocols,
-      upstreamName:
-        (bindingEditForm.upstreamName || focusModel?.clientName) ?? "",
-    });
-    setEditingBinding(false);
-    await fetchData(false);
-  };
+  // ── Render: Binding Detail (model tab, channel selected) ──
 
-  const handleBindChannel = async (): Promise<void> => {
-    if (!selectedModel || !bindForm.channelId) return;
-    const protocols = JSON.stringify([
-      { protocol: bindForm.protocol, path: bindForm.path },
-    ]);
-    await createChannelModel({
-      channelId: bindForm.channelId,
-      modelId: selectedModel.id,
-      upstreamName: bindForm.upstreamName || selectedModel.clientName,
-      priceInput: parseFloat(bindForm.priceInput) || 0,
-      priceOutput: parseFloat(bindForm.priceOutput) || 0,
-      currency: bindForm.currency,
-      protocols,
-    });
-    setShowBindForm(false);
-    await fetchData(false);
-  };
-
-  /** 渲染渠道-模型绑定详情（独立于渠道详情，从模型标签页进入） */
   function renderBindingDetail(): React.JSX.Element | null {
     if (!selectedChannel || !focusModelBinding || !focusModel) return null;
 
     const protocols: { protocol: string; path: string }[] = (() => {
       try {
-        return JSON.parse(focusModelBinding.protocols || "[]");
+        return JSON.parse(focusModelBinding.protocols || "[]") as {
+          protocol: string;
+          path: string;
+        }[];
       } catch {
         return [];
       }
@@ -762,10 +1074,12 @@ export default function ChannelPage(): React.JSX.Element {
     return (
       <div className="p-4 space-y-4">
         <div className="flex items-center justify-between">
-          <p className="text-xs text-slate-500 uppercase tracking-wider">
+          <p className="text-xs text-muted-foreground uppercase tracking-wider">
             {t("channels.bindingDetail") ?? "Channel-Model Binding"}
           </p>
-          <button
+          <Button
+            variant="ghost"
+            size="icon-xs"
             onClick={() => {
               const p = (() => {
                 try {
@@ -797,20 +1111,19 @@ export default function ChannelPage(): React.JSX.Element {
               });
               setEditingBinding(!editingBinding);
             }}
-            className="rounded-lg border border-slate-700 p-1.5 text-slate-500 hover:bg-slate-800 hover:text-brand-400"
           >
             {editingBinding ? (
               <Save className="h-3.5 w-3.5" />
             ) : (
               <Edit2 className="h-3.5 w-3.5" />
             )}
-          </button>
+          </Button>
         </div>
+
         {editingBinding && (
-          <div className="space-y-3 rounded-lg border border-brand-500/30 bg-brand-600/5 p-3">
+          <div className="space-y-3 rounded-lg border border-primary/30 bg-primary/5 p-3">
             <Field label={t("channels.upstreamName")}>
-              <input
-                className={inputClass}
+              <Input
                 value={bindingEditForm.upstreamName}
                 onChange={(e) =>
                   setBindingEditForm((f) => ({
@@ -822,8 +1135,7 @@ export default function ChannelPage(): React.JSX.Element {
               />
             </Field>
             <Field label={t("channels.inputPrice") ?? "Input $/M"}>
-              <input
-                className={inputClass}
+              <Input
                 type="number"
                 step="any"
                 value={bindingEditForm.priceInput}
@@ -836,8 +1148,7 @@ export default function ChannelPage(): React.JSX.Element {
               />
             </Field>
             <Field label={t("channels.outputPrice") ?? "Output $/M"}>
-              <input
-                className={inputClass}
+              <Input
                 type="number"
                 step="any"
                 value={bindingEditForm.priceOutput}
@@ -850,37 +1161,40 @@ export default function ChannelPage(): React.JSX.Element {
               />
             </Field>
             <Field label={t("channels.currency") ?? "Currency"}>
-              <select
-                className={selectClass}
+              <Select
                 value={bindingEditForm.currency}
-                onChange={(e) =>
-                  setBindingEditForm((f) => ({
-                    ...f,
-                    currency: e.target.value,
-                  }))
+                onValueChange={(v) =>
+                  setBindingEditForm((f) => ({ ...f, currency: v }))
                 }
               >
-                <option value="USD">USD</option>
-                <option value="CNY">CNY</option>
-              </select>
+                <SelectTrigger className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="USD">USD</SelectItem>
+                  <SelectItem value="CNY">CNY</SelectItem>
+                </SelectContent>
+              </Select>
             </Field>
             <Field label={t("channels.protocolLabel")}>
               {(() => {
                 const chProts: { protocol: Protocol; path: string }[] = (() => {
                   try {
-                    return JSON.parse(selectedChannel.protocols || "[]");
+                    return JSON.parse(selectedChannel.protocols || "[]") as {
+                      protocol: Protocol;
+                      path: string;
+                    }[];
                   } catch {
                     return [];
                   }
                 })();
                 if (chProts.length === 0)
-                  return <input className={inputClass} readOnly value="--" />;
+                  return <Input readOnly value="--" />;
                 return (
-                  <select
-                    className={selectClass}
+                  <Select
                     value={bindingEditForm.protocol}
-                    onChange={(e) => {
-                      const proto = e.target.value as Protocol;
+                    onValueChange={(v) => {
+                      const proto = v as Protocol;
                       const match = chProts.find((p) => p.protocol === proto);
                       setBindingEditForm((f) => ({
                         ...f,
@@ -889,83 +1203,85 @@ export default function ChannelPage(): React.JSX.Element {
                       }));
                     }}
                   >
-                    {chProts.map((p, i) => (
-                      <option key={i} value={p.protocol}>
-                        {tProtocol(p.protocol, t)} ({p.path})
-                      </option>
-                    ))}
-                  </select>
+                    <SelectTrigger className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {chProts.map((p, i) => (
+                        <SelectItem key={i} value={p.protocol}>
+                          {tProtocol(p.protocol, t)} ({p.path})
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 );
               })()}
             </Field>
             <div className="flex justify-end gap-2">
-              <button
+              <Button
+                variant="outline"
+                size="sm"
                 onClick={() => setEditingBinding(false)}
-                className="rounded-lg border border-slate-700 px-3 py-1.5 text-sm text-slate-400 hover:text-slate-200"
               >
                 {t("common.cancel")}
-              </button>
-              <button
-                onClick={handleSaveBinding}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-brand-700"
-              >
+              </Button>
+              <Button size="sm" onClick={handleSaveBinding} disabled={updateBinding.isPending}>
                 <Save className="h-3.5 w-3.5" />
                 {t("common.save")}
-              </button>
+              </Button>
             </div>
           </div>
         )}
-        {/* 模型信息 */}
+
+        {/* Model info */}
         <div>
           <h3 className="text-base font-semibold">{focusModel.clientName}</h3>
           {focusModelBinding.upstreamName && (
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="text-xs text-muted-foreground mt-0.5">
               {t("channels.upstream")}: {focusModelBinding.upstreamName}
             </p>
           )}
         </div>
 
-        {/* 渠道链接 */}
-        <div className="rounded-lg border border-slate-800 bg-slate-900/80 p-3">
+        {/* Channel link */}
+        <div className="rounded-lg border border-border bg-muted/50 p-3">
           <div className="flex items-center justify-between">
-            <span className="text-xs text-slate-400">
+            <span className="text-xs text-muted-foreground">
               {t("channels.channels")}
             </span>
-            <span className="text-sm text-slate-200">
-              {selectedChannel.name}
-            </span>
+            <span className="text-sm">{selectedChannel.name}</span>
           </div>
         </div>
 
-        {/* 协议信息 */}
+        {/* Protocol info */}
         <div>
-          <p className="mb-1 text-xs font-medium text-slate-400">
+          <p className="mb-1 text-xs font-medium text-muted-foreground">
             {t("channels.connection")}
           </p>
-          <div className="rounded-lg border border-slate-800 bg-slate-900/80 p-3 space-y-1">
+          <div className="rounded-lg border border-border bg-muted/50 p-3 space-y-1">
             <div className="flex items-center justify-between text-xs">
-              <span className="text-slate-500">
+              <span className="text-muted-foreground">
                 {protocols[0] ? tProtocol(protocols[0].protocol, t) : "--"}
               </span>
-              <span className="font-mono text-slate-300">
+              <span className="font-mono">
                 {protocols[0]?.path ?? "--"}
               </span>
             </div>
-            <div className="flex items-center justify-between text-xs pt-1 border-t border-slate-800">
-              <span className="text-slate-500">Base URL</span>
-              <span className="font-mono text-slate-300 truncate max-w-[200px]">
+            <div className="flex items-center justify-between text-xs pt-1 border-t border-border">
+              <span className="text-muted-foreground">Base URL</span>
+              <span className="font-mono truncate max-w-[200px]">
                 {selectedChannel.baseUrl}
               </span>
             </div>
           </div>
         </div>
 
-        {/* 定价信息 */}
+        {/* Pricing info */}
         <div>
-          <p className="mb-1 text-xs font-medium text-slate-400">
+          <p className="mb-1 text-xs font-medium text-muted-foreground">
             {t("cost.costColumn") ?? "Pricing"}
           </p>
-          <div className="rounded-lg border border-slate-800 bg-slate-900/80 p-3 space-y-2">
+          <div className="rounded-lg border border-border bg-muted/50 p-3 space-y-2">
             <DetailItem label={t("channels.inputPrice") ?? "Input $/M"}>
               {focusModelBinding.currency === "CNY" ? "¥" : "$"}
               {Number(focusModelBinding.priceInput).toFixed(2)}
@@ -983,34 +1299,35 @@ export default function ChannelPage(): React.JSX.Element {
     );
   }
 
-  /** 渲染渠道详情面板（完整配置） */
+  // ── Render: Channel Detail Panel ──
+
   function renderChannelDetail(): React.JSX.Element | null {
     if (!selectedChannel) return null;
 
     if (editingChannel) {
       return (
         <div className="p-4 space-y-4">
-          {/* 编辑模式标题 */}
           <div className="flex items-center justify-between">
             <div>
               <h3 className="text-base font-semibold">
                 {t("channels.editChannel") ?? "Edit Channel"}
               </h3>
-              <p className="text-xs text-slate-400">{selectedChannel.name}</p>
+              <p className="text-xs text-muted-foreground">
+                {selectedChannel.name}
+              </p>
             </div>
-            <button
+            <Button
+              variant="outline"
+              size="sm"
               onClick={() => setEditingChannel(false)}
-              className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-400 transition-colors hover:text-slate-200"
             >
               {t("common.cancel")}
-            </button>
+            </Button>
           </div>
 
-          {/* 可编辑字段 */}
           <div className="space-y-3">
             <Field label={t("channels.formName")}>
-              <input
-                className={inputClass}
+              <Input
                 value={channelEditForm.name}
                 onChange={(e) =>
                   setChannelEditForm((f) => ({ ...f, name: e.target.value }))
@@ -1018,8 +1335,7 @@ export default function ChannelPage(): React.JSX.Element {
               />
             </Field>
             <Field label={t("channels.apiKeyRef")}>
-              <input
-                className={inputClass}
+              <Input
                 value={channelEditForm.apiKeyRef}
                 onChange={(e) =>
                   setChannelEditForm((f) => ({
@@ -1032,8 +1348,7 @@ export default function ChannelPage(): React.JSX.Element {
             </Field>
             <div className="grid grid-cols-2 gap-3">
               <Field label={t("channels.priority")}>
-                <input
-                  className={inputClass}
+                <Input
                   type="number"
                   min={1}
                   value={channelEditForm.priority}
@@ -1046,8 +1361,7 @@ export default function ChannelPage(): React.JSX.Element {
                 />
               </Field>
               <Field label={t("channels.monthlyQuota")}>
-                <input
-                  className={inputClass}
+                <Input
                   type="number"
                   min={0}
                   placeholder={t("channels.unlimited")}
@@ -1063,81 +1377,90 @@ export default function ChannelPage(): React.JSX.Element {
             </div>
             <div className="grid grid-cols-2 gap-3">
               <Field label={t("channels.enabled")}>
-                <select
-                  className={selectClass}
+                <Select
                   value={String(channelEditForm.enabled)}
-                  onChange={(e) =>
+                  onValueChange={(v) =>
                     setChannelEditForm((f) => ({
                       ...f,
-                      enabled: e.target.value === "true",
+                      enabled: v === "true",
                     }))
                   }
                 >
-                  <option value="true">{t("channels.yes")}</option>
-                  <option value="false">{t("channels.no")}</option>
-                </select>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="true">{t("channels.yes")}</SelectItem>
+                    <SelectItem value="false">{t("channels.no")}</SelectItem>
+                  </SelectContent>
+                </Select>
               </Field>
               <Field label={t("channels.quotaPolicy")}>
-                <select
-                  className={selectClass}
+                <Select
                   value={channelEditForm.quotaPolicy}
-                  onChange={(e) =>
+                  onValueChange={(v) =>
                     setChannelEditForm((f) => ({
                       ...f,
-                      quotaPolicy: e.target.value as QuotaPolicy,
+                      quotaPolicy: v as QuotaPolicy,
                     }))
                   }
                 >
-                  <option value="FallbackToMetered">FallbackToMetered</option>
-                  <option value="Block">Block</option>
-                </select>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="FallbackToMetered">
+                      FallbackToMetered
+                    </SelectItem>
+                    <SelectItem value="Block">Block</SelectItem>
+                  </SelectContent>
+                </Select>
               </Field>
             </div>
           </div>
 
-          {/* 只读信息 */}
-          <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-3 space-y-2">
+          {/* Read-only info */}
+          <div className="rounded-lg border border-border bg-muted/30 p-3 space-y-2">
             <div className="text-xs">
-              <span className="text-slate-500">{t("channels.baseUrl")}: </span>
-              <span className="font-mono text-slate-300 break-all">
+              <span className="text-muted-foreground">
+                {t("channels.baseUrl")}:{" "}
+              </span>
+              <span className="font-mono break-all">
                 {selectedChannel.baseUrl || t("channels.none")}
               </span>
             </div>
             <div className="grid grid-cols-2 gap-2 text-xs">
               <div>
-                <span className="text-slate-500">
+                <span className="text-muted-foreground">
                   {t("channels.protocolLabel")}:{" "}
                 </span>
-                <span className="text-slate-300">
-                  {tProtocol(selectedChannel.protocol, t)}
-                </span>
+                <span>{tProtocol(selectedChannel.protocol, t)}</span>
               </div>
               <div>
-                <span className="text-slate-500">
+                <span className="text-muted-foreground">
                   {t("channels.billingLabel")}:{" "}
                 </span>
-                <span className="text-slate-300">
-                  {tBilling(selectedChannel.billingType, t)}
-                </span>
+                <span>{tBilling(selectedChannel.billingType, t)}</span>
               </div>
             </div>
           </div>
 
-          {/* 保存按钮 */}
-          <div className="flex justify-end gap-2 pt-2 border-t border-slate-800">
-            <button
+          <div className="flex justify-end gap-2 pt-2 border-t border-border">
+            <Button
+              variant="outline"
+              size="sm"
               onClick={() => setEditingChannel(false)}
-              className="rounded-lg border border-slate-700 px-4 py-1.5 text-sm text-slate-400 transition-colors hover:text-slate-200"
             >
               {t("common.cancel")}
-            </button>
-            <button
+            </Button>
+            <Button
+              size="sm"
               onClick={handleSaveChannel}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-4 py-1.5 text-sm font-medium text-white transition-colors hover:bg-brand-700"
+              disabled={updateChannel.isPending}
             >
               <Save className="h-3.5 w-3.5" />
               {t("common.save")}
-            </button>
+            </Button>
           </div>
         </div>
       );
@@ -1145,29 +1468,25 @@ export default function ChannelPage(): React.JSX.Element {
 
     return (
       <div className="p-4 space-y-4">
-        {/* 标题栏 */}
+        {/* Header */}
         <div className="flex items-center justify-between">
           <div>
             <h3 className="text-base font-semibold">{selectedChannel.name}</h3>
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-muted-foreground">
               {channelProvider?.name ??
                 channelModel?.providerId ??
                 t("channels.unknown")}{" "}
               /{" "}
               {channelModel?.clientName ??
-                t("channels.unknown") ??
                 t("channels.unknown")}
             </p>
           </div>
-          <button
-            onClick={handleStartEditChannel}
-            className="rounded-lg border border-slate-700 p-1.5 text-slate-500 transition-colors hover:bg-slate-800 hover:text-brand-400"
-          >
+          <Button variant="ghost" size="icon-xs" onClick={handleStartEditChannel}>
             <Edit2 className="h-3.5 w-3.5" />
-          </button>
+          </Button>
         </div>
 
-        {/* 健康状态 */}
+        {/* Health status */}
         <div className="flex items-center gap-2">
           {selectedChannel.healthStatus === "Healthy" && (
             <Wifi className="h-4 w-4 text-emerald-400" />
@@ -1181,24 +1500,24 @@ export default function ChannelPage(): React.JSX.Element {
           {selectedChannel.healthStatus === "Unavailable" && (
             <Wifi className="h-4 w-4 text-red-400" />
           )}
-          <span className="text-sm font-medium">
+          <Badge variant={healthBadgeVariant(selectedChannel.healthStatus)}>
             {tHealth(selectedChannel.healthStatus, t)}
-          </span>
+          </Badge>
           {selectedChannel.consecutiveFailures > 0 && (
-            <span className="text-xs text-red-400">
+            <span className="text-xs text-destructive">
               ({selectedChannel.consecutiveFailures} {t("channels.failures")})
             </span>
           )}
         </div>
 
-        {/* 连接详情 */}
+        {/* Connection details */}
         <div>
-          <p className="mb-1 text-xs font-medium text-slate-400">
+          <p className="mb-1 text-xs font-medium text-muted-foreground">
             {t("channels.connection")}
           </p>
-          <div className="rounded-lg border border-slate-800 bg-slate-900/80 p-3 space-y-2">
+          <div className="rounded-lg border border-border bg-muted/50 p-3 space-y-2">
             <DetailItem label={t("channels.baseUrl")}>
-              <span className="font-mono text-xs text-slate-300 break-all">
+              <span className="font-mono text-xs break-all">
                 {selectedChannel.baseUrl || t("channels.none")}
               </span>
             </DetailItem>
@@ -1206,16 +1525,18 @@ export default function ChannelPage(): React.JSX.Element {
               <span className="flex items-center gap-1 flex-wrap justify-end">
                 {(() => {
                   try {
-                    const protocols: { protocol: string; path: string }[] =
+                    const prots: { protocol: string; path: string }[] =
                       JSON.parse(selectedChannel.protocols || "[]");
-                    return protocols.map((p, i) => (
+                    return prots.map((p, i) => (
                       <span
                         key={i}
-                        className="inline-flex items-center rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-mono text-slate-300"
+                        className="inline-flex items-center rounded bg-muted px-1.5 py-0.5 text-[10px] font-mono"
                       >
                         {tProtocol(p.protocol, t)}
                         {p.path && (
-                          <span className="ml-1 text-slate-500">{p.path}</span>
+                          <span className="ml-1 text-muted-foreground">
+                            {p.path}
+                          </span>
                         )}
                       </span>
                     ));
@@ -1234,13 +1555,13 @@ export default function ChannelPage(): React.JSX.Element {
           </div>
         </div>
 
-        {/* 关联模型 */}
+        {/* Bound models */}
         {channelBoundModels.length > 0 && (
           <div>
-            <p className="mb-1 text-xs font-medium text-slate-400">
+            <p className="mb-1 text-xs font-medium text-muted-foreground">
               {t("channels.models")} ({channelBoundModels.length})
             </p>
-            <div className="rounded-lg border border-slate-800 bg-slate-900/80 divide-y divide-slate-800/50">
+            <div className="rounded-lg border border-border bg-muted/50 divide-y divide-border">
               {channelBoundModels.map((cm) => {
                 const m = models.find((mod) => mod.id === cm.modelId);
                 return (
@@ -1249,10 +1570,10 @@ export default function ChannelPage(): React.JSX.Element {
                     className="px-3 py-2 flex items-center justify-between"
                   >
                     <div>
-                      <p className="text-sm font-medium text-slate-200">
+                      <p className="text-sm font-medium">
                         {m?.clientName ?? t("channels.unknown")}
                       </p>
-                      <p className="text-xs text-slate-500">
+                      <p className="text-xs text-muted-foreground">
                         {cm.currency === "CNY" ? "¥" : "$"}
                         {Number(cm.priceInput).toFixed(2)}/M in &middot;{" "}
                         {cm.currency === "CNY" ? "¥" : "$"}
@@ -1266,12 +1587,12 @@ export default function ChannelPage(): React.JSX.Element {
           </div>
         )}
 
-        {/* 配额信息 */}
+        {/* Quota info */}
         <div>
-          <p className="mb-1 text-xs font-medium text-slate-400">
+          <p className="mb-1 text-xs font-medium text-muted-foreground">
             {t("channels.quota")}
           </p>
-          <div className="rounded-lg border border-slate-800 bg-slate-900/80 p-3 space-y-2">
+          <div className="rounded-lg border border-border bg-muted/50 p-3 space-y-2">
             <DetailItem label={t("channels.monthlyQuota")}>
               {selectedChannel.monthlyQuota
                 ? selectedChannel.monthlyQuota.toLocaleString()
@@ -1283,17 +1604,19 @@ export default function ChannelPage(): React.JSX.Element {
           </div>
         </div>
 
-        {/* 状态与元数据 */}
+        {/* Status & metadata */}
         <div>
-          <p className="mb-1 text-xs font-medium text-slate-400">
+          <p className="mb-1 text-xs font-medium text-muted-foreground">
             {t("channels.statusLabel")}
           </p>
-          <div className="rounded-lg border border-slate-800 bg-slate-900/80 p-3 space-y-2">
+          <div className="rounded-lg border border-border bg-muted/50 p-3 space-y-2">
             <DetailItem label={t("channels.enabled")}>
-              {selectedChannel.enabled ? t("channels.yes") : t("channels.no")}
+              {selectedChannel.enabled
+                ? t("channels.yes")
+                : t("channels.no")}
             </DetailItem>
             <DetailItem label={t("channels.apiKeyRef")}>
-              <span className="font-mono text-xs text-slate-500">
+              <span className="font-mono text-xs text-muted-foreground">
                 {selectedChannel.apiKeyRef || t("channels.none")}
               </span>
             </DetailItem>
@@ -1306,23 +1629,26 @@ export default function ChannelPage(): React.JSX.Element {
               </DetailItem>
             )}
             <DetailItem label={t("channels.created")}>
-              <span className="text-xs text-slate-500">
+              <span className="text-xs text-muted-foreground">
                 {new Date(selectedChannel.createdAt).toLocaleDateString()}
               </span>
             </DetailItem>
           </div>
         </div>
 
-        {/* 操作按钮 */}
-        <div className="flex items-center gap-2 pt-2 border-t border-slate-800">
-          <button
+        {/* Action buttons */}
+        <div className="flex items-center gap-2 pt-2 border-t border-border">
+          <Button
+            variant="ghost"
+            size="sm"
             onClick={() => handleTestChannel(selectedChannel.id)}
-            disabled={testingChannel === selectedChannel.id}
-            className="inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs text-slate-400 transition-colors hover:bg-slate-800 hover:text-emerald-400 disabled:opacity-50 disabled:cursor-not-allowed"
+            disabled={testConnection.isPending}
           >
-            {testingChannel === selectedChannel.id ? (
+            {testConnection.isPending &&
+            testConnection.variables === selectedChannel.id ? (
               <>
-                <RefreshCw className="h-3.5 w-3.5 animate-spin" /> 测试中...
+                <RefreshCw className="h-3.5 w-3.5 animate-spin" />{" "}
+                {t("channels.testing") ?? "测试中..."}
               </>
             ) : (
               <>
@@ -1330,96 +1656,100 @@ export default function ChannelPage(): React.JSX.Element {
                 {t("channels.testConnection")}
               </>
             )}
-          </button>
-          <button
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
             onClick={() => {
               void navigator.clipboard?.writeText(selectedChannel.baseUrl);
             }}
-            className="inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs text-slate-400 transition-colors hover:bg-slate-800 hover:text-brand-400"
           >
             <Copy className="h-3.5 w-3.5" />
             {t("channels.copyUrl")}
-          </button>
+          </Button>
         </div>
 
-        {/* 测试结果内联卡片 */}
+        {/* Test results */}
         {testResults[selectedChannel.id] &&
           (() => {
             const r = testResults[selectedChannel.id];
             return (
-              <div
-                className={`mt-3 rounded-lg border p-3 space-y-1.5 ${
+              <Card
+                className={
                   r.success
                     ? "border-emerald-500/30 bg-emerald-950/20"
-                    : "border-red-500/30 bg-red-950/20"
-                }`}
+                    : "border-destructive/30 bg-destructive/10"
+                }
               >
-                <div className="flex items-center justify-between">
-                  <span className="flex items-center gap-1.5 text-sm font-medium">
-                    {r.success ? (
-                      <span className="text-emerald-400">✅ 连接成功</span>
-                    ) : (
-                      <span className="text-red-400">❌ 连接失败</span>
+                <CardContent className="p-3 space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="flex items-center gap-1.5 text-sm font-medium">
+                      {r.success ? (
+                        <span className="text-emerald-400">
+                          {t("channels.connectionSuccess") ??
+                            "✅ 连接成功"}
+                        </span>
+                      ) : (
+                        <span className="text-destructive">
+                          {t("channels.connectionFailed") ??
+                            "❌ 连接失败"}
+                        </span>
+                      )}
+                    </span>
+                    {r.latencyMs > 0 && (
+                      <span className="text-xs text-muted-foreground">
+                        {r.latencyMs}ms
+                      </span>
                     )}
-                  </span>
-                  {r.latencyMs > 0 && (
-                    <span className="text-xs text-slate-400">
-                      {r.latencyMs}ms
-                    </span>
-                  )}
-                </div>
-                <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">状态</span>
-                    <span className="text-slate-300">{r.message}</span>
                   </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">延迟</span>
-                    <span className="text-slate-300">{r.latencyMs}ms</span>
+                  <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">
+                        {t("channels.status") ?? "状态"}
+                      </span>
+                      <span>{r.message}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">
+                        {t("channels.latency") ?? "延迟"}
+                      </span>
+                      <span>{r.latencyMs}ms</span>
+                    </div>
+                    <div className="flex justify-between col-span-2">
+                      <span className="text-muted-foreground">
+                        {t("channels.testTime") ?? "测试时间"}
+                      </span>
+                      <span>{r.timestamp.toLocaleString()}</span>
+                    </div>
                   </div>
-                  <div className="flex justify-between col-span-2">
-                    <span className="text-slate-500">测试时间</span>
-                    <span className="text-slate-300">
-                      {r.timestamp.toLocaleString()}
-                    </span>
-                  </div>
-                </div>
-              </div>
+                </CardContent>
+              </Card>
             );
           })()}
       </div>
     );
   }
 
-  /** 详情面板中的紧凑键值对行 */
-  function DetailItem({
-    label,
-    children,
-  }: {
-    label: string;
-    children: React.ReactNode;
-  }): React.JSX.Element {
-    return (
-      <div className="flex items-start justify-between gap-4">
-        <span className="text-xs text-slate-500 shrink-0">{label}</span>
-        <span className="text-xs text-slate-200 text-right">{children}</span>
-      </div>
-    );
-  }
+  // ── Main Render ──
 
   return (
     <div className="space-y-6">
+      {/* Top bar */}
       <div className="flex items-center justify-end gap-2">
-        <button
-          onClick={() => fetchData(false)}
-          className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-400 transition-colors hover:text-slate-200"
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            // Queries auto-refetch via TanStack Query when data changes;
+            // manual refresh is not strictly needed but kept for UX.
+          }}
         >
           <RefreshCw className="h-4 w-4" />
-        </button>
+        </Button>
       </div>
 
-      {/* 标签栏 */}
-      <div className="flex gap-1 border-b border-slate-800">
+      {/* Tab bar */}
+      <div className="flex gap-1 border-b border-border">
         {(["channels", "models"] as Tab[]).map((tab) => {
           const count = tab === "models" ? models.length : channels.length;
           return (
@@ -1428,73 +1758,115 @@ export default function ChannelPage(): React.JSX.Element {
               onClick={() => setActiveTab(tab)}
               className={`rounded-t px-4 py-2 text-sm font-medium transition-colors ${
                 activeTab === tab
-                  ? "border-b-2 border-brand-500 text-slate-100"
-                  : "text-slate-500 hover:text-slate-300"
+                  ? "border-b-2 border-primary text-foreground"
+                  : "text-muted-foreground hover:text-foreground"
               }`}
             >
-              {tab === "models" ? t("channels.models") : t("channels.channels")}
-              <span className="ml-1.5 text-xs text-slate-600">({count})</span>
+              {tab === "models"
+                ? t("channels.models")
+                : t("channels.channels")}
+              <span className="ml-1.5 text-xs text-muted-foreground">
+                ({count})
+              </span>
             </button>
           );
         })}
       </div>
 
-      {loading ? (
+      {isLoading ? (
         <div className="flex items-center justify-center py-16">
           <Spinner />
         </div>
       ) : activeTab === "models" ? (
-        /* ═══════════ 模型标签页（提供商侧边栏 + 模型列表 + 详情） ═══════════ */
+        /* ═══════════ Models Tab (Provider Sidebar + Model List + Detail) ═══════════ */
         <div className="grid gap-0 lg:grid-cols-[220px_1fr]">
-          {/* 提供商侧边栏 */}
-          <section className="space-y-3 border border-slate-800 rounded-xl bg-slate-900/60 overflow-hidden p-4">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-              {t("channels.providers")} ({providers.length})
-            </h3>
+          {/* Provider Sidebar */}
+          <section className="space-y-3 border border-border rounded-xl bg-card overflow-hidden p-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                {t("channels.providers")} ({providers.length})
+              </h3>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                onClick={handleOpenCreateProvider}
+                title={t("channels.newProvider") ?? "新建供应商"}
+              >
+                <Plus className="h-3.5 w-3.5" />
+              </Button>
+            </div>
 
-            {/* "全部" 过滤器 */}
+            {/* "All" filter */}
             <div
-              onClick={() => setSelectedProvider(null)}
+              onClick={() => setSelectedProviderId(null)}
               className={`flex items-center justify-between rounded-lg border px-4 py-3 cursor-pointer transition-colors ${
-                selectedProvider === null
-                  ? "border-brand-500/50 bg-brand-600/10"
-                  : "border-slate-800 bg-slate-900/50 hover:border-slate-700"
+                selectedProviderId === null
+                  ? "border-primary/50 bg-primary/10"
+                  : "border-border bg-card hover:border-muted-foreground/30"
               }`}
             >
               <div>
                 <p className="text-sm font-medium">{t("channels.all")}</p>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-muted-foreground">
                   {t("channels.models_count", { count: models.length })}
                 </p>
               </div>
             </div>
 
             {providers.length === 0 ? (
-              <EmptyState message={t("channels.noProviders")} />
+              <EmptyState
+                icon={Shield}
+                title={t("channels.noProviders") ?? "No providers"}
+              />
             ) : (
               <div className="space-y-2">
                 {providers.map((p) => (
                   <div
                     key={p.id}
                     onClick={() =>
-                      setSelectedProvider(
-                        selectedProvider === p.id ? null : p.id,
+                      setSelectedProviderId(
+                        selectedProviderId === p.id ? null : p.id,
                       )
                     }
                     className={`group flex items-center justify-between rounded-lg border px-4 py-3 cursor-pointer transition-colors ${
-                      selectedProvider === p.id
-                        ? "border-brand-500/50 bg-brand-600/10"
-                        : "border-slate-800 bg-slate-900/50 hover:border-slate-700"
+                      selectedProviderId === p.id
+                        ? "border-primary/50 bg-primary/10"
+                        : "border-border bg-card hover:border-muted-foreground/30"
                     }`}
                   >
                     <div>
                       <p className="text-sm font-medium">{p.name}</p>
-                      <p className="text-xs text-slate-500">
+                      <p className="text-xs text-muted-foreground">
                         {t("channels.models_count", {
                           count: models.filter((m) => m.providerId === p.id)
                             .length,
                         })}
                       </p>
+                    </div>
+                    <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleOpenEditProvider(p);
+                        }}
+                        title={t("common.edit") ?? "Edit"}
+                      >
+                        <Edit2 className="h-3 w-3" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setDeletingProvider(p);
+                        }}
+                        title={t("common.delete") ?? "Delete"}
+                        className="text-destructive hover:text-destructive"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </Button>
                     </div>
                   </div>
                 ))}
@@ -1502,65 +1874,77 @@ export default function ChannelPage(): React.JSX.Element {
             )}
           </section>
 
-          {/* 模型列表 + 详情面板 */}
+          {/* Model List + Detail Panel */}
           <div className="grid gap-0 lg:grid-cols-2">
-            {/* 模型列表 */}
-            <section className="border border-slate-800 rounded-xl bg-slate-900/60 overflow-hidden lg:rounded-r-none lg:ml-[-1px]">
-              <div className="border-b border-slate-800 px-4 py-3">
+            {/* Model List */}
+            <section className="border border-border rounded-xl bg-card overflow-hidden lg:rounded-r-none lg:ml-[-1px]">
+              <div className="border-b border-border px-4 py-3">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                      {selectedProvider
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                      {selectedProviderId
                         ? `${t("channels.models")} (${visibleModels.length})`
                         : `${t("channels.models")} (${models.length})`}
                     </h3>
-                    {selectedProvider && (
+                    {selectedProviderId && (
                       <button
-                        onClick={() => setSelectedProvider(null)}
-                        className="text-xs text-slate-600 hover:text-slate-400"
+                        onClick={() => setSelectedProviderId(null)}
+                        className="text-xs text-muted-foreground hover:text-foreground"
                       >
                         {t("channels.clear")}
                       </button>
                     )}
                   </div>
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    onClick={handleOpenCreateModel}
+                    title={t("channels.newModel") ?? "新建模型"}
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                  </Button>
                 </div>
               </div>
 
               {visibleModels.length === 0 ? (
-                <EmptyState message={t("channels.noModels")} />
+                <EmptyState
+                  icon={Shield}
+                  title={t("channels.noModels") ?? "No models"}
+                />
               ) : (
-                <div className="divide-y divide-slate-800/50 overflow-y-auto max-h-[60vh]">
+                <div className="divide-y divide-border overflow-y-auto max-h-[60vh]">
                   {visibleModels.map((m) => (
                     <button
                       key={m.id}
                       onClick={() => {
-                        const nextId = selectedModelId === m.id ? null : m.id;
+                        const nextId =
+                          selectedModelId === m.id ? null : m.id;
                         setSelectedModelId(nextId);
                         if (nextId)
                           localStorage.setItem(LS_SELECTED_MODEL, nextId);
                         setSelectedChannelId(null);
                       }}
-                      className={`w-full px-4 py-3 text-left transition-colors hover:bg-slate-800/40 ${
-                        selectedModelId === m.id ? "bg-slate-800/60" : ""
+                      className={`w-full px-4 py-3 text-left transition-colors hover:bg-accent/40 ${
+                        selectedModelId === m.id ? "bg-accent/60" : ""
                       }`}
                     >
                       <div className="flex items-center justify-between">
                         <p className="text-sm font-medium">{m.clientName}</p>
-                        <ChevronRight className="h-3.5 w-3.5 text-slate-600" />
+                        <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" />
                       </div>
                       <div className="mt-1 flex items-center gap-2">
-                        <Badge>
+                        <Badge variant="outline">
                           {formatContext(m.contextWindow)}{" "}
                           {t("channels.contextWindow")}
                         </Badge>
                       </div>
-                      <p className="mt-1 text-xs text-slate-500">
+                      <p className="mt-1 text-xs text-muted-foreground">
                         {m.currency === "CNY" ? "¥" : "$"}
                         {Number(m.priceInput).toFixed(2)}/M in &middot;{" "}
                         {m.currency === "CNY" ? "¥" : "$"}
                         {Number(m.priceOutput).toFixed(2)}/M out
                       </p>
-                      <p className="text-xs text-slate-600">
+                      <p className="text-xs text-muted-foreground">
                         {t("channels.channels_count", {
                           count: m.channelCount,
                         })}
@@ -1571,24 +1955,25 @@ export default function ChannelPage(): React.JSX.Element {
               )}
             </section>
 
-            {/* 模型详情面板 */}
-            <section className="border border-slate-800 rounded-xl bg-slate-900/60 overflow-hidden lg:rounded-l-none lg:ml-[-1px]">
-              <div className="border-b border-slate-800 px-4 py-3">
-                <p className="text-xs font-medium text-slate-400">
+            {/* Model Detail Panel */}
+            <section className="border border-border rounded-xl bg-card overflow-hidden lg:rounded-l-none lg:ml-[-1px]">
+              <div className="border-b border-border px-4 py-3">
+                <p className="text-xs font-medium text-muted-foreground">
                   {selectedModelId
-                    ? (selectedModel?.clientName ?? t("channels.modelDetail"))
+                    ? (selectedModel?.clientName ??
+                        t("channels.modelDetail"))
                     : t("channels.modelDetail")}
                 </p>
               </div>
               <div className="overflow-y-auto max-h-[60vh]">
                 {!selectedModel ? (
-                  <div className="flex flex-col items-center justify-center py-16 text-slate-500">
-                    <Shield className="mb-3 h-8 w-8" />
-                    <p className="text-sm">
-                      {t("channels.selectModelForDetail") ??
-                        "Select a model to view details"}
-                    </p>
-                  </div>
+                  <EmptyState
+                    icon={Shield}
+                    title={
+                      t("channels.selectModelForDetail") ??
+                      "Select a model to view details"
+                    }
+                  />
                 ) : selectedChannel && focusModelBinding ? (
                   renderBindingDetail()
                 ) : (
@@ -1599,22 +1984,25 @@ export default function ChannelPage(): React.JSX.Element {
           </div>
         </div>
       ) : (
-        /* ═══════════ 渠道标签页（列表 + 详情） ═══════════ */
+        /* ═══════════ Channels Tab (List + Detail) ═══════════ */
         <div className="grid gap-0 lg:grid-cols-5">
-          {/* 渠道列表 */}
-          <section className="lg:col-span-2 border border-slate-800 rounded-xl bg-slate-900/60 overflow-hidden">
-            <div className="border-b border-slate-800 px-4 py-3">
+          {/* Channel List */}
+          <section className="lg:col-span-2 border border-border rounded-xl bg-card overflow-hidden">
+            <div className="border-b border-border px-4 py-3">
               <div className="flex items-center justify-between">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                   {t("channels.channels")} ({channels.length})
                 </h3>
               </div>
             </div>
 
             {channels.length === 0 ? (
-              <EmptyState message={t("channels.noChannels")} />
+              <EmptyState
+                icon={Shield}
+                title={t("channels.noChannels") ?? "No channels"}
+              />
             ) : (
-              <div className="divide-y divide-slate-800/50 overflow-y-auto max-h-[60vh]">
+              <div className="divide-y divide-border overflow-y-auto max-h-[60vh]">
                 {channels
                   .sort((a, b) => {
                     const o: Record<string, number> = {
@@ -1624,7 +2012,8 @@ export default function ChannelPage(): React.JSX.Element {
                       Unavailable: 3,
                     };
                     return (
-                      (o[a.healthStatus] ?? 0) - (o[b.healthStatus] ?? 0) ||
+                      (o[a.healthStatus] ?? 0) -
+                        (o[b.healthStatus] ?? 0) ||
                       a.priority - b.priority
                     );
                   })
@@ -1632,15 +2021,19 @@ export default function ChannelPage(): React.JSX.Element {
                     <button
                       key={c.id}
                       onClick={() => {
-                        const nextId = selectedChannelId === c.id ? null : c.id;
+                        const nextId =
+                          selectedChannelId === c.id ? null : c.id;
                         setSelectedChannelId(nextId);
                         if (nextId)
-                          localStorage.setItem(LS_SELECTED_CHANNEL, nextId);
+                          localStorage.setItem(
+                            LS_SELECTED_CHANNEL,
+                            nextId,
+                          );
                         setFocusModelId(null);
                         setEditingChannel(false);
                       }}
-                      className={`w-full px-4 py-3 text-left transition-colors hover:bg-slate-800/40 ${
-                        selectedChannelId === c.id ? "bg-slate-800/60" : ""
+                      className={`w-full px-4 py-3 text-left transition-colors hover:bg-accent/40 ${
+                        selectedChannelId === c.id ? "bg-accent/60" : ""
                       }`}
                     >
                       <div className="flex items-center justify-between">
@@ -1658,14 +2051,14 @@ export default function ChannelPage(): React.JSX.Element {
                           {c.healthStatus === "Unavailable" && (
                             <Wifi className="h-3.5 w-3.5 text-red-400" />
                           )}
-                          <ChevronRight className="h-3.5 w-3.5 text-slate-600" />
+                          <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" />
                         </div>
                       </div>
-                      <p className="mt-1 text-xs text-slate-500">
+                      <p className="mt-1 text-xs text-muted-foreground">
                         {tProtocol(c.protocol, t)} &middot;{" "}
                         {tBilling(c.billingType, t)} &middot; P{c.priority}
                       </p>
-                      <p className="text-xs text-slate-600 truncate">
+                      <p className="text-xs text-muted-foreground truncate">
                         {c.baseUrl}
                       </p>
                     </button>
@@ -1674,22 +2067,22 @@ export default function ChannelPage(): React.JSX.Element {
             )}
           </section>
 
-          {/* 渠道详情面板 */}
-          <section className="lg:col-span-3 border border-slate-800 rounded-xl bg-slate-900/60 overflow-hidden lg:ml-[-1px] lg:rounded-l-none">
-            <div className="border-b border-slate-800 px-4 py-3">
-              <p className="text-xs font-medium text-slate-400">
+          {/* Channel Detail Panel */}
+          <section className="lg:col-span-3 border border-border rounded-xl bg-card overflow-hidden lg:ml-[-1px] lg:rounded-l-none">
+            <div className="border-b border-border px-4 py-3">
+              <p className="text-xs font-medium text-muted-foreground">
                 {t("channels.channelDetail") ?? "Channel Detail"}
               </p>
             </div>
             <div className="overflow-y-auto max-h-[60vh]">
               {!selectedChannel ? (
-                <div className="flex flex-col items-center justify-center py-16 text-slate-500">
-                  <Shield className="mb-3 h-8 w-8" />
-                  <p className="text-sm">
-                    {t("channels.selectChannelForDetail") ??
-                      "Select a channel to view details"}
-                  </p>
-                </div>
+                <EmptyState
+                  icon={Shield}
+                  title={
+                    t("channels.selectChannelForDetail") ??
+                    "Select a channel to view details"
+                  }
+                />
               ) : (
                 renderChannelDetail()
               )}
@@ -1697,6 +2090,257 @@ export default function ChannelPage(): React.JSX.Element {
           </section>
         </div>
       )}
+
+      {/* ═══════════ Provider Dialog (Create/Edit) ═══════════ */}
+      <Dialog open={providerDialogOpen} onOpenChange={setProviderDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {editingProvider
+                ? (t("channels.editProvider") ?? "编辑供应商")
+                : (t("channels.newProvider") ?? "新建供应商")}
+            </DialogTitle>
+            <DialogDescription>
+              {editingProvider
+                ? (t("channels.editProviderDesc") ??
+                    "修改供应商名称")
+                : (t("channels.newProviderDesc") ??
+                    "创建一个新的模型供应商")}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="provider-name">
+                {t("channels.providerName") ?? "供应商名称"}
+              </Label>
+              <Input
+                id="provider-name"
+                value={providerName}
+                onChange={(e) => setProviderName(e.target.value)}
+                placeholder={
+                  t("channels.providerNamePlaceholder") ??
+                  "例如: OpenAI, Anthropic"
+                }
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") void handleSaveProvider();
+                }}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setProviderDialogOpen(false)}
+            >
+              {t("common.cancel")}
+            </Button>
+            <Button
+              onClick={handleSaveProvider}
+              disabled={
+                !providerName.trim() ||
+                createProvider.isPending ||
+                updateProvider.isPending
+              }
+            >
+              {(createProvider.isPending || updateProvider.isPending) ? (
+                <Spinner className="h-4 w-4" />
+              ) : null}
+              {editingProvider
+                ? (t("common.save") ?? "保存")
+                : (t("common.create") ?? "创建")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ═══════════ Provider Delete Confirm ═══════════ */}
+      <ConfirmDeleteDialog
+        open={deletingProvider !== null}
+        onOpenChange={(open) => {
+          if (!open) setDeletingProvider(null);
+        }}
+        title={
+          t("channels.deleteProviderTitle") ??
+          `删除供应商 "${deletingProvider?.name ?? ""}"`
+        }
+        description={
+          t("channels.deleteProviderDesc") ??
+          "删除供应商后，其下所有模型将被联级删除，此操作不可撤销。"
+        }
+        onConfirm={handleDeleteProvider}
+        isPending={deleteProvider.isPending}
+      />
+
+      {/* ═══════════ Model Dialog (Create) ═══════════ */}
+      <Dialog open={modelDialogOpen} onOpenChange={setModelDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {t("channels.newModel") ?? "新建模型"}
+            </DialogTitle>
+            <DialogDescription>
+              {t("channels.newModelDesc") ??
+                "创建一个新的模型配置"}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div className="space-y-2">
+              <Label htmlFor="model-provider">
+                {t("channels.provider") ?? "供应商"}
+              </Label>
+              <Select
+                value={modelForm.providerId}
+                onValueChange={(v) =>
+                  setModelForm((f) => ({ ...f, providerId: v }))
+                }
+              >
+                <SelectTrigger id="model-provider" className="w-full">
+                  <SelectValue
+                    placeholder={
+                      t("channels.selectProvider") ?? "选择供应商"
+                    }
+                  />
+                </SelectTrigger>
+                <SelectContent>
+                  {providers.map((p) => (
+                    <SelectItem key={p.id} value={p.id}>
+                      {p.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="model-clientName">
+                {t("channels.clientName") ?? "Client Name"}
+              </Label>
+              <Input
+                id="model-clientName"
+                value={modelForm.clientName}
+                onChange={(e) =>
+                  setModelForm((f) => ({ ...f, clientName: e.target.value }))
+                }
+                placeholder="gpt-4o, claude-sonnet-4-20250514"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-2">
+                <Label htmlFor="model-priceInput">
+                  {t("channels.inputPrice") ?? "Input $/M"}
+                </Label>
+                <Input
+                  id="model-priceInput"
+                  type="number"
+                  step="any"
+                  value={modelForm.priceInput}
+                  onChange={(e) =>
+                    setModelForm((f) => ({
+                      ...f,
+                      priceInput: e.target.value,
+                    }))
+                  }
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="model-priceOutput">
+                  {t("channels.outputPrice") ?? "Output $/M"}
+                </Label>
+                <Input
+                  id="model-priceOutput"
+                  type="number"
+                  step="any"
+                  value={modelForm.priceOutput}
+                  onChange={(e) =>
+                    setModelForm((f) => ({
+                      ...f,
+                      priceOutput: e.target.value,
+                    }))
+                  }
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-2">
+                <Label htmlFor="model-currency">
+                  {t("channels.currency") ?? "Currency"}
+                </Label>
+                <Select
+                  value={modelForm.currency}
+                  onValueChange={(v) =>
+                    setModelForm((f) => ({ ...f, currency: v }))
+                  }
+                >
+                  <SelectTrigger id="model-currency">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="CNY">CNY</SelectItem>
+                    <SelectItem value="USD">USD</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="model-context">
+                  {t("channels.contextWindow") ?? "Context Window"}
+                </Label>
+                <Input
+                  id="model-context"
+                  type="number"
+                  value={modelForm.contextWindow}
+                  onChange={(e) =>
+                    setModelForm((f) => ({
+                      ...f,
+                      contextWindow: e.target.value,
+                    }))
+                  }
+                  placeholder="200000"
+                />
+              </div>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setModelDialogOpen(false)}
+            >
+              {t("common.cancel")}
+            </Button>
+            <Button
+              onClick={handleSaveNewModel}
+              disabled={
+                !modelForm.providerId ||
+                !modelForm.clientName.trim() ||
+                createModel.isPending
+              }
+            >
+              {createModel.isPending ? (
+                <Spinner className="h-4 w-4" />
+              ) : null}
+              {t("common.create")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ═══════════ Model Delete Confirm ═══════════ */}
+      <ConfirmDeleteDialog
+        open={deletingModelId !== null}
+        onOpenChange={(open) => {
+          if (!open) setDeletingModelId(null);
+        }}
+        title={
+          t("channels.deleteModelTitle") ??
+          `删除模型 "${
+            models.find((m) => m.id === deletingModelId)?.clientName ?? ""
+          }"`
+        }
+        description={
+          t("channels.deleteModelDesc") ??
+          "删除后，该模型的所有渠道绑定将被移除，此操作不可撤销。"
+        }
+        onConfirm={handleDeleteModel}
+        isPending={deleteModelMutation.isPending}
+      />
     </div>
   );
 }
