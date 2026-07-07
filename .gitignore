@@ -27,6 +27,7 @@ Thumbs.db
 # ── Claude Code runtime ────────────────────────────
 .claude/
 .codegraph/
+.superpowers/
 
 # ── Dev database ────────────────────────────────
 *.db
