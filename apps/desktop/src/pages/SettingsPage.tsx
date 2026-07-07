@@ -1,561 +1,816 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import i18n from "../i18n";
-import { getSetting, setSetting, pruneCostRecords, testAiConnection, listModels, getProxyAuthToken, getProxyStatus, getCurrentAppVersion, checkAppUpdate, installAppUpdate, skipUpdateVersion, checkGhInstalled, checkGhAuthenticated, getProjectList, getScanConfig, setScanInterval, setExceptionCollectorEnabled, triggerExceptionScan } from "../invoke";
-import type { ProjectInfo } from "../invoke";
+import {
+  useSettings,
+  useSetSettings,
+  useProxyAuthToken,
+  useProxyStatus,
+  useAppVersion,
+  useTestAiConnection,
+  usePruneCostRecords,
+  useCheckAppUpdate,
+  useInstallAppUpdate,
+  useSkipUpdateVersion,
+  useGhInstalled,
+  useGhAuthenticated,
+  useProjectList,
+  useScanConfig,
+  useSetScanInterval,
+  useSetExceptionCollectorEnabled,
+  useTriggerExceptionScan,
+} from "../hooks/useSettings";
+import { useModels } from "../hooks/useModels";
+import type { ProjectInfo, UpdateCheckResult } from "../invoke";
 import { Trash2, Wifi, Loader2 } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "../components/ui/button";
+import { Input } from "../components/ui/input";
+import { Label } from "../components/ui/label";
+import { Switch } from "../components/ui/switch";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "../components/ui/select";
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+} from "../components/ui/card";
+import { Spinner } from "../components/Spinner";
 import InviteEntry from "../components/InviteEntry";
 
 export default function SettingsPage(): React.JSX.Element {
   const { t } = useTranslation();
-  // AI Config
+
+  // ── Queries ──────────────────────────────────────────────────────────
+  const { data: settings, isLoading: settingsLoading } = useSettings();
+  const { data: models = [] } = useModels();
+  const { data: proxyToken } = useProxyAuthToken();
+  const { data: proxyStatus } = useProxyStatus();
+  const { data: appVersion } = useAppVersion();
+
+  // ── Mutations ────────────────────────────────────────────────────────
+  const setSettingsMutation = useSetSettings();
+  const testConnectionMutation = useTestAiConnection();
+  const pruneMutation = usePruneCostRecords();
+  const checkUpdateMutation = useCheckAppUpdate();
+  const installUpdateMutation = useInstallAppUpdate();
+  const skipUpdateMutation = useSkipUpdateVersion();
+
+  // ── Local form state (editable before save) ──────────────────────────
   const [model, setModel] = useState("deepseek-v4-flash");
   const [maxTokens, setMaxTokens] = useState("100");
   const [autoSummary, setAutoSummary] = useState(false);
   const [summaryLang, setSummaryLang] = useState("zh");
-  const [saved, setSaved] = useState(false);
-  const [models, setModels] = useState<string[]>([]);
-  // Test connection
-  const [testing, setTesting] = useState(false);
-  const [testResult, setTestResult] = useState<string | null>(null);
-  // Data Retention
   const [retentionDays, setRetentionDays] = useState(90);
-  const [pruning, setPruning] = useState(false);
-  const [pruneResult, setPruneResult] = useState<string | null>(null);
-  // Theme
   const [theme, setTheme] = useState<"dark" | "light">("dark");
-  // Language
   const [language, setLanguage] = useState<"zh" | "en">("zh");
-  // Exchange rate (CNY → USD)
   const [exchangeRate, setExchangeRate] = useState("7.25");
-  // Proxy auth
-  const [proxyToken, setProxyToken] = useState("(loading...)");
-  // Proxy port (dynamic — respects TOKENFLEET_PROXY_PORT)
   const [proxyPort, setProxyPort] = useState<number>(11837);
-  // App version & update
-  const [appVersion, setAppVersion] = useState("...");
   const [updateAvailable, setUpdateAvailable] = useState(false);
   const [updateVersion, setUpdateVersion] = useState("");
   const [updateNotes, setUpdateNotes] = useState("");
-  const [checkingUpdate, setCheckingUpdate] = useState(false);
-  const [installing, setInstalling] = useState(false);
   const [lastCheckTime, setLastCheckTime] = useState<string | null>(null);
+  const [testResult, setTestResult] = useState<string | null>(null);
 
+  // Sync form state from query result when settings load
   useEffect(() => {
-    void (async () => {
-      const [mdl, tok, autoS, lang, ret, savedTheme, savedLang, savedRate] = await Promise.all([
-        getSetting("ai.summary_model"),
-        getSetting("ai.max_tokens"),
-        getSetting("ai.auto_summary"),
-        getSetting("ai.summary_lang"),
-        getSetting("data.retention_days"),
-        getSetting("app.theme"),
-        getSetting("app.language"),
-        getSetting("app.exchange_rate"),
-      ]);
-      if (mdl) setModel(mdl);
-      if (tok) setMaxTokens(tok);
-      if (autoS === "true") setAutoSummary(true);
-      if (lang) setSummaryLang(lang);
-      if (ret) setRetentionDays(Number(ret));
-      if (savedTheme === "light" || savedTheme === "dark") setTheme(savedTheme);
-      if (savedLang === "zh" || savedLang === "en") setLanguage(savedLang);
-      if (savedRate) setExchangeRate(savedRate);
-      // Sync with i18n
+    if (settings) {
+      setModel(settings.aiSummaryModel);
+      setMaxTokens(settings.aiMaxTokens);
+      setAutoSummary(settings.aiAutoSummary);
+      setSummaryLang(settings.aiSummaryLang);
+      setRetentionDays(settings.dataRetentionDays);
+      setTheme(settings.appTheme);
+      setLanguage(settings.appLanguage);
+      setExchangeRate(settings.appExchangeRate);
+    }
+  }, [settings]);
+
+  // Sync i18n language with loaded setting
+  useEffect(() => {
+    if (settings) {
       const currentLang = i18n.language ?? "zh";
-      setLanguage(currentLang as "zh" | "en");
-      // Load available models
-      listModels(undefined, true).then(ms => setModels(ms.map(m => (m as unknown as {clientName: string}).clientName).sort())).catch(() => {});
-      getProxyAuthToken().then(setProxyToken).catch(() => {});
-      getProxyStatus().then(s => { if (s.port) setProxyPort(s.port); }).catch(() => {});
-      getCurrentAppVersion().then(setAppVersion).catch(() => {});
-    })();
-  }, []);
+      if (currentLang !== language) {
+        setLanguage(currentLang as "zh" | "en");
+      }
+    }
+    // Only run on initial load; language handled separately by handlers
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settings]);
 
-  const handleSaveAI = async (): Promise<void> => {
-    await Promise.all([
-      setSetting("ai.summary_model", model),
-      setSetting("ai.max_tokens", maxTokens),
-      setSetting("ai.auto_summary", autoSummary ? "true" : "false"),
-      setSetting("ai.summary_lang", summaryLang),
-      setSetting("data.retention_days", String(retentionDays)),
-      setSetting("app.theme", theme),
-      setSetting("app.language", language),
-      setSetting("app.exchange_rate", exchangeRate),
-    ]);
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2000);
-  };
+  // Sync proxy port from proxy status
+  useEffect(() => {
+    if (proxyStatus?.port) {
+      setProxyPort(proxyStatus.port);
+    }
+  }, [proxyStatus]);
 
-  const handleTestConnection = async (): Promise<void> => {
-    setTesting(true);
+  // ── Handlers ─────────────────────────────────────────────────────────
+  const handleSaveAI = useCallback(async (): Promise<void> => {
+    await setSettingsMutation.mutateAsync({
+      aiSummaryModel: model,
+      aiMaxTokens: maxTokens,
+      aiAutoSummary: autoSummary,
+      aiSummaryLang: summaryLang,
+      dataRetentionDays: retentionDays,
+      appTheme: theme,
+      appLanguage: language,
+      appExchangeRate: exchangeRate,
+    });
+    toast.success(t("settings.saved"));
+  }, [model, maxTokens, autoSummary, summaryLang, retentionDays, theme, language, exchangeRate, setSettingsMutation, t]);
+
+  const handleTestConnection = useCallback(async (): Promise<void> => {
     setTestResult(null);
     try {
-      const result = await testAiConnection(`http://127.0.0.1:${proxyPort}`, "token-fleet-switch-dev-key", model);
-      setTestResult(result.success ? "✓ Connection successful" : `✗ HTTP ${result.status}`);
+      const result = await testConnectionMutation.mutateAsync({
+        proxyPort,
+        model,
+      });
+      const msg = result.success
+        ? "✓ Connection successful"
+        : `✗ HTTP ${result.status}`;
+      setTestResult(msg);
+      if (result.success) {
+        toast.success(msg);
+      } else {
+        toast.error(msg);
+      }
     } catch (e: unknown) {
-      setTestResult(`✗ ${e instanceof Error ? e.message : String(e)}`);
+      const msg = `✗ ${e instanceof Error ? e.message : String(e)}`;
+      setTestResult(msg);
+      toast.error(msg);
     }
-    setTesting(false);
-  };
+  }, [testConnectionMutation, proxyPort, model]);
 
-  const handlePrune = async (): Promise<void> => {
-    setPruning(true);
-    setPruneResult(null);
+  const handlePrune = useCallback(async (): Promise<void> => {
     try {
-      const deleted = await pruneCostRecords(retentionDays);
-      setPruneResult(`Deleted ${deleted} records older than ${retentionDays} days`);
+      const deleted = await pruneMutation.mutateAsync(retentionDays);
+      const msg = `Deleted ${deleted} records older than ${retentionDays} days`;
+      toast.success(msg);
     } catch (e: unknown) {
-      setPruneResult(`Failed: ${e instanceof Error ? e.message : String(e)}`);
+      toast.error(`Prune failed: ${e instanceof Error ? e.message : String(e)}`);
     }
-    setPruning(false);
-  };
+  }, [pruneMutation, retentionDays]);
 
-  const handleThemeChange = (t: "dark" | "light"): void => {
-    setTheme(t);
-    if (t === "light") {
-      document.documentElement.classList.add("light");
-    } else {
-      document.documentElement.classList.remove("light");
+  const handleThemeChange = useCallback(
+    (t: "dark" | "light"): void => {
+      setTheme(t);
+      if (t === "light") {
+        document.documentElement.classList.add("light");
+      } else {
+        document.documentElement.classList.remove("light");
+      }
+    },
+    [],
+  );
+
+  const handleLanguageChange = useCallback(
+    (lang: "zh" | "en"): void => {
+      setLanguage(lang);
+      void i18n.changeLanguage(lang);
+    },
+    [],
+  );
+
+  const handleCheckUpdate = useCallback(async (): Promise<void> => {
+    try {
+      const result: UpdateCheckResult =
+        await checkUpdateMutation.mutateAsync();
+      setLastCheckTime(new Date().toLocaleString());
+      if (result.available) {
+        setUpdateAvailable(true);
+        setUpdateVersion(result.latestVersion);
+        setUpdateNotes(result.releaseNotes ?? "");
+      } else {
+        setUpdateAvailable(false);
+        toast.success(t("settings.upToDate", "You're up to date!"));
+      }
+    } catch {
+      // Silently handle check failure
     }
-  };
+  }, [checkUpdateMutation, t]);
 
-  const handleLanguageChange = (lang: "zh" | "en"): void => {
-    setLanguage(lang);
-    void i18n.changeLanguage(lang);
-  };
+  const handleInstallUpdate = useCallback(async (): Promise<void> => {
+    try {
+      await installUpdateMutation.mutateAsync();
+    } catch {
+      // Handle install failure silently
+    }
+  }, [installUpdateMutation]);
 
-  const modelOptions = models.length > 0 ? models : [model];
+  const handleSkipUpdate = useCallback(
+    async (version: string): Promise<void> => {
+      await skipUpdateMutation.mutateAsync(version);
+      setUpdateAvailable(false);
+    },
+    [skipUpdateMutation],
+  );
+
+  // ── Derived data ─────────────────────────────────────────────────────
+  const modelNames = models.map((m) => m.clientName).sort();
+  const modelOptions =
+    modelNames.length > 0 ? modelNames : [model];
+  const displayProxyToken = proxyToken ?? "(loading...)";
+  const displayAppVersion = appVersion ?? "...";
+  const isSaving = setSettingsMutation.isPending;
+
+  // ── Render ───────────────────────────────────────────────────────────
+  if (settingsLoading) {
+    return (
+      <div className="flex items-center justify-center py-20">
+        <Spinner />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
       {/* AI Configuration */}
-      <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-6 space-y-4">
-        <h2 className="text-sm font-semibold text-slate-200">{t("settings.aiConfig")}</h2>
-        {/* Proxy connection info — same format as Agent proxy mode */}
-        <div className="rounded-lg border border-slate-700 bg-slate-800/50 p-3 space-y-2">
-          <div className="flex items-center justify-between text-xs">
-            <span className="text-slate-400">{t("agents.currentPort")}</span>
-            <span className="font-mono text-slate-300">{proxyPort}</span>
+      <Card>
+        <CardHeader>
+          <CardTitle>{t("settings.aiConfig")}</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {/* Proxy connection info */}
+          <div className="rounded-lg border border-border bg-muted/30 p-3 space-y-2">
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-muted-foreground">
+                {t("agents.currentPort")}
+              </span>
+              <span className="font-mono">{proxyPort}</span>
+            </div>
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-muted-foreground">
+                {t("agents.currentToken")}
+              </span>
+              <span className="font-mono text-muted-foreground/60">
+                {displayProxyToken}
+              </span>
+            </div>
           </div>
-          <div className="flex items-center justify-between text-xs">
-            <span className="text-slate-400">{t("agents.currentToken")}</span>
-            <span className="font-mono text-slate-500">{proxyToken}</span>
-          </div>
-        </div>
-        <div className="space-y-3">
+
           <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="text-xs text-slate-400 block mb-1">{t("settings.defaultModel")}</label>
-              <select value={model} onChange={(e) => setModel(e.target.value)}
-                className="w-full rounded-md border border-slate-700 bg-slate-800 px-3 py-2 text-sm text-slate-200 focus:border-brand-500 focus:outline-none">
-                {modelOptions.map(m => <option key={m} value={m}>{m}</option>)}
-              </select>
+            <div className="space-y-1.5">
+              <Label className="text-xs text-muted-foreground">
+                {t("settings.defaultModel")}
+              </Label>
+              <Select value={model} onValueChange={setModel}>
+                <SelectTrigger className="w-full">
+                  <SelectValue placeholder={model} />
+                </SelectTrigger>
+                <SelectContent>
+                  {modelOptions.map((m) => (
+                    <SelectItem key={m} value={m}>
+                      {m}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
-            <div>
-              <label className="text-xs text-slate-400 block mb-1">{t("settings.maxTokens")}</label>
-              <input type="number" value={maxTokens} onChange={(e) => setMaxTokens(e.target.value)}
-                className="w-full rounded-md border border-slate-700 bg-slate-800 px-3 py-2 text-sm text-slate-200 focus:border-brand-500 focus:outline-none" />
+            <div className="space-y-1.5">
+              <Label className="text-xs text-muted-foreground">
+                {t("settings.maxTokens")}
+              </Label>
+              <Input
+                type="number"
+                value={maxTokens}
+                onChange={(e) => setMaxTokens(e.target.value)}
+                className="w-full"
+              />
             </div>
           </div>
-        </div>
-        <div className="flex items-center gap-3">
-          <label className="flex items-center gap-2 text-xs text-slate-400 cursor-pointer">
-            <input type="checkbox" checked={autoSummary} onChange={(e) => setAutoSummary(e.target.checked)}
-              className="rounded border-slate-700 bg-slate-800 text-brand-500 focus:ring-brand-500" />
-            {t("settings.autoSummary")}
-          </label>
-          <button onClick={handleTestConnection} disabled={testing}
-            className="flex items-center gap-1 rounded-md border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs text-slate-400 hover:text-slate-200 transition-colors disabled:opacity-50">
-            {testing ? <Loader2 className="h-3 w-3 animate-spin" /> : <Wifi className="h-3 w-3" />}
-            Test
-          </button>
-          {testResult && (
-            <span className={`text-xs ${testResult.startsWith("✓") ? "text-emerald-400" : "text-red-400"}`}>
-              {testResult}
-            </span>
-          )}
-        </div>
-        <div>
-          <label className="text-xs text-slate-400 block mb-1">{t("settings.summaryLang")}</label>
-          <select value={summaryLang} onChange={(e) => setSummaryLang(e.target.value)}
-            className="w-32 rounded-md border border-slate-700 bg-slate-800 px-3 py-1.5 text-sm text-slate-200 focus:border-brand-500 focus:outline-none">
-            <option value="zh">中文</option>
-            <option value="en">English</option>
-          </select>
-        </div>
-        <button onClick={handleSaveAI}
-          className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700 transition-colors">
-          {saved ? t("settings.saved") : t("settings.save")}
-        </button>
-      </div>
+
+          <div className="flex items-center gap-3">
+            <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
+              <input
+                type="checkbox"
+                checked={autoSummary}
+                onChange={(e) => setAutoSummary(e.target.checked)}
+                className="rounded border-border bg-background accent-primary"
+              />
+              {t("settings.autoSummary")}
+            </label>
+            <Button
+              variant="outline"
+              size="xs"
+              onClick={() => void handleTestConnection()}
+              disabled={testConnectionMutation.isPending}
+            >
+              {testConnectionMutation.isPending ? (
+                <Loader2 className="h-3 w-3 animate-spin" />
+              ) : (
+                <Wifi className="h-3 w-3" />
+              )}
+              Test
+            </Button>
+            {testResult && (
+              <span
+                className={`text-xs ${
+                  testResult.startsWith("✓")
+                    ? "text-emerald-400"
+                    : "text-red-400"
+                }`}
+              >
+                {testResult}
+              </span>
+            )}
+          </div>
+
+          <div className="space-y-1.5">
+            <Label className="text-xs text-muted-foreground">
+              {t("settings.summaryLang")}
+            </Label>
+            <Select value={summaryLang} onValueChange={setSummaryLang}>
+              <SelectTrigger className="w-32">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="zh">中文</SelectItem>
+                <SelectItem value="en">English</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
+          <Button onClick={() => void handleSaveAI()} disabled={isSaving}>
+            {isSaving
+              ? t("settings.saving", "Saving...")
+              : t("settings.save")}
+          </Button>
+        </CardContent>
+      </Card>
 
       {/* Appearance */}
-      <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-6 space-y-4">
-        <h2 className="text-sm font-semibold text-slate-200">{t("settings.appearance", "Appearance")}</h2>
-        {/* Theme */}
-        <div>
-          <label className="text-xs text-slate-400 block mb-2">{t("settings.theme", "Theme")}</label>
-          <div className="flex gap-2">
-            {(["dark", "light"] as const).map(t => (
-              <button key={t} onClick={() => handleThemeChange(t)}
-                className={`rounded-lg border px-4 py-2 text-xs font-medium transition-colors ${
-                  theme === t
-                    ? "border-brand-500 bg-brand-500/10 text-brand-400"
-                    : "border-slate-700 bg-slate-800 text-slate-400 hover:border-slate-600"
-                }`}>
-                {t === "dark" ? "🌙 Dark" : "☀️ Light"}
-              </button>
-            ))}
-          </div>
-        </div>
-        {/* Language */}
-        <div>
-          <label className="text-xs text-slate-400 block mb-2">{t("settings.language", "Language")}</label>
-          <div className="flex gap-2">
-            {(["zh", "en"] as const).map(l => (
-              <button key={l} onClick={() => handleLanguageChange(l)}
-                className={`rounded-lg border px-4 py-2 text-xs font-medium transition-colors ${
-                  language === l
-                    ? "border-brand-500 bg-brand-500/10 text-brand-400"
-                    : "border-slate-700 bg-slate-800 text-slate-400 hover:border-slate-600"
-                }`}>
-                {l === "zh" ? "🇨🇳 中文" : "🇺🇸 English"}
-              </button>
-            ))}
-          </div>
-        </div>
-        {/* Currency */}
-        <div>
-          <label className="text-xs text-slate-400 block mb-2">{t("settings.currency", "Currency")}</label>
-          {language === "zh" ? (
-            <div className="flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-800/50 px-3 py-2">
-              <span className="text-xs text-slate-300">{t("settings.cnyLabel", "人民币 ¥ (CNY)")}</span>
+      <Card>
+        <CardHeader>
+          <CardTitle>
+            {t("settings.appearance", "Appearance")}
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {/* Theme */}
+          <div className="space-y-2">
+            <Label className="text-xs text-muted-foreground">
+              {t("settings.theme", "Theme")}
+            </Label>
+            <div className="flex gap-2">
+              {(["dark", "light"] as const).map((tVal) => (
+                <Button
+                  key={tVal}
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handleThemeChange(tVal)}
+                  className={
+                    theme === tVal
+                      ? "border-brand-500 bg-brand-500/10 text-brand-400"
+                      : ""
+                  }
+                >
+                  {tVal === "dark" ? "🌙 Dark" : "☀️ Light"}
+                </Button>
+              ))}
             </div>
-          ) : (
-            <div className="space-y-2">
-              <div className="flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-800/50 px-3 py-2">
-                <span className="text-xs text-slate-300">{t("settings.usdLabel", "Dollar $ (USD)")}</span>
+          </div>
+
+          {/* Language */}
+          <div className="space-y-2">
+            <Label className="text-xs text-muted-foreground">
+              {t("settings.language", "Language")}
+            </Label>
+            <div className="flex gap-2">
+              {(["zh", "en"] as const).map((l) => (
+                <Button
+                  key={l}
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handleLanguageChange(l)}
+                  className={
+                    language === l
+                      ? "border-brand-500 bg-brand-500/10 text-brand-400"
+                      : ""
+                  }
+                >
+                  {l === "zh" ? "🇨🇳 中文" : "🇺🇸 English"}
+                </Button>
+              ))}
+            </div>
+          </div>
+
+          {/* Currency */}
+          <div className="space-y-2">
+            <Label className="text-xs text-muted-foreground">
+              {t("settings.currency", "Currency")}
+            </Label>
+            {language === "zh" ? (
+              <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2">
+                <span className="text-xs">
+                  {t("settings.cnyLabel", "人民币 ¥ (CNY)")}
+                </span>
               </div>
-              <div>
-                <label className="text-xs text-slate-500 block mb-1">
-                  {t("settings.exchangeRate", "Exchange Rate")} (CNY → USD)
-                </label>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="number"
-                    value={exchangeRate}
-                    onChange={(e) => setExchangeRate(e.target.value)}
-                    step="0.01"
-                    min="1"
-                    max="20"
-                    className="w-24 rounded-md border border-slate-700 bg-slate-800 px-2 py-1 text-xs text-slate-200 focus:border-brand-500 focus:outline-none"
-                  />
-                  <span className="text-xs text-slate-500">¥1 = ${(1 / Number(exchangeRate || 7.25)).toFixed(4)}</span>
+            ) : (
+              <div className="space-y-2">
+                <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2">
+                  <span className="text-xs">
+                    {t("settings.usdLabel", "Dollar $ (USD)")}
+                  </span>
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-xs text-muted-foreground/60">
+                    {t("settings.exchangeRate", "Exchange Rate")} (CNY → USD)
+                  </Label>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      type="number"
+                      value={exchangeRate}
+                      onChange={(e) => setExchangeRate(e.target.value)}
+                      step="0.01"
+                      min="1"
+                      max="20"
+                      className="w-24"
+                    />
+                    <span className="text-xs text-muted-foreground/60">
+                      ¥1 = $
+                      {(1 / Number(exchangeRate || 7.25)).toFixed(4)}
+                    </span>
+                  </div>
                 </div>
               </div>
-            </div>
-          )}
-        </div>
-      </div>
+            )}
+          </div>
+        </CardContent>
+      </Card>
 
       {/* Data Retention */}
-      <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-6 space-y-4">
-        <h2 className="text-sm font-semibold text-slate-200">{t("settings.dataRetention")}</h2>
-        <div className="flex items-end gap-4">
-          <div>
-            <label className="text-xs text-slate-400 block mb-1">{t("settings.keepDays")}</label>
-            <input type="number" value={retentionDays} onChange={(e) => setRetentionDays(Number(e.target.value))}
-              min={1} max={365}
-              className="w-24 rounded-md border border-slate-700 bg-slate-800 px-3 py-2 text-sm text-slate-200 focus:border-brand-500 focus:outline-none" />
-            <span className="ml-2 text-xs text-slate-500">days</span>
+      <Card>
+        <CardHeader>
+          <CardTitle>{t("settings.dataRetention")}</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="flex items-end gap-4">
+            <div className="space-y-1.5">
+              <Label className="text-xs text-muted-foreground">
+                {t("settings.keepDays")}
+              </Label>
+              <div className="flex items-center gap-2">
+                <Input
+                  type="number"
+                  value={retentionDays}
+                  onChange={(e) =>
+                    setRetentionDays(Number(e.target.value))
+                  }
+                  min={1}
+                  max={365}
+                  className="w-24"
+                />
+                <span className="text-xs text-muted-foreground/60">
+                  days
+                </span>
+              </div>
+            </div>
+            <Button
+              variant="destructive"
+              size="sm"
+              onClick={() => void handlePrune()}
+              disabled={pruneMutation.isPending}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              {pruneMutation.isPending
+                ? "Pruning..."
+                : `Prune >${retentionDays}d`}
+            </Button>
           </div>
-          <button
-            onClick={handlePrune}
-            disabled={pruning}
-            className="flex items-center gap-1.5 rounded-lg border border-red-800 bg-red-900/20 px-4 py-2 text-xs font-medium text-red-400 hover:bg-red-900/30 transition-colors disabled:opacity-50"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-            {pruning ? "Pruning..." : `Prune >${retentionDays}d`}
-          </button>
-        </div>
-        {pruneResult && (
-          <div className="rounded-lg border border-slate-700 bg-slate-800/50 px-3 py-2 text-xs text-slate-400">
-            {pruneResult}
-          </div>
-        )}
-      </div>
+        </CardContent>
+      </Card>
 
       {/* Invite */}
-      <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-6">
-        <InviteEntry variant="settings-section" />
-      </div>
+      <Card>
+        <CardContent className="pt-4">
+          <InviteEntry variant="settings-section" />
+        </CardContent>
+      </Card>
 
-        {/* ── Exception Collector / 共建计划 ── */}
-        <ExceptionCollectorSection />
+      {/* Exception Collector */}
+      <ExceptionCollectorSection />
 
-        {/* ── About ─────────────────────────────────────── */}
-      <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-6 space-y-4">
-        <h2 className="text-sm font-semibold text-slate-200">{t("settings.about", "About")}</h2>
-        <div className="space-y-3">
+      {/* About */}
+      <Card>
+        <CardHeader>
+          <CardTitle>
+            {t("settings.about", "About")}
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
           <div className="flex items-center justify-between text-xs">
-            <span className="text-slate-400">{t("settings.currentVersion", "Current Version")}</span>
-            <span className="font-mono text-slate-300">v{appVersion}</span>
+            <span className="text-muted-foreground">
+              {t("settings.currentVersion", "Current Version")}
+            </span>
+            <span className="font-mono">v{displayAppVersion}</span>
           </div>
           {lastCheckTime && (
             <div className="flex items-center justify-between text-xs">
-              <span className="text-slate-400">{t("settings.lastCheck", "Last Check")}</span>
-              <span className="font-mono text-slate-500">{lastCheckTime}</span>
+              <span className="text-muted-foreground">
+                {t("settings.lastCheck", "Last Check")}
+              </span>
+              <span className="font-mono text-muted-foreground/60">
+                {lastCheckTime}
+              </span>
             </div>
           )}
-          <button
-            onClick={async () => {
-              setCheckingUpdate(true);
-              try {
-                const result = await checkAppUpdate();
-                setLastCheckTime(new Date().toLocaleString());
-                if (result.available) {
-                  setUpdateAvailable(true);
-                  setUpdateVersion(result.latestVersion);
-                  setUpdateNotes(result.releaseNotes ?? "");
-                } else {
-                  setUpdateAvailable(false);
-                }
-              } catch {
-                // Silently handle check failure
-              }
-              setCheckingUpdate(false);
-            }}
-            disabled={checkingUpdate}
-            className="w-full rounded-md bg-slate-700 px-4 py-2 text-xs font-medium text-slate-200 hover:bg-slate-600 disabled:opacity-50"
+          <Button
+            variant="secondary"
+            className="w-full"
+            onClick={() => void handleCheckUpdate()}
+            disabled={checkUpdateMutation.isPending}
           >
-            {checkingUpdate ? t("settings.checking", "Checking...") : t("settings.checkUpdate", "Check for Updates")}
-          </button>
+            {checkUpdateMutation.isPending
+              ? t("settings.checking", "Checking...")
+              : t("settings.checkUpdate", "Check for Updates")}
+          </Button>
           {updateAvailable && (
             <div className="rounded-lg border border-blue-700 bg-blue-900/30 p-3 space-y-2">
               <p className="text-xs text-blue-300">
-                v{updateVersion} {t("settings.available", "available")}
+                v{updateVersion}{" "}
+                {t("settings.available", "available")}
               </p>
               {updateNotes && (
-                <pre className="text-xs text-slate-400 whitespace-pre-wrap max-h-40 overflow-y-auto">{updateNotes}</pre>
+                <pre className="text-xs text-muted-foreground whitespace-pre-wrap max-h-40 overflow-y-auto">
+                  {updateNotes}
+                </pre>
               )}
               <div className="flex gap-2">
-                <button
-                  onClick={async () => {
-                    setInstalling(true);
-                    try {
-                      await installAppUpdate();
-                    } catch {
-                      // Handle install failure
-                    }
-                    setInstalling(false);
-                  }}
-                  disabled={installing}
-                  className="flex-1 rounded-md bg-brand-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-brand-600 disabled:opacity-50"
+                <Button
+                  className="flex-1"
+                  size="sm"
+                  onClick={() => void handleInstallUpdate()}
+                  disabled={installUpdateMutation.isPending}
                 >
-                  {installing ? t("settings.installing", "Installing...") : t("settings.updateNow", "Update Now")}
-                </button>
-                <button
+                  {installUpdateMutation.isPending
+                    ? t("settings.installing", "Installing...")
+                    : t("settings.updateNow", "Update Now")}
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="flex-1"
                   onClick={() => setUpdateAvailable(false)}
-                  className="flex-1 rounded-md bg-slate-700 px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-600"
                 >
                   {t("settings.later", "Later")}
-                </button>
-                <button
-                  onClick={async () => {
-                    await skipUpdateVersion(updateVersion);
-                    setUpdateAvailable(false);
-                  }}
-                  className="flex-1 rounded-md bg-slate-700 px-3 py-1.5 text-xs font-medium text-slate-400 hover:bg-slate-600"
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="flex-1"
+                  onClick={() => void handleSkipUpdate(updateVersion)}
                 >
                   {t("settings.skipVersion", "Skip")}
-                </button>
+                </Button>
               </div>
             </div>
           )}
           {!updateAvailable && lastCheckTime && (
-            <p className="text-xs text-green-400 text-center">{t("settings.upToDate", "You're up to date!")}</p>
+            <p className="text-xs text-green-400 text-center">
+              {t("settings.upToDate", "You're up to date!")}
+            </p>
           )}
-        </div>
-      </div>
+        </CardContent>
+      </Card>
     </div>
   );
 }
 
+// ── Exception Collector Section ────────────────────────────────────────
+
 /** Exception collector — "共建计划" settings block. */
 function ExceptionCollectorSection(): React.JSX.Element {
-  const [ghInstalled, setGhInstalled] = useState<boolean | null>(null);
-  const [scanning, setScanning] = useState(false);
-  const [projects, setProjects] = useState<ProjectInfo[]>([]);
-  const [scanMsg, setScanMsg] = useState("");
+  // Queries
+  const { data: ghInstalled } = useGhInstalled();
+  const { data: projects = [] } = useProjectList();
+  const { data: scanConfig } = useScanConfig();
+
+  // Mutations
+  const triggerScanMutation = useTriggerExceptionScan();
+  const setScanIntervalMutation = useSetScanInterval();
+  const setEnabledMutation = useSetExceptionCollectorEnabled();
+  const checkGhAuthMutation = useGhAuthenticated();
+
+  // Local state
   const [scanIntervalMins, setScanIntervalMins] = useState(5);
   const [enabled, setEnabled] = useState(true);
   const [ghWarning, setGhWarning] = useState(false);
+  const [scanMsg, setScanMsg] = useState("");
 
+  // Sync from query
   useEffect(() => {
-    void checkGhInstalled().then(setGhInstalled);
-    void getProjectList().then(setProjects);
-    void getScanConfig().then((cfg) => {
-      setScanIntervalMins(Math.round(cfg.scan_interval_secs / 60));
-      setEnabled(cfg.enabled);
-    });
-  }, []);
-
-  const handleScan = async (): Promise<void> => {
-    setScanning(true);
-    try {
-      const msg = await triggerExceptionScan();
-      setScanMsg(msg);
-      // Refresh project list after scan
-      void getProjectList().then(setProjects);
-    } finally {
-      setScanning(false);
+    if (scanConfig) {
+      setScanIntervalMins(
+        Math.round(scanConfig.scan_interval_secs / 60),
+      );
+      setEnabled(scanConfig.enabled);
     }
-  };
+  }, [scanConfig]);
+
+  const handleToggle = useCallback(
+    async (checked: boolean): Promise<void> => {
+      if (checked) {
+        const authenticated =
+          await checkGhAuthMutation.mutateAsync();
+        if (!authenticated) {
+          setGhWarning(true);
+          return;
+        }
+        setGhWarning(false);
+      }
+      setEnabled(checked);
+      setEnabledMutation.mutate(checked);
+    },
+    [checkGhAuthMutation, setEnabledMutation],
+  );
+
+  const handleScan = useCallback(async (): Promise<void> => {
+    try {
+      const msg = await triggerScanMutation.mutateAsync();
+      setScanMsg(msg);
+      toast.success(msg || "Scan complete");
+    } catch (e: unknown) {
+      toast.error(
+        `Scan failed: ${e instanceof Error ? e.message : String(e)}`,
+      );
+    }
+  }, [triggerScanMutation]);
+
+  const handleScanIntervalChange = useCallback(
+    (value: string): void => {
+      const v = Math.max(1, Number(value));
+      setScanIntervalMins(v);
+      setScanIntervalMutation.mutate(v * 60);
+    },
+    [setScanIntervalMutation],
+  );
+
+  const handleRefreshGhStatus = useCallback((): void => {
+    void checkGhAuthMutation.mutateAsync().then((authed) => {
+      if (authed) setGhWarning(false);
+    });
+  }, [checkGhAuthMutation]);
+
+  const isScanning = triggerScanMutation.isPending;
 
   return (
-    <div className="rounded-xl border border-slate-700/50 bg-slate-900/70 backdrop-blur-sm p-6">
-      <h3 className="text-sm font-semibold text-white mb-1">共建计划</h3>
-      <p className="text-xs text-slate-400 mb-3">
-        参与共建计划，自动收集异常并提交到 GitHub Issue
-      </p>
-
-      {/* master toggle */}
-      <div className="flex items-center justify-between mb-4 rounded-md bg-slate-800/50 px-3 py-2">
-        <span className="text-sm text-slate-300">
-          {enabled ? "已启用" : "已暂停"}
-        </span>
-        <button
-          onClick={async () => {
-            if (!enabled) {
-              // Turning ON: check gh auth first
-              const authenticated = await checkGhAuthenticated();
-              if (!authenticated) {
-                setGhWarning(true);
-                return;
-              }
-              setGhWarning(false);
-            }
-            setEnabled(!enabled);
-            void setExceptionCollectorEnabled(!enabled);
-          }}
-          className={`relative h-6 w-10 rounded-full transition-colors duration-200 ${
-            enabled ? "bg-brand-500" : "bg-slate-500"
-          }`}
-        >
-          <span
-            className={`absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform duration-200 ${
-              enabled ? "translate-x-4" : "translate-x-0"
-            }`}
-          />
-        </button>
-      </div>
-
-      {ghWarning && (
-        <p className="text-xs text-yellow-400 mb-3 bg-yellow-400/10 rounded-md px-3 py-2">
-          gh CLI 未登录。请先运行 <code className="text-yellow-300 bg-slate-700 px-1 rounded">gh auth login</code> 登录后再启用共建计划。
-        </p>
-      )}
-
-      {enabled && (
-        <>
-          {/* gh status */}
-      <div className="flex items-center gap-3 mb-4">
-        <div
-          className={`h-3 w-3 rounded-full ${
-            ghInstalled === null ? "bg-slate-500" : ghInstalled ? "bg-green-400" : "bg-yellow-400"
-          }`}
-        />
-        <span className="text-sm text-slate-300">
-          {ghInstalled === null
-            ? "检测中..."
-            : ghInstalled
-              ? "gh CLI 已安装 · 共建已激活"
-              : "gh CLI 未安装"}
-        </span>
-        <button
-          onClick={() => void checkGhInstalled().then(setGhInstalled)}
-          className="ml-auto rounded-md bg-slate-700 px-3 py-1 text-xs text-slate-300 hover:bg-slate-600"
-        >
-          重新检测
-        </button>
-      </div>
-
-      {!ghInstalled && ghInstalled !== null && (
-        <p className="text-xs text-yellow-400/80 mb-4">
-          安装 gh CLI 并登录后，异常将自动分析并创建 GitHub Issue。
-        </p>
-      )}
-
-      {/* scan interval config */}
-      <div className="flex items-center gap-3 mb-4">
-        <label className="text-xs text-slate-400 shrink-0">扫描间隔（分钟）</label>
-        <input
-          type="number"
-          value={scanIntervalMins}
-          min={1}
-          max={1440}
-          onChange={(e) => {
-            const v = Math.max(1, Number(e.target.value));
-            setScanIntervalMins(v);
-            void setScanInterval(v * 60);
-          }}
-          className="w-20 rounded-md bg-slate-800 border border-slate-600 px-2 py-1 text-sm text-white"
-        />
-      </div>
-
-      {/* project list */}
-      {projects.length > 0 && (
-        <div className="space-y-2 mb-4">
-          {projects.map((p) => (
-            <div
-              key={p.component}
-              className="flex items-center gap-3 rounded-md bg-slate-800/50 px-3 py-2"
-            >
-              <div className="flex-1 min-w-0">
-                <div className="text-sm text-slate-200 truncate">{p.component}</div>
-                <a
-                  href={`https://github.com/${p.github_repo}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-xs text-slate-500 hover:text-brand-400 truncate block"
-                >
-                  {p.github_repo}
-                </a>
-              </div>
-              <div className="flex items-center gap-3 text-xs shrink-0">
-                {p.total_collected > 0 ? (
-                  <>
-                    <span className="text-slate-500">{p.total_collected} 总计</span>
-                    <span className="text-green-400/80">{p.total_reported} 已上报</span>
-                    {p.pending > 0 && (
-                      <span className="text-yellow-400">{p.pending} 待上报</span>
-                    )}
-                  </>
-                ) : (
-                  <span className="text-slate-500">暂无数据</span>
-                )}
-              </div>
-            </div>
-          ))}
+    <Card>
+      <CardContent className="space-y-4 pt-4">
+        <div>
+          <h3 className="text-sm font-semibold mb-1">共建计划</h3>
+          <p className="text-xs text-muted-foreground mb-3">
+            参与共建计划，自动收集异常并提交到 GitHub Issue
+          </p>
         </div>
-      )}
 
-      {/* scan button */}
-      <div className="flex items-center gap-3">
-        <button
-          onClick={handleScan}
-          disabled={scanning}
-          className="rounded-md bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-500 disabled:opacity-50"
-        >
-          {scanning ? "扫描中..." : "手动扫描"}
-        </button>
-        {scanMsg && (
-          <span className="text-xs text-slate-400">{scanMsg}</span>
+        {/* master toggle */}
+        <div className="flex items-center justify-between rounded-md bg-muted/30 px-3 py-2">
+          <span className="text-sm">
+            {enabled ? "已启用" : "已暂停"}
+          </span>
+          <Switch
+            checked={enabled}
+            onCheckedChange={(checked) => {
+              void handleToggle(checked);
+            }}
+          />
+        </div>
+
+        {ghWarning && (
+          <p className="text-xs text-yellow-400 bg-yellow-400/10 rounded-md px-3 py-2">
+            gh CLI 未登录。请先运行{" "}
+            <code className="text-yellow-300 bg-muted px-1 rounded">
+              gh auth login
+            </code>{" "}
+            登录后再启用共建计划。
+          </p>
         )}
-      </div>
-        </>
-      )}
-    </div>
+
+        {enabled && (
+          <>
+            {/* gh status */}
+            <div className="flex items-center gap-3">
+              <div
+                className={`h-3 w-3 rounded-full ${
+                  ghInstalled === undefined
+                    ? "bg-slate-500"
+                    : ghInstalled
+                      ? "bg-green-400"
+                      : "bg-yellow-400"
+                }`}
+              />
+              <span className="text-sm">
+                {ghInstalled === undefined
+                  ? "检测中..."
+                  : ghInstalled
+                    ? "gh CLI 已安装 · 共建已激活"
+                    : "gh CLI 未安装"}
+              </span>
+              <Button
+                variant="secondary"
+                size="xs"
+                className="ml-auto"
+                onClick={handleRefreshGhStatus}
+              >
+                重新检测
+              </Button>
+            </div>
+
+            {ghInstalled === false && (
+              <p className="text-xs text-yellow-400/80">
+                安装 gh CLI 并登录后，异常将自动分析并创建 GitHub Issue。
+              </p>
+            )}
+
+            {/* scan interval config */}
+            <div className="flex items-center gap-3">
+              <Label className="text-xs text-muted-foreground shrink-0">
+                扫描间隔（分钟）
+              </Label>
+              <Input
+                type="number"
+                value={scanIntervalMins}
+                min={1}
+                max={1440}
+                onChange={(e) =>
+                  handleScanIntervalChange(e.target.value)
+                }
+                className="w-20"
+              />
+            </div>
+
+            {/* project list */}
+            {projects.length > 0 && (
+              <div className="space-y-2">
+                {projects.map((p: ProjectInfo) => (
+                  <div
+                    key={p.component}
+                    className="flex items-center gap-3 rounded-md bg-muted/30 px-3 py-2"
+                  >
+                    <div className="flex-1 min-w-0">
+                      <div className="text-sm truncate">
+                        {p.component}
+                      </div>
+                      <a
+                        href={`https://github.com/${p.github_repo}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-xs text-muted-foreground/60 hover:text-primary truncate block"
+                      >
+                        {p.github_repo}
+                      </a>
+                    </div>
+                    <div className="flex items-center gap-3 text-xs shrink-0">
+                      {p.total_collected > 0 ? (
+                        <>
+                          <span className="text-muted-foreground/60">
+                            {p.total_collected} 总计
+                          </span>
+                          <span className="text-green-400/80">
+                            {p.total_reported} 已上报
+                          </span>
+                          {p.pending > 0 && (
+                            <span className="text-yellow-400">
+                              {p.pending} 待上报
+                            </span>
+                          )}
+                        </>
+                      ) : (
+                        <span className="text-muted-foreground/60">
+                          暂无数据
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* scan button */}
+            <div className="flex items-center gap-3">
+              <Button
+                onClick={() => void handleScan()}
+                disabled={isScanning}
+              >
+                {isScanning ? "扫描中..." : "手动扫描"}
+              </Button>
+              {scanMsg && (
+                <span className="text-xs text-muted-foreground">
+                  {scanMsg}
+                </span>
+              )}
+            </div>
+          </>
+        )}
+      </CardContent>
+    </Card>
   );
 }

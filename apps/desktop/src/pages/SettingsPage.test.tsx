@@ -1,12 +1,21 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { BrowserRouter } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import SettingsPage from "../pages/SettingsPage";
+
+// Mock sonner toast
+vi.mock("sonner", () => ({
+  toast: {
+    success: vi.fn(),
+    error: vi.fn(),
+    info: vi.fn(),
+  },
+}));
 
 // Mock Tauri invoke for all backend calls
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(async (cmd: string, _args?: Record<string, unknown>) => {
-    // Return mock data based on command
     switch (cmd) {
       case "get_setting":
         return null; // Default: no saved settings
@@ -22,16 +31,48 @@ vi.mock("@tauri-apps/api/core", () => ({
         return { success: true, status: 200 };
       case "prune_cost_records":
         return 0;
+      case "get_proxy_status":
+        return { port: 11837, running: true };
+      case "get_current_app_version":
+        return "1.0.0";
+      case "check_gh_installed":
+        return true;
+      case "get_project_list":
+        return [];
+      case "get_scan_config":
+        return { enabled: true, scan_interval_secs: 300 };
       default:
         return null;
     }
   }),
 }));
 
-// Helper to render with router
-const renderWithRouter = (component: React.ReactNode): ReturnType<typeof render> => {
-  return render(<BrowserRouter>{component}</BrowserRouter>);
-};
+// QueryClient for tests
+function createTestQueryClient(): QueryClient {
+  return new QueryClient({
+    defaultOptions: {
+      queries: {
+        retry: false,
+        gcTime: 0,
+      },
+      mutations: {
+        retry: false,
+      },
+    },
+  });
+}
+
+// Helper to render with router and query client
+function renderWithProviders(
+  component: React.ReactNode,
+): ReturnType<typeof render> {
+  const queryClient = createTestQueryClient();
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <BrowserRouter>{component}</BrowserRouter>
+    </QueryClientProvider>,
+  );
+}
 
 describe("SettingsPage", () => {
   beforeEach(() => {
@@ -41,7 +82,7 @@ describe("SettingsPage", () => {
 
   describe("Theme switching", () => {
     it("should add 'light' class to documentElement when Light button is clicked", async () => {
-      renderWithRouter(<SettingsPage />);
+      renderWithProviders(<SettingsPage />);
 
       // Wait for component to load
       await waitFor(() => {
@@ -60,7 +101,7 @@ describe("SettingsPage", () => {
       // Start with light theme
       document.documentElement.classList.add("light");
 
-      renderWithRouter(<SettingsPage />);
+      renderWithProviders(<SettingsPage />);
 
       await waitFor(() => {
         expect(screen.getByText(/Appearance/i)).toBeInTheDocument();
@@ -75,7 +116,7 @@ describe("SettingsPage", () => {
     });
 
     it("should highlight the active theme button", async () => {
-      renderWithRouter(<SettingsPage />);
+      renderWithProviders(<SettingsPage />);
 
       await waitFor(() => {
         expect(screen.getByText(/Appearance/i)).toBeInTheDocument();
@@ -97,7 +138,7 @@ describe("SettingsPage", () => {
 
   describe("Language switching", () => {
     it("should have a language toggle button in Appearance section", async () => {
-      renderWithRouter(<SettingsPage />);
+      renderWithProviders(<SettingsPage />);
 
       await waitFor(() => {
         expect(screen.getByText(/Appearance/i)).toBeInTheDocument();
@@ -105,11 +146,13 @@ describe("SettingsPage", () => {
 
       // Should have language buttons (Chinese and English)
       expect(screen.getByRole("button", { name: /中文/i })).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: /English/i })).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: /English/i }),
+      ).toBeInTheDocument();
     });
 
     it("should switch i18n language when Chinese button is clicked", async () => {
-      renderWithRouter(<SettingsPage />);
+      renderWithProviders(<SettingsPage />);
 
       await waitFor(() => {
         expect(screen.getByText(/Appearance/i)).toBeInTheDocument();
@@ -124,7 +167,7 @@ describe("SettingsPage", () => {
     });
 
     it("should switch i18n language when English button is clicked", async () => {
-      renderWithRouter(<SettingsPage />);
+      renderWithProviders(<SettingsPage />);
 
       await waitFor(() => {
         expect(screen.getByText(/外观/i)).toBeInTheDocument(); // "Appearance" in Chinese
@@ -140,7 +183,7 @@ describe("SettingsPage", () => {
           // Page should show English section headers now
           expect(screen.getByText(/AI Configuration/i)).toBeInTheDocument();
         },
-        { timeout: 3000 }
+        { timeout: 3000 },
       );
 
       // English button should be active
@@ -150,7 +193,7 @@ describe("SettingsPage", () => {
 
   describe("Currency / Exchange Rate", () => {
     it("should show exchange rate input when language is English", async () => {
-      renderWithRouter(<SettingsPage />);
+      renderWithProviders(<SettingsPage />);
 
       // Switch to English first
       await waitFor(() => {
@@ -161,7 +204,7 @@ describe("SettingsPage", () => {
     });
 
     it("should show CNY label when language is Chinese", async () => {
-      renderWithRouter(<SettingsPage />);
+      renderWithProviders(<SettingsPage />);
 
       // Switch to Chinese first, then check
       await waitFor(() => {
@@ -173,7 +216,7 @@ describe("SettingsPage", () => {
     });
 
     it("should show exchange rate and be updated", async () => {
-      renderWithRouter(<SettingsPage />);
+      renderWithProviders(<SettingsPage />);
 
       // Switch to English
       await waitFor(() => {

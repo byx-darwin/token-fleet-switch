@@ -17,4 +17,19 @@ export const queryKeys = {
     bindings: (channelId: string) =>
       [...queryKeys.channels.all, "bindings", channelId] as const,
   },
+  settings: {
+    all: ["settings"] as const,
+  },
+  proxy: {
+    status: ["proxy", "status"] as const,
+    authToken: ["proxy", "authToken"] as const,
+  },
+  app: {
+    version: ["app", "version"] as const,
+  },
+  exceptionCollector: {
+    projects: ["exceptionCollector", "projects"] as const,
+    scanConfig: ["exceptionCollector", "scanConfig"] as const,
+    ghInstalled: ["exceptionCollector", "ghInstalled"] as const,
+  },
 } as const;
