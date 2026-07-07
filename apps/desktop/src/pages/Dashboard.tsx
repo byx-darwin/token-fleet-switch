@@ -109,7 +109,7 @@ export default function Dashboard(): React.JSX.Element {
           <span
             className={`inline-block h-2 w-2 rounded-full ${
               proxy === null
-                ? "bg-slate-500"
+                ? "bg-muted-foreground"
                 : proxy.running
                   ? "bg-emerald-500"
                   : "bg-red-500"

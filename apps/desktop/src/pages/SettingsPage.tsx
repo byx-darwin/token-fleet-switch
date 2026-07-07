@@ -402,7 +402,7 @@ export default function SettingsPage(): React.JSX.Element {
                   onClick={() => handleThemeChange(tVal)}
                   className={
                     theme === tVal
-                      ? "border-brand-500 bg-brand-500/10 text-brand-400"
+                      ? "border-primary bg-primary/10 text-primary"
                       : ""
                   }
                 >
@@ -743,7 +743,7 @@ function ExceptionCollectorSection(): React.JSX.Element {
               <div
                 className={`h-3 w-3 rounded-full ${
                   ghInstalled === undefined
-                    ? "bg-slate-500"
+                    ? "bg-muted-foreground"
                     : ghInstalled
                       ? "bg-green-400"
                       : "bg-yellow-400"
