@@ -1,8 +1,12 @@
-import { useEffect } from "react";
-import { X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { Channel } from "../../invoke";
 import { maskBaseUrl, getHealthColor } from "./topologyUtils";
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
 
 interface ChannelDetailDrawerProps {
   channel: Channel | null;
@@ -26,8 +30,8 @@ const healthLabel = {
 function Field({ label, value }: { label: string; value: string }): React.JSX.Element {
   return (
     <div className="flex flex-col gap-0.5">
-      <span className="text-[11px] font-medium text-slate-500">{label}</span>
-      <span className="text-sm text-slate-300">{value}</span>
+      <span className="text-[11px] font-medium text-muted-foreground">{label}</span>
+      <span className="text-sm text-foreground/80">{value}</span>
     </div>
   );
 }
@@ -39,16 +43,6 @@ export function ChannelDetailDrawer({
   onClose,
 }: ChannelDetailDrawerProps): React.JSX.Element | null {
   const { t } = useTranslation();
-
-  // Close on Esc
-  useEffect(() => {
-    if (!channel) return;
-    const handleKey = (e: KeyboardEvent): void => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", handleKey);
-    return () => window.removeEventListener("keydown", handleKey);
-  }, [channel, onClose]);
 
   if (!channel) return null;
 
@@ -62,29 +56,13 @@ export function ChannelDetailDrawer({
     : t("dashboard.topology.detail.unlimited");
 
   return (
-    <>
-      {/* Overlay */}
-      <div
-        className="fixed inset-0 z-40 bg-black/40"
-        onClick={onClose}
-      />
+    <Sheet open={true} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <SheetContent side="right" className="w-80">
+        <SheetHeader>
+          <SheetTitle>{channel.name}</SheetTitle>
+        </SheetHeader>
 
-      {/* Drawer */}
-      <div className="fixed right-0 top-0 z-50 flex h-full w-80 flex-col border-l border-slate-800 bg-slate-900 shadow-xl transition-transform duration-200 ease-out">
-        {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3">
-          <h3 className="text-sm font-semibold text-slate-200">{channel.name}</h3>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded p-1 text-slate-500 hover:bg-slate-800 hover:text-slate-300"
-          >
-            <X size={16} />
-          </button>
-        </div>
-
-        {/* Content */}
-        <div className="flex-1 space-y-4 overflow-auto p-4">
+        <div className="flex-1 space-y-4 overflow-auto py-4">
           {/* Health badge */}
           <span className={`inline-flex rounded border px-2 py-0.5 text-xs ${healthBadgeClass[color]}`}>
             {t(healthLabel[color])}
@@ -101,7 +79,7 @@ export function ChannelDetailDrawer({
           <Field label={t("dashboard.topology.detail.monthlyQuota")} value={quotaDisplay} />
           <Field label={t("dashboard.topology.detail.quotaPolicy")} value={channel.quotaPolicy} />
         </div>
-      </div>
-    </>
+      </SheetContent>
+    </Sheet>
   );
 }
