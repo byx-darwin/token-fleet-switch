@@ -54,4 +54,8 @@ export const queryKeys = {
     modelRecords: (project: string, model: string, days: number) =>
       ["cost", "modelRecords", project, model, days] as const,
   },
+  dashboard: {
+    overview: ["dashboard", "overview"] as const,
+    costTrend: (days: number) => ["dashboard", "costTrend", days] as const,
+  },
 } as const;
