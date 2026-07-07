@@ -332,8 +332,21 @@ async fn update_provider(
         .get("name")
         .and_then(serde_json::Value::as_str)
         .unwrap_or_default();
+    if name.trim().is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"error": "name is required"})),
+        )
+            .into_response();
+    }
+    let Ok(uuid) = uuid::Uuid::parse_str(&id) else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"error": format!("invalid UUID: {id}")})),
+        )
+            .into_response();
+    };
     let repo = token_fleet_switch_storage::SqliteProviderRepo::new(state.local_pool.clone());
-    let uuid = uuid::Uuid::parse_str(&id).unwrap_or_default();
     match repo.find_by_id(uuid).await {
         Ok(Some(mut p)) => {
             p.name = name.to_string();
@@ -367,8 +380,14 @@ async fn delete_provider(
     State(state): State<AdminState>,
     Path(id): Path<String>,
 ) -> impl IntoResponse {
+    let Ok(uuid) = uuid::Uuid::parse_str(&id) else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"error": format!("invalid UUID: {id}")})),
+        )
+            .into_response();
+    };
     let repo = token_fleet_switch_storage::SqliteProviderRepo::new(state.local_pool.clone());
-    let uuid = uuid::Uuid::parse_str(&id).unwrap_or_default();
     match token_fleet_switch_core::Crud::delete(&repo, uuid).await {
         Ok(()) => (StatusCode::OK, Json(serde_json::json!({"ok": true}))).into_response(),
         Err(e) => (
@@ -421,8 +440,14 @@ async fn create_model_handler(
         )
             .into_response();
     }
+    let Ok(pid) = uuid::Uuid::parse_str(provider_id) else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"error": format!("invalid providerId UUID: {provider_id}")})),
+        )
+            .into_response();
+    };
     let repo = token_fleet_switch_storage::SqliteModelRepo::new(state.local_pool.clone());
-    let pid = uuid::Uuid::parse_str(provider_id).unwrap_or_default();
     let mut m = match token_fleet_switch_core::Model::new(client_name, pid) {
         Ok(m) => m,
         Err(e) => {
@@ -468,7 +493,13 @@ async fn update_model_handler(
     Json(body): Json<serde_json::Value>,
 ) -> impl IntoResponse {
     let repo = token_fleet_switch_storage::SqliteModelRepo::new(state.local_pool.clone());
-    let uuid = uuid::Uuid::parse_str(&id).unwrap_or_default();
+    let Ok(uuid) = uuid::Uuid::parse_str(&id) else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"error": format!("invalid UUID: {id}")})),
+        )
+            .into_response();
+    };
     let existing = match repo.find_by_id(uuid).await {
         Ok(Some(m)) => m,
         Ok(None) => {
@@ -524,7 +555,13 @@ async fn delete_model_handler(
     Path(id): Path<String>,
 ) -> impl IntoResponse {
     let repo = token_fleet_switch_storage::SqliteModelRepo::new(state.local_pool.clone());
-    let uuid = uuid::Uuid::parse_str(&id).unwrap_or_default();
+    let Ok(uuid) = uuid::Uuid::parse_str(&id) else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"error": format!("invalid UUID: {id}")})),
+        )
+            .into_response();
+    };
     match token_fleet_switch_core::Crud::delete(&repo, uuid).await {
         Ok(()) => (StatusCode::OK, Json(serde_json::json!({"ok": true}))).into_response(),
         Err(e) => (
@@ -766,15 +803,15 @@ async fn probe_channel(
     let (url, body) = match protocol_str {
         "openai_chat" => (
             format!("{base_url}/v1/chat/completions"),
-            serde_json::json!({"model": upstream_name, "max_tokens": 1, "messages": [{"role": "user", "content": "hi"}]}),
+            &serde_json::json!({"model": upstream_name, "max_tokens": 1, "messages": [{"role": "user", "content": "hi"}]}),
         ),
         "anthropic_messages" => (
             format!("{base_url}/v1/messages"),
-            serde_json::json!({"model": upstream_name, "max_tokens": 1, "messages": [{"role": "user", "content": "hi"}]}),
+            &serde_json::json!({"model": upstream_name, "max_tokens": 1, "messages": [{"role": "user", "content": "hi"}]}),
         ),
         "openai_responses" => (
             format!("{base_url}/v1/responses"),
-            serde_json::json!({"model": upstream_name, "input": "hi"}),
+            &serde_json::json!({"model": upstream_name, "input": "hi"}),
         ),
         _ => {
             return Ok(Json(serde_json::json!({
@@ -1535,6 +1572,399 @@ mod tests {
         // After seed_init, there should be some projects (or empty array)
         // The key test: endpoint returns 200 and valid JSON array
         assert!(projects.is_empty() || !projects.is_empty()); // tautology: just verifying it's a valid array
+    }
+
+    // ── Provider / Model CRUD handler tests ────────────────────────────────
+
+    /// Helper: send a POST request with a JSON body.
+    fn make_json_request(method: Method, uri: &str, body: &serde_json::Value) -> Request<Body> {
+        Request::builder()
+            .method(method)
+            .uri(uri)
+            .header("Content-Type", "application/json")
+            .header("x-admin-key", "test-admin-key")
+            .body(Body::from(body.to_string()))
+            .unwrap()
+    }
+
+    // ── Provider tests ─────────────────────────────────────────────────────
+
+    #[tokio::test]
+    async fn test_create_provider_returns_201() {
+        let app = test_app().await;
+        let resp = app
+            .oneshot(make_json_request(
+                Method::POST,
+                "/admin/providers",
+                &serde_json::json!({"name": "TestProvider"}),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::CREATED);
+        let body = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let created: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(
+            created.get("name").and_then(Value::as_str).unwrap(),
+            "TestProvider"
+        );
+        assert!(
+            !created
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[tokio::test]
+    async fn test_create_provider_empty_name_returns_400() {
+        let app = test_app().await;
+        let resp = app
+            .oneshot(make_json_request(
+                Method::POST,
+                "/admin/providers",
+                &serde_json::json!({"name": ""}),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn test_create_provider_missing_name_returns_400() {
+        let app = test_app().await;
+        let resp = app
+            .oneshot(make_json_request(
+                Method::POST,
+                "/admin/providers",
+                &serde_json::json!({}),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn test_update_provider_returns_200() {
+        let app = test_app().await;
+        // Create a provider first
+        let resp = app
+            .clone()
+            .oneshot(make_json_request(
+                Method::POST,
+                "/admin/providers",
+                &serde_json::json!({"name": "ToUpdate"}),
+            ))
+            .await
+            .unwrap();
+        let body = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let created: Value = serde_json::from_slice(&body).unwrap();
+        let id = created.get("id").and_then(Value::as_str).unwrap();
+
+        // Update it
+        let resp = app
+            .oneshot(make_json_request(
+                Method::PUT,
+                &format!("/admin/providers/{id}"),
+                &serde_json::json!({"name": "UpdatedName"}),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let updated: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(
+            updated.get("name").and_then(Value::as_str).unwrap(),
+            "UpdatedName"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_update_provider_empty_name_returns_400() {
+        let app = test_app().await;
+        // Create a provider first
+        let resp = app
+            .clone()
+            .oneshot(make_json_request(
+                Method::POST,
+                "/admin/providers",
+                &serde_json::json!({"name": "ForEmptyTest"}),
+            ))
+            .await
+            .unwrap();
+        let body = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let created: Value = serde_json::from_slice(&body).unwrap();
+        let id = created.get("id").and_then(Value::as_str).unwrap();
+
+        // Try to update with empty name
+        let resp = app
+            .oneshot(make_json_request(
+                Method::PUT,
+                &format!("/admin/providers/{id}"),
+                &serde_json::json!({"name": ""}),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn test_update_provider_invalid_uuid_returns_400() {
+        let app = test_app().await;
+        let resp = app
+            .oneshot(make_json_request(
+                Method::PUT,
+                "/admin/providers/not-a-uuid",
+                &serde_json::json!({"name": "ValidName"}),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn test_delete_provider_returns_200() {
+        let app = test_app().await;
+        // Create a provider first
+        let resp = app
+            .clone()
+            .oneshot(make_json_request(
+                Method::POST,
+                "/admin/providers",
+                &serde_json::json!({"name": "ToDelete"}),
+            ))
+            .await
+            .unwrap();
+        let body = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let created: Value = serde_json::from_slice(&body).unwrap();
+        let id = created.get("id").and_then(Value::as_str).unwrap();
+
+        // Delete it
+        let resp = app
+            .oneshot(make_authed_request(
+                Method::DELETE,
+                &format!("/admin/providers/{id}"),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn test_delete_provider_invalid_uuid_returns_400() {
+        let app = test_app().await;
+        let resp = app
+            .oneshot(make_authed_request(
+                Method::DELETE,
+                "/admin/providers/not-a-uuid",
+            ))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    }
+
+    // ── Model tests ────────────────────────────────────────────────────────
+
+    /// Helper: create a provider via the API and return its UUID string.
+    async fn create_test_provider(app: &Router) -> String {
+        let resp = app
+            .clone()
+            .oneshot(make_json_request(
+                Method::POST,
+                "/admin/providers",
+                &serde_json::json!({"name": "ModelTestProvider"}),
+            ))
+            .await
+            .unwrap();
+        let body = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let created: Value = serde_json::from_slice(&body).unwrap();
+        created
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap()
+            .to_string()
+    }
+
+    #[tokio::test]
+    async fn test_create_model_returns_201() {
+        let app = test_app().await;
+        let provider_id = create_test_provider(&app).await;
+
+        let resp = app
+            .oneshot(make_json_request(
+                Method::POST,
+                "/admin/models",
+                &serde_json::json!({
+                    "clientName": "test-model",
+                    "providerId": provider_id,
+                }),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::CREATED);
+        let body = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let created: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(
+            created.get("clientName").and_then(Value::as_str).unwrap(),
+            "test-model"
+        );
+        assert_eq!(
+            created.get("providerId").and_then(Value::as_str).unwrap(),
+            provider_id
+        );
+    }
+
+    #[tokio::test]
+    async fn test_create_model_invalid_provider_id_returns_400() {
+        let app = test_app().await;
+        let resp = app
+            .oneshot(make_json_request(
+                Method::POST,
+                "/admin/models",
+                &serde_json::json!({
+                    "clientName": "test-model",
+                    "providerId": "not-a-uuid",
+                }),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn test_create_model_missing_fields_returns_400() {
+        let app = test_app().await;
+        let resp = app
+            .oneshot(make_json_request(
+                Method::POST,
+                "/admin/models",
+                &serde_json::json!({}),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn test_update_model_returns_200() {
+        let app = test_app().await;
+        let provider_id = create_test_provider(&app).await;
+
+        // Create a model
+        let resp = app
+            .clone()
+            .oneshot(make_json_request(
+                Method::POST,
+                "/admin/models",
+                &serde_json::json!({
+                    "clientName": "model-to-update",
+                    "providerId": provider_id,
+                }),
+            ))
+            .await
+            .unwrap();
+        let body = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let created: Value = serde_json::from_slice(&body).unwrap();
+        let id = created.get("id").and_then(Value::as_str).unwrap();
+
+        // Update it
+        let resp = app
+            .oneshot(make_json_request(
+                Method::PUT,
+                &format!("/admin/models/{id}"),
+                &serde_json::json!({
+                    "clientName": "updated-model-name",
+                }),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let updated: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(
+            updated.get("clientName").and_then(Value::as_str).unwrap(),
+            "updated-model-name"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_update_model_invalid_uuid_returns_400() {
+        let app = test_app().await;
+        let resp = app
+            .oneshot(make_json_request(
+                Method::PUT,
+                "/admin/models/not-a-uuid",
+                &serde_json::json!({"clientName": "test"}),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn test_delete_model_returns_200() {
+        let app = test_app().await;
+        let provider_id = create_test_provider(&app).await;
+
+        // Create a model
+        let resp = app
+            .clone()
+            .oneshot(make_json_request(
+                Method::POST,
+                "/admin/models",
+                &serde_json::json!({
+                    "clientName": "model-to-delete",
+                    "providerId": provider_id,
+                }),
+            ))
+            .await
+            .unwrap();
+        let body = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let created: Value = serde_json::from_slice(&body).unwrap();
+        let id = created.get("id").and_then(Value::as_str).unwrap();
+
+        // Delete it
+        let resp = app
+            .oneshot(make_authed_request(
+                Method::DELETE,
+                &format!("/admin/models/{id}"),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn test_delete_model_invalid_uuid_returns_400() {
+        let app = test_app().await;
+        let resp = app
+            .oneshot(make_authed_request(
+                Method::DELETE,
+                "/admin/models/not-a-uuid",
+            ))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
     }
 
     // ── compute_time_range tests ─────────────────────────────────────────
