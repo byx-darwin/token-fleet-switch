@@ -71,13 +71,14 @@ impl token_fleet_switch_core::Crud<Model> for SqliteModelRepo {
         conn(&self.pool)?
             .execute(
                 "UPDATE models SET \
-                 provider_id=?1,client_name=?2,price_input=?3,price_output=?4,context_window=?5 \
-                 WHERE id=?6",
+                 provider_id=?1,client_name=?2,price_input=?3,price_output=?4,currency=?5,\
+                 context_window=?6 WHERE id=?7",
                 rusqlite::params![
                     e.provider_id.to_string(),
                     e.client_name,
                     e.price_input.to_f64().unwrap_or(0.0),
                     e.price_output.to_f64().unwrap_or(0.0),
+                    e.currency,
                     e.context_window as i64,
                     e.id.to_string(),
                 ],
@@ -265,5 +266,26 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[tokio::test]
+    async fn test_should_update_model_currency() {
+        let (pool, _d, pid) = setup();
+        let repo = SqliteModelRepo::new(pool);
+        let m = Model::new("test-model", pid).unwrap();
+        let c = repo.create(m).await.unwrap();
+        assert_eq!(c.currency, "USD");
+
+        // Update currency to CNY
+        let mut updated = c.clone();
+        updated.currency = "CNY".into();
+        updated.price_input = rust_decimal::Decimal::new(10, 0);
+        let result = repo.update(updated).await.unwrap();
+        assert_eq!(result.currency, "CNY");
+
+        // Verify from DB
+        let fetched = repo.find_by_id(c.id).await.unwrap().unwrap();
+        assert_eq!(fetched.currency, "CNY");
+        assert_eq!(fetched.price_input, rust_decimal::Decimal::new(10, 0));
     }
 }

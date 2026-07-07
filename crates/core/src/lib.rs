@@ -248,6 +248,24 @@ impl Model {
     }
 }
 
+/// Partial update fields for a [`Model`].
+///
+/// Only non-`None` fields are applied in the UPDATE statement.
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelUpdate {
+    /// Updated client name.
+    pub client_name: Option<String>,
+    /// Updated input price per 1M tokens.
+    pub price_input: Option<Decimal>,
+    /// Updated output price per 1M tokens.
+    pub price_output: Option<Decimal>,
+    /// Updated currency code ("USD" or "CNY").
+    pub currency: Option<String>,
+    /// Updated context window size.
+    pub context_window: Option<u64>,
+}
+
 /// A model-to-channel binding stored in [`AgentConfig`].
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct ChannelMapping {
