@@ -74,6 +74,30 @@ pub async fn delete_provider(id: String, state: State<'_, AppState>) -> Result<b
     Ok(true)
 }
 
+/// Updates a provider's name via Admin API.
+///
+/// # Errors
+///
+/// Returns an error string if the Admin API operation fails.
+#[tauri::command]
+pub async fn update_provider(
+    id: String,
+    name: String,
+    state: State<'_, AppState>,
+) -> Result<serde_json::Value, String> {
+    let url = format!("{}/admin/providers/{id}", state.admin_base_url);
+    let resp = state
+        .http
+        .put(&url)
+        .header("x-admin-key", &state.active_admin_key())
+        .json(&serde_json::json!({"name": name}))
+        .send()
+        .await
+        .map_err(|e| format!("Admin API: {e}"))?;
+    state.data_cache.invalidate_providers_cache();
+    resp.json().await.map_err(|e| format!("JSON: {e}"))
+}
+
 /// Creates a new AI model under a provider via Admin API.
 ///
 /// # Errors
@@ -122,6 +146,39 @@ pub async fn delete_model(id: String, state: State<'_, AppState>) -> Result<bool
         .await
         .map_err(|e| format!("Admin API: {e}"))?;
     Ok(true)
+}
+
+/// Updates a model's fields via Admin API.
+///
+/// # Errors
+///
+/// Returns an error string if the Admin API operation fails.
+#[tauri::command(rename_all = "camelCase")]
+pub async fn update_model(
+    id: String,
+    client_name: Option<String>,
+    price_input: Option<f64>,
+    price_output: Option<f64>,
+    currency: Option<String>,
+    context_window: Option<u64>,
+    state: State<'_, AppState>,
+) -> Result<serde_json::Value, String> {
+    let url = format!("{}/admin/models/{id}", state.admin_base_url);
+    let resp = state
+        .http
+        .put(&url)
+        .header("x-admin-key", &state.active_admin_key())
+        .json(&serde_json::json!({
+            "clientName": client_name,
+            "priceInput": price_input,
+            "priceOutput": price_output,
+            "currency": currency,
+            "contextWindow": context_window,
+        }))
+        .send()
+        .await
+        .map_err(|e| format!("Admin API: {e}"))?;
+    resp.json().await.map_err(|e| format!("JSON: {e}"))
 }
 
 /// Lists AI models via Admin API, optionally filtered by provider.

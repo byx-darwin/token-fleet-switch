@@ -390,9 +390,11 @@ pub fn run() {
             // Channel
             commands::channel::list_providers,
             commands::channel::create_provider,
+            commands::channel::update_provider,
             commands::channel::delete_provider,
             commands::channel::list_models,
             commands::channel::create_model,
+            commands::channel::update_model,
             commands::channel::delete_model,
             commands::channel::list_channels,
             commands::channel::create_channel,
