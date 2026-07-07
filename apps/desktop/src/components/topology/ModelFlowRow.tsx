@@ -32,15 +32,15 @@ export function ModelFlowRow({
   return (
     <div className="flex items-start gap-3">
       {/* Model node — fixed on the left */}
-      <div className="flex shrink-0 flex-col items-center rounded-lg border border-slate-700 bg-slate-800/80 px-4 py-3">
-        <span className="text-xs font-medium text-slate-300">{model.clientName}</span>
-        <span className="mt-0.5 text-[10px] text-slate-500">{providerName}</span>
+      <div className="flex shrink-0 flex-col items-center rounded-lg border border-border bg-muted/80 px-4 py-3">
+        <span className="text-xs font-medium text-foreground/80">{model.clientName}</span>
+        <span className="mt-0.5 text-[10px] text-muted-foreground">{providerName}</span>
       </div>
 
       {channels.length === 0 ? (
         <div className="flex items-center gap-2 py-3">
           <FlowArrow animated={false} />
-          <span className="text-xs text-slate-600 italic">无通道</span>
+          <span className="text-xs text-muted-foreground/60 italic">无通道</span>
         </div>
       ) : (
         /* Vertical channel list */
