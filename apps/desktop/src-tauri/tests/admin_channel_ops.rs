@@ -293,9 +293,10 @@ mod tests {
 
         // Resolve via the same function the Tauri command uses, so this mirrors
         // what the frontend receives from `list_channel_models`.
-        let bindings = token_fleet_switch_desktop::commands::channel::resolve_channel_model_bindings(
-            &mappings, &models, None,
-        );
+        let bindings =
+            token_fleet_switch_desktop::commands::channel::resolve_channel_model_bindings(
+                &mappings, &models, None,
+            );
         assert!(
             !bindings.is_empty(),
             "seed should produce at least one resolved binding"
