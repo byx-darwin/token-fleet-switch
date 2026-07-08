@@ -278,4 +278,38 @@ mod tests {
             "expected the openai_chat protocol entry"
         );
     }
+
+    // ── Channel-model binding resolution ────────────────────────────────────
+
+    #[tokio::test]
+    async fn test_should_drop_unresolved_mappings_in_list_channel_models() {
+        let (status, mappings): (StatusCode, Vec<Value>) =
+            common::send_json(app().await, common::authed_get("/admin/model-mappings")).await;
+        let (status2, models): (StatusCode, Vec<Value>) =
+            common::send_json(app().await, common::authed_get("/admin/models")).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(status2, StatusCode::OK);
+
+        // Resolve via the same function the Tauri command uses, so this mirrors
+        // what the frontend receives from `list_channel_models`.
+        let bindings = token_fleet_switch_desktop::commands::channel::resolve_channel_model_bindings(
+            &mappings, &models, None,
+        );
+        assert!(
+            !bindings.is_empty(),
+            "seed should produce at least one resolved binding"
+        );
+        for binding in &bindings {
+            assert!(
+                !binding.model_id.starts_with("unknown:"),
+                "model_id must not be a sentinel: {}",
+                binding.model_id
+            );
+            assert!(
+                !binding.model_id.is_empty(),
+                "model_id must not be empty on a resolved binding"
+            );
+        }
+    }
 }
