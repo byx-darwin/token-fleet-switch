@@ -124,6 +124,40 @@ function tQuotaPolicy(s: string, t: (k: string) => string): string {
   return map[s] ?? s;
 }
 
+/** Resolve the display fields for a channel-bound model row.
+ *
+ * When `models` cannot resolve the binding's `modelId`, the row falls back to
+ * the binding's `upstreamName`/`currency`/`price*` — the authoritative data in
+ * the join table — so the UI never shows a bare "unknown" label while richer
+ * data is available.
+ *
+ * `unknownLabel` is injected (rather than read from `t`) so the function is
+ * pure and unit-testable without an i18next mock.
+ */
+export function resolveBindingDisplay(
+  cm: {
+    modelId: string;
+    upstreamName: string;
+    priceInput: number;
+    priceOutput: number;
+    currency: string;
+  },
+  models: Model[],
+  unknownLabel: string,
+): {
+  displayName: string;
+  displayCurrency: string;
+  displayInput: string;
+  displayOutput: string;
+} {
+  const m = models.find((mod) => mod.id === cm.modelId);
+  const displayName = m?.clientName || cm.upstreamName || unknownLabel;
+  const displayCurrency = m?.currency || cm.currency;
+  const displayInput = (m ? m.priceInput : cm.priceInput).toFixed(2);
+  const displayOutput = (m ? m.priceOutput : cm.priceOutput).toFixed(2);
+  return { displayName, displayCurrency, displayInput, displayOutput };
+}
+
 /** Map health status to Badge variant. */
 function healthBadgeVariant(
   status: string,
@@ -1562,21 +1596,26 @@ export default function ChannelPage(): React.JSX.Element {
             </p>
             <div className="rounded-lg border border-border bg-muted/50 divide-y divide-border">
               {channelBoundModels.map((cm) => {
-                const m = models.find((mod) => mod.id === cm.modelId);
+                const {
+                  displayName,
+                  displayCurrency,
+                  displayInput,
+                  displayOutput,
+                } = resolveBindingDisplay(cm, models, t("channels.unknown"));
                 return (
                   <div
                     key={cm.modelId}
                     className="px-3 py-2 flex items-center justify-between"
                   >
-                    <div>
-                      <p className="text-sm font-medium">
-                        {m?.clientName ?? t("channels.unknown")}
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium truncate" title={displayName}>
+                        {displayName}
                       </p>
                       <p className="text-xs text-muted-foreground">
-                        {cm.currency === "CNY" ? "¥" : "$"}
-                        {Number(cm.priceInput).toFixed(2)}/M in &middot;{" "}
-                        {cm.currency === "CNY" ? "¥" : "$"}
-                        {Number(cm.priceOutput).toFixed(2)}/M out
+                        {displayCurrency === "CNY" ? "¥" : "$"}
+                        {displayInput}/M in &middot;{" "}
+                        {displayCurrency === "CNY" ? "¥" : "$"}
+                        {displayOutput}/M out
                       </p>
                     </div>
                   </div>
