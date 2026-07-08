@@ -1506,11 +1506,9 @@ export default function ChannelPage(): React.JSX.Element {
           <div>
             <h3 className="text-base font-semibold">{selectedChannel.name}</h3>
             <p className="text-xs text-muted-foreground">
-              {channelProvider?.name ??
-                channelModel?.providerId ??
-                t("channels.unknown")}{" "}
-              /{" "}
+              {channelProvider?.name ?? t("channels.unknown")} /{" "}
               {channelModel?.clientName ??
+                channelBoundModels[0]?.upstreamName ??
                 t("channels.unknown")}
             </p>
           </div>
