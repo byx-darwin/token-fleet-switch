@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
-import ChannelPage from "./ChannelPage";
+import ChannelPage, { resolveBindingDisplay } from "./ChannelPage";
 import { toast } from "sonner";
-import type { Protocol, BillingType, HealthStatus, QuotaPolicy } from "../invoke";
+import type { Model, Protocol, BillingType, HealthStatus, QuotaPolicy } from "../invoke";
 
 // ── 模块 Mock ─────────────────────────────────────────────────────────────────
 
@@ -572,5 +572,109 @@ describe("ChannelPage — 测试连接", () => {
       expect(card).not.toBeNull();
       expect(screen.getByText("Connection refused")).toBeInTheDocument();
     });
+  });
+});
+
+// ── resolveBindingDisplay 回归测试（Issue #9 Task 2）──────────────────────────
+
+describe("resolveBindingDisplay — upstream_name fallback", () => {
+  const UNKNOWN = "channels.unknown";
+
+  it("test_should_prefer_client_name_when_model_resolves", () => {
+    const models: Model[] = [
+      {
+        id: "m-1",
+        providerId: "p-1",
+        clientName: "GPT-4o",
+        priceInput: 2.5,
+        priceOutput: 10.0,
+        currency: "USD",
+        contextWindow: 128000,
+        channelCount: 1,
+        createdAt: "2024-01-01T00:00:00Z",
+      },
+    ];
+    const r = resolveBindingDisplay(
+      {
+        modelId: "m-1",
+        upstreamName: "gpt-4o-2024-08-06",
+        priceInput: 5.0,
+        priceOutput: 15.0,
+        currency: "USD",
+      },
+      models,
+      UNKNOWN,
+    );
+    expect(r.displayName).toBe("GPT-4o");
+    // 模型已解析 → 使用模型自身的 pricing，而不是 join 表的 pricing
+    expect(r.displayCurrency).toBe("USD");
+    expect(r.displayInput).toBe("2.50");
+    expect(r.displayOutput).toBe("10.00");
+  });
+
+  it("test_should_fall_back_to_upstream_name_when_model_unknown", () => {
+    const r = resolveBindingDisplay(
+      {
+        modelId: "missing",
+        upstreamName: "claude-sonnet-4-20250514",
+        priceInput: 3.0,
+        priceOutput: 15.0,
+        currency: "USD",
+      },
+      [],
+      UNKNOWN,
+    );
+    // 关键回归点：模型未解析时，显示 upstream_name 而非 "unknown"
+    expect(r.displayName).toBe("claude-sonnet-4-20250514");
+    expect(r.displayName).not.toBe(UNKNOWN);
+    // 价格应回退到 join 表中的值
+    expect(r.displayInput).toBe("3.00");
+    expect(r.displayOutput).toBe("15.00");
+  });
+
+  it("test_should_use_unknown_label_when_model_and_upstream_both_missing", () => {
+    const r = resolveBindingDisplay(
+      {
+        modelId: "missing",
+        upstreamName: "",
+        priceInput: 1.0,
+        priceOutput: 2.0,
+        currency: "CNY",
+      },
+      [],
+      UNKNOWN,
+    );
+    expect(r.displayName).toBe(UNKNOWN);
+    expect(r.displayCurrency).toBe("CNY");
+    expect(r.displayInput).toBe("1.00");
+    expect(r.displayOutput).toBe("2.00");
+  });
+
+  it("test_should_prefer_client_name_over_upstream_name_when_both_exist", () => {
+    const models: Model[] = [
+      {
+        id: "m-2",
+        providerId: "p-1",
+        clientName: "Sonnet 4",
+        priceInput: 3.0,
+        priceOutput: 15.0,
+        currency: "USD",
+        contextWindow: 200000,
+        channelCount: 0,
+        createdAt: "2024-01-01T00:00:00Z",
+      },
+    ];
+    const r = resolveBindingDisplay(
+      {
+        modelId: "m-2",
+        upstreamName: "claude-sonnet-4-20250514",
+        priceInput: 6.0,
+        priceOutput: 30.0,
+        currency: "USD",
+      },
+      models,
+      UNKNOWN,
+    );
+    expect(r.displayName).toBe("Sonnet 4");
   });
 });

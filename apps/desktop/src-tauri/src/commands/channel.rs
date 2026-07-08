@@ -464,6 +464,82 @@ pub async fn reorder_channels(
     Ok(true)
 }
 
+/// Resolves raw model mappings to [`ChannelModelBinding`] values.
+///
+/// For each mapping, the `model_id` is resolved by matching `client_name` first,
+/// then `upstream_name` against the model registry. Unresolved mappings are
+/// dropped — they have no pricing/metadata context downstream, so emitting a
+/// sentinel ID would only propagate "未知" to the frontend.
+///
+/// Visible for integration tests.
+#[must_use]
+pub fn resolve_channel_model_bindings(
+    mappings: &[serde_json::Value],
+    models: &[serde_json::Value],
+    channel_id: Option<&str>,
+) -> Vec<ChannelModelBinding> {
+    let mut name_to_id: HashMap<String, String> = HashMap::new();
+    for model in models {
+        let id = model["id"].as_str().unwrap_or("").to_string();
+        let name = model["clientName"].as_str().unwrap_or("").to_string();
+        if !id.is_empty() && !name.is_empty() {
+            name_to_id.insert(name, id);
+        }
+    }
+
+    mappings
+        .iter()
+        .filter_map(|m| {
+            let ch_id = m["channelId"].as_str().unwrap_or("");
+            let client_name = m["clientName"].as_str().unwrap_or("");
+            if ch_id.is_empty() || client_name.is_empty() {
+                return None;
+            }
+            if let Some(cid) = channel_id
+                && ch_id != cid
+            {
+                return None;
+            }
+            // Resolve model_id by client_name then upstream_name; drop when neither matches.
+            let model_id = name_to_id.get(client_name).cloned().or_else(|| {
+                let upstream = m["upstreamName"].as_str().filter(|s| !s.is_empty())?;
+                models
+                    .iter()
+                    .find(|mo| mo["clientName"].as_str() == Some(upstream))
+                    .and_then(|mo| mo["id"].as_str())
+                    .map(str::to_string)
+            });
+            let Some(model_id) = model_id else {
+                // Skip bindings that reference no existing model — they cannot be
+                // resolved to a pricing/metadata context downstream.
+                return None;
+            };
+            let model = models
+                .iter()
+                .find(|mo| mo["clientName"].as_str() == Some(client_name));
+            let price_input = model
+                .and_then(|mo| mo["priceInput"].as_f64())
+                .unwrap_or(0.0);
+            let price_output = model
+                .and_then(|mo| mo["priceOutput"].as_f64())
+                .unwrap_or(0.0);
+            let currency = model
+                .and_then(|mo| mo["currency"].as_str())
+                .unwrap_or("CNY")
+                .to_string();
+            Some(ChannelModelBinding {
+                channel_id: ch_id.to_string(),
+                model_id,
+                upstream_name: m["upstreamName"].as_str().unwrap_or("").to_string(),
+                protocols: m["protocols"].as_str().unwrap_or("[]").to_string(),
+                price_input,
+                price_output,
+                currency,
+            })
+        })
+        .collect()
+}
+
 /// Lists all channel-model bindings, or filtered by channel.
 ///
 /// # Errors
@@ -500,56 +576,7 @@ pub async fn list_channel_models(
         _ => return Ok(Vec::new()),
     };
 
-    let mut name_to_id: HashMap<String, String> = HashMap::new();
-    for model in &models {
-        let id = model["id"].as_str().unwrap_or("").to_string();
-        let name = model["clientName"].as_str().unwrap_or("").to_string();
-        if !id.is_empty() && !name.is_empty() {
-            name_to_id.insert(name, id);
-        }
-    }
-
-    let bindings: Vec<ChannelModelBinding> = mappings
-        .iter()
-        .filter_map(|m| {
-            let ch_id = m["channelId"].as_str().unwrap_or("");
-            let client_name = m["clientName"].as_str().unwrap_or("");
-            if ch_id.is_empty() || client_name.is_empty() {
-                return None;
-            }
-            if let Some(ref cid) = channel_id
-                && ch_id != cid.as_str()
-            {
-                return None;
-            }
-            let model_id = name_to_id
-                .get(client_name)
-                .cloned()
-                .unwrap_or_else(|| format!("unknown:{client_name}"));
-            let model = models
-                .iter()
-                .find(|mo| mo["clientName"].as_str() == Some(client_name));
-            let price_input = model
-                .and_then(|mo| mo["priceInput"].as_f64())
-                .unwrap_or(0.0);
-            let price_output = model
-                .and_then(|mo| mo["priceOutput"].as_f64())
-                .unwrap_or(0.0);
-            let currency = model
-                .and_then(|mo| mo["currency"].as_str())
-                .unwrap_or("CNY")
-                .to_string();
-            Some(ChannelModelBinding {
-                channel_id: ch_id.to_string(),
-                model_id,
-                upstream_name: m["upstreamName"].as_str().unwrap_or("").to_string(),
-                protocols: m["protocols"].as_str().unwrap_or("[]").to_string(),
-                price_input,
-                price_output,
-                currency,
-            })
-        })
-        .collect();
+    let bindings = resolve_channel_model_bindings(&mappings, &models, channel_id.as_deref());
 
     println!("[list_channel_models] {} bindings", bindings.len());
     Ok(bindings)
@@ -753,4 +780,153 @@ pub async fn test_channel_connection(
         latency_ms,
         message,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        reason = "test code uses indexing/expect/unwrap for assertions"
+    )]
+
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn test_should_drop_unresolved_mappings_in_resolve_channel_model_bindings() {
+        // Model registry: two known models keyed by `client_name`.
+        let models = vec![
+            json!({
+                "id": "deepseek:deepseek-v4-flash",
+                "clientName": "deepseek-v4-flash",
+                "priceInput": 1.0,
+                "priceOutput": 2.0,
+                "currency": "CNY",
+            }),
+            json!({
+                "id": "anthropic:claude-sonnet",
+                "clientName": "claude-sonnet",
+                "priceInput": 3.0,
+                "priceOutput": 4.0,
+                "currency": "USD",
+            }),
+        ];
+
+        // Three mappings:
+        // 1. resolvable by client_name (`claude-sonnet` exists in registry).
+        // 2. resolvable by upstream_name (`unknown-client` maps upstream to a known model
+        //    client_name).
+        // 3. unresolvable — neither client_name nor upstream_name matches.
+        let mappings = vec![
+            json!({
+                "channelId": "ch1",
+                "clientName": "claude-sonnet",
+                "upstreamName": "claude-sonnet-4",
+                "protocols": "[]",
+            }),
+            json!({
+                "channelId": "ch1",
+                "clientName": "unknown-client",
+                "upstreamName": "deepseek-v4-flash",
+                "protocols": "[]",
+            }),
+            json!({
+                "channelId": "ch1",
+                "clientName": "ghost-model",
+                "upstreamName": "nobody",
+                "protocols": "[]",
+            }),
+        ];
+
+        let bindings = resolve_channel_model_bindings(&mappings, &models, None);
+
+        // The ghost mapping must be dropped, not emitted with a sentinel.
+        assert_eq!(
+            bindings.len(),
+            2,
+            "only resolvable mappings must survive; got {bindings:?}"
+        );
+        assert!(
+            bindings.iter().all(|b| !b.model_id.starts_with("unknown:")),
+            "a binding must never expose a sentinel model_id; got {bindings:?}"
+        );
+
+        // First binding resolved by client_name directly.
+        assert_eq!(bindings[0].model_id, "anthropic:claude-sonnet");
+        // Second binding resolved by upstream_name fallback.
+        assert_eq!(bindings[1].model_id, "deepseek:deepseek-v4-flash");
+    }
+
+    #[test]
+    fn test_should_filter_by_channel_id() {
+        let models = vec![json!({
+            "id": "deepseek:v4",
+            "clientName": "v4",
+            "priceInput": 1.0,
+            "priceOutput": 2.0,
+            "currency": "CNY",
+        })];
+        let mappings = vec![
+            json!({
+                "channelId": "ch-a",
+                "clientName": "v4",
+                "upstreamName": "",
+                "protocols": "[]",
+            }),
+            json!({
+                "channelId": "ch-b",
+                "clientName": "v4",
+                "upstreamName": "",
+                "protocols": "[]",
+            }),
+        ];
+
+        let all = resolve_channel_model_bindings(&mappings, &models, None);
+        assert_eq!(all.len(), 2);
+
+        let filtered = resolve_channel_model_bindings(&mappings, &models, Some("ch-a"));
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered[0].channel_id, "ch-a");
+    }
+
+    #[test]
+    fn test_should_skip_mappings_with_empty_keys() {
+        let models = vec![json!({
+            "id": "deepseek:v4",
+            "clientName": "v4",
+            "priceInput": 1.0,
+            "priceOutput": 2.0,
+            "currency": "CNY",
+        })];
+        let mappings = vec![
+            // empty client_name — must be dropped
+            json!({
+                "channelId": "ch1",
+                "clientName": "",
+                "upstreamName": "",
+                "protocols": "[]",
+            }),
+            // empty channelId — must be dropped
+            json!({
+                "channelId": "",
+                "clientName": "v4",
+                "upstreamName": "",
+                "protocols": "[]",
+            }),
+            // valid
+            json!({
+                "channelId": "ch1",
+                "clientName": "v4",
+                "upstreamName": "",
+                "protocols": "[]",
+            }),
+        ];
+
+        let bindings = resolve_channel_model_bindings(&mappings, &models, None);
+        assert_eq!(bindings.len(), 1);
+        assert_eq!(bindings[0].model_id, "deepseek:v4");
+    }
 }
