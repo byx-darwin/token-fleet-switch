@@ -817,8 +817,8 @@ mod tests {
 
         // Three mappings:
         // 1. resolvable by client_name (`claude-sonnet` exists in registry).
-        // 2. resolvable by upstream_name (`unknown-client` maps upstream to a
-        //    known model client_name).
+        // 2. resolvable by upstream_name (`unknown-client` maps upstream to a known model
+        //    client_name).
         // 3. unresolvable — neither client_name nor upstream_name matches.
         let mappings = vec![
             json!({
