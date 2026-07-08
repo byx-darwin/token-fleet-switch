@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { Loader2 } from 'lucide-react'
 
 import {
@@ -28,6 +29,8 @@ export function ConfirmDeleteDialog({
   onConfirm,
   isPending,
 }: ConfirmDeleteDialogProps) {
+  const { t } = useTranslation();
+
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogContent>
@@ -36,15 +39,17 @@ export function ConfirmDeleteDialog({
           <AlertDialogDescription>{description}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={isPending}>Cancel</AlertDialogCancel>
+          <AlertDialogCancel disabled={isPending}>
+            {t('common.cancel')}
+          </AlertDialogCancel>
           <AlertDialogAction variant="destructive" onClick={onConfirm} disabled={isPending}>
             {isPending ? (
               <>
                 <Loader2 className="mr-1 h-4 w-4 animate-spin" />
-                Deleting…
+                {t('common.deleting')}
               </>
             ) : (
-              'Delete'
+              t('common.delete')
             )}
           </AlertDialogAction>
         </AlertDialogFooter>

@@ -434,6 +434,7 @@ export default {
     save: "保存",
     cancel: "取消",
     delete: "删除",
+    deleting: "删除中...",
     create: "创建",
     edit: "编辑",
   },

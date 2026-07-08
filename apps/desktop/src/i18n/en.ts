@@ -435,6 +435,7 @@ export default {
     save: "Save",
     cancel: "Cancel",
     delete: "Delete",
+    deleting: "Deleting…",
     create: "Create",
     edit: "Edit",
   },
