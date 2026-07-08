@@ -436,6 +436,7 @@ export default {
     cancel: "Cancel",
     delete: "Delete",
     create: "Create",
+    edit: "Edit",
   },
   provider: {
     create: "New Provider",

@@ -645,7 +645,7 @@ export default function ChannelPage(): React.JSX.Element {
             </Button>
           </div>
           <div className="space-y-3">
-            <Field label={t("channels.clientName") ?? "Client Name"}>
+            <Field label={t("channels.formClientName")}>
               <Input
                 value={modelEditForm.clientName}
                 onChange={(e) =>
@@ -1704,7 +1704,7 @@ export default function ChannelPage(): React.JSX.Element {
                   <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
                     <div className="flex justify-between">
                       <span className="text-muted-foreground">
-                        {t("channels.status") ?? "状态"}
+                        {t("channels.statusLabel")}
                       </span>
                       <span>{r.message}</span>
                     </div>
@@ -2179,7 +2179,7 @@ export default function ChannelPage(): React.JSX.Element {
           <div className="space-y-3">
             <div className="space-y-2">
               <Label htmlFor="model-provider">
-                {t("channels.provider") ?? "供应商"}
+                {t("channels.formProvider")}
               </Label>
               <Select
                 value={modelForm.providerId}
@@ -2205,7 +2205,7 @@ export default function ChannelPage(): React.JSX.Element {
             </div>
             <div className="space-y-2">
               <Label htmlFor="model-clientName">
-                {t("channels.clientName") ?? "Client Name"}
+                {t("channels.formClientName")}
               </Label>
               <Input
                 id="model-clientName"

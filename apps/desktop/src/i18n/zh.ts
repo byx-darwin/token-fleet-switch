@@ -288,6 +288,7 @@ export default {
     proxyMode: "代理模式",
         proxyRunning: "代理运行中",
         proxyStopped: "代理已停止",
+        proxyUnknown: "检测代理中…",
     directMode: "直连模式",
     applyConfig: "应用配置",
     currentPort: "端口",
@@ -434,6 +435,7 @@ export default {
     cancel: "取消",
     delete: "删除",
     create: "创建",
+    edit: "编辑",
   },
   provider: {
     create: "新增厂商",
