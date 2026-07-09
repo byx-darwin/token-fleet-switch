@@ -807,9 +807,16 @@ async fn create_channel_handler(
         }
     };
 
-    // Validate quota_policy
-    let quota_policy = match body.quota_policy.as_str() {
-        "fallback" | "block" => body.quota_policy.clone(),
+    // Validate quota_policy (accept PascalCase or lowercase, normalize to lowercase)
+    let quota_policy = match body.quota_policy.as_str().to_lowercase().as_str() {
+        "fallback" | "fallbacktometered" | "block" => {
+            // Normalize "FallbackToMetered" → "fallback"
+            if body.quota_policy.as_str().to_lowercase() == "fallbacktometered" {
+                "fallback".to_string()
+            } else {
+                body.quota_policy.to_lowercase()
+            }
+        }
         other => {
             return (
                 StatusCode::BAD_REQUEST,
