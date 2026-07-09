@@ -478,16 +478,11 @@ export default function ChannelPage(): React.JSX.Element {
       ? parseInt(channelEditForm.monthlyQuota, 10)
       : undefined;
     try {
-      // Build protocols JSON from selected protocols
-      const protocolPaths: Record<string, string> = {
-        anthropic_messages: "/v1/messages",
-        openai_chat: "/v1/chat/completions",
-        openai_responses: "/v1/responses",
-      };
+      // Build protocols JSON from selected protocols (using baseUrl from form)
       const protocolsJson = JSON.stringify(
         channelEditForm.selectedProtocols.map((p) => ({
           protocol: p,
-          path: protocolPaths[p] ?? "",
+          baseUrl: channelEditForm.baseUrl || selectedChannel?.baseUrl || "",
         })),
       );
       await updateChannel.mutateAsync({
@@ -654,16 +649,11 @@ export default function ChannelPage(): React.JSX.Element {
       return;
     }
     try {
-      // Build protocols JSON from selected protocols
-      const protocolPaths: Record<string, string> = {
-        anthropic_messages: "/v1/messages",
-        openai_chat: "/v1/chat/completions",
-        openai_responses: "/v1/responses",
-      };
+      // Build protocols JSON from selected protocols (using baseUrl from form)
       const protocolsJson = JSON.stringify(
         newChannelForm.selectedProtocols.map((p) => ({
           protocol: p,
-          path: protocolPaths[p] ?? "",
+          baseUrl: newChannelForm.baseUrl.trim(),
         })),
       );
       await createChannelMutation.mutateAsync({
