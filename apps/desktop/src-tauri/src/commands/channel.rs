@@ -313,10 +313,10 @@ pub async fn list_channels(
               required by the framework"
 )]
 pub async fn create_channel(
-    model_id: String,
+    model_id: Option<String>,
     name: String,
     base_url: String,
-    api_key: String,
+    api_key: Option<String>,
     protocol: String,
     billing_type: String,
     priority: u32,
@@ -325,20 +325,23 @@ pub async fn create_channel(
     state: State<'_, AppState>,
 ) -> Result<serde_json::Value, String> {
     let url = format!("{}/admin/channels", state.admin_base_url);
+    let mut req_body = serde_json::json!({
+        "name": name,
+        "baseUrl": base_url,
+        "protocol": protocol,
+        "billingType": billing_type,
+        "priority": priority,
+        "monthlyQuota": monthly_quota,
+        "quotaPolicy": quota_policy,
+    });
+    if let Some(key) = api_key {
+        req_body["apiKey"] = serde_json::Value::String(key);
+    }
     let resp = state
         .http
         .post(&url)
         .header("x-admin-key", &state.active_admin_key())
-        .json(&serde_json::json!({
-            "name": name,
-            "baseUrl": base_url,
-            "apiKey": api_key,
-            "protocol": protocol,
-            "billingType": billing_type,
-            "priority": priority,
-            "monthlyQuota": monthly_quota,
-            "quotaPolicy": quota_policy,
-        }))
+        .json(&req_body)
         .send()
         .await
         .map_err(|e| format!("Admin API: {e}"))?;
@@ -365,6 +368,8 @@ pub async fn update_channel(
     monthly_quota: Option<u64>,
     quota_policy: Option<String>,
     api_key_ref: Option<String>,
+    base_url: Option<String>,
+    billing_type: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<serde_json::Value, String> {
     let url = format!("{}/admin/channels/{id}", state.admin_base_url);
@@ -374,6 +379,8 @@ pub async fn update_channel(
         "priority": priority,
         "monthlyQuota": monthly_quota,
         "quotaPolicy": quota_policy,
+        "baseUrl": base_url,
+        "billingType": billing_type,
     });
     println!("[update_channel] PUT {url} body={body}");
     let resp = state
