@@ -472,6 +472,10 @@ export default function ChannelPage(): React.JSX.Element {
 
   const handleSaveChannel = useCallback(async () => {
     if (!selectedChannel) return;
+    if (channelEditForm.selectedProtocols.length === 0) {
+      toast.error(t("channels.saveFailed") ?? "At least one protocol is required");
+      return;
+    }
     const priority =
       parseInt(channelEditForm.priority, 10) || selectedChannel.priority;
     const monthlyQuota = channelEditForm.monthlyQuota
