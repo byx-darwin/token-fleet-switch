@@ -106,8 +106,11 @@ function tHealth(s: string, t: (k: string) => string): string {
 function tProtocol(s: string, t: (k: string) => string): string {
   const map: Record<string, string> = {
     AnthropicMessages: t("channels.protoAnthropicMessages"),
+    anthropic_messages: t("channels.protoAnthropicMessages"),
     OpenaiChat: t("channels.protoOpenaiChat"),
+    openai_chat: t("channels.protoOpenaiChat"),
     OpenaiResponses: t("channels.protoOpenaiResponses"),
+    openai_responses: t("channels.protoOpenaiResponses"),
   };
   return map[s] ?? s;
 }
@@ -115,7 +118,9 @@ function tProtocol(s: string, t: (k: string) => string): string {
 function tBilling(s: string, t: (k: string) => string): string {
   const map: Record<string, string> = {
     Metered: t("channels.billingMetered"),
+    metered: t("channels.billingMetered"),
     FlatFee: t("channels.billingFlatFee"),
+    flatfee: t("channels.billingFlatFee"),
   };
   return map[s] ?? s;
 }
@@ -123,7 +128,9 @@ function tBilling(s: string, t: (k: string) => string): string {
 function tQuotaPolicy(s: string, t: (k: string) => string): string {
   const map: Record<string, string> = {
     FallbackToMetered: t("channels.quotaFallbackToMetered"),
+    fallback: t("channels.quotaFallbackToMetered"),
     Block: t("channels.quotaBlock"),
+    block: t("channels.quotaBlock"),
   };
   return map[s] ?? s;
 }
