@@ -156,6 +156,7 @@ export default {
     billingPlaceholder: "选择计费类型",
     priorityPlaceholder: "优先级（数字越小越优先）",
     monthlyQuotaPlaceholder: "可选，留空表示不限制",
+    monthlyQuotaHint: "每月 token 用量上限，留空则不限制",
     editBinding: "编辑绑定",
     deleteBindingTitle: "删除绑定",
     deleteBindingDesc: "该模型将不再使用此渠道。",

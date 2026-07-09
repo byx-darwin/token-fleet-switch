@@ -156,6 +156,7 @@ export default {
     billingPlaceholder: "Select billing type",
     priorityPlaceholder: "Priority (lower number = higher priority)",
     monthlyQuotaPlaceholder: "Optional, leave empty for unlimited",
+    monthlyQuotaHint: "Monthly token usage limit. Leave empty for no limit.",
     editBinding: "Edit Binding",
     deleteBindingTitle: "Delete Binding",
     deleteBindingDesc: "The model will no longer use this channel.",

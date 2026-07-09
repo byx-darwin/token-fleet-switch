@@ -335,8 +335,13 @@ pub async fn create_channel(
         "monthlyQuota": monthly_quota,
         "quotaPolicy": quota_policy,
     });
-    if let Some(ref p) = protocols {
-        req_body["protocols"] = serde_json::Value::String(p.clone());
+    if let Some(ref p) = protocols
+        && let serde_json::Value::Object(ref mut map) = req_body
+    {
+        map.insert(
+            "protocols".to_string(),
+            serde_json::Value::String(p.clone()),
+        );
     }
     if let Some(key) = api_key
         && let serde_json::Value::Object(ref mut map) = req_body

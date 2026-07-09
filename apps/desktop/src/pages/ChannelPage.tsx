@@ -1651,6 +1651,9 @@ export default function ChannelPage(): React.JSX.Element {
                     }))
                   }
                 />
+                <p className="text-[11px] text-muted-foreground">
+                  {t("channels.monthlyQuotaHint") ?? "Token limit per month. Leave empty for no limit."}
+                </p>
               </Field>
             </div>
             <div className="grid grid-cols-2 gap-3">
@@ -2858,6 +2861,9 @@ export default function ChannelPage(): React.JSX.Element {
                   onChange={(e) => setNewChannelForm((f) => ({ ...f, monthlyQuota: e.target.value }))}
                   placeholder={t("channels.monthlyQuotaPlaceholder")}
                 />
+                <p className="text-[11px] text-muted-foreground">
+                  {t("channels.monthlyQuotaHint") ?? "Token limit per month. Leave empty for no limit."}
+                </p>
               </div>
             </div>
             <div className="space-y-2">
