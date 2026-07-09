@@ -830,12 +830,7 @@ async fn create_channel_handler(
 
     let id = uuid::Uuid::now_v7();
     let now_ts = chrono::Utc::now().timestamp();
-    let has_api_key = body.api_key.as_ref().is_some_and(|k| !k.is_empty());
-    let health_status = if has_api_key {
-        "Healthy"
-    } else {
-        "Unavailable"
-    };
+    let health_status = "Healthy";
 
     let channel = Channel {
         id: id.to_string(),

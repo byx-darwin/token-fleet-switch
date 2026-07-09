@@ -187,7 +187,7 @@ export default function ChannelPage(): React.JSX.Element {
 
   // ── Queries ──
   const { data: providers = [], isLoading: providersLoading } = useProviders();
-  const { data: channels = [], isLoading: channelsLoading } = useChannels();
+  const { data: channels = [], isLoading: channelsLoading, refetch: refetchChannels } = useChannels();
 
   const [selectedProviderId, setSelectedProviderId] = useState<string | null>(
     null,
@@ -648,10 +648,12 @@ export default function ChannelPage(): React.JSX.Element {
         quotaPolicy: "FallbackToMetered",
       });
       toast.success(t("channels.channelCreated") ?? "Channel created");
+      // Force refetch after creation to ensure UI shows new channel
+      setTimeout(() => { void refetchChannels(); }, 300);
     } catch (e) {
       toast.error(`${t("channels.createFailed") ?? "Create failed"}: ${String(e)}`);
     }
-  }, [newChannelForm, createChannelMutation, t]);
+  }, [newChannelForm, createChannelMutation, refetchChannels, t]);
 
   // ── Provider CRUD handlers ──
   const handleOpenCreateProvider = useCallback(() => {
