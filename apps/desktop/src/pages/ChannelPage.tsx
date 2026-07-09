@@ -250,6 +250,8 @@ export default function ChannelPage(): React.JSX.Element {
     monthlyQuota: "",
     quotaPolicy: "FallbackToMetered" as QuotaPolicy,
     apiKeyRef: "",
+    baseUrl: "",
+    billingType: "Metered" as BillingType,
   });
 
   // Binding editing (from model tab -> channel detail)
@@ -435,6 +437,8 @@ export default function ChannelPage(): React.JSX.Element {
         : "",
       quotaPolicy: selectedChannel.quotaPolicy,
       apiKeyRef: selectedChannel.apiKeyRef,
+      baseUrl: selectedChannel.baseUrl,
+      billingType: selectedChannel.billingType,
     });
     setEditingChannel(true);
   }, [selectedChannel]);
@@ -455,6 +459,8 @@ export default function ChannelPage(): React.JSX.Element {
         ...(monthlyQuota !== undefined && { monthlyQuota }),
         quotaPolicy: channelEditForm.quotaPolicy,
         apiKeyRef: channelEditForm.apiKeyRef,
+        baseUrl: channelEditForm.baseUrl.trim() || undefined,
+        billingType: channelEditForm.billingType,
       });
       setEditingChannel(false);
       toast.success(t("channels.channelUpdated") ?? "Channel updated");
@@ -1447,6 +1453,29 @@ export default function ChannelPage(): React.JSX.Element {
                 }
                 placeholder="sk-..."
               />
+            </Field>
+            <Field label={t("channels.baseUrl") ?? "Base URL"}>
+              <Input
+                value={channelEditForm.baseUrl}
+                onChange={(e) =>
+                  setChannelEditForm((f) => ({ ...f, baseUrl: e.target.value }))
+                }
+                placeholder={t("channels.baseUrlPlaceholder") ?? "e.g. https://api.anthropic.com"}
+              />
+            </Field>
+            <Field label={t("channels.billingLabel") ?? "Billing Type"}>
+              <Select
+                value={channelEditForm.billingType}
+                onValueChange={(v) =>
+                  setChannelEditForm((f) => ({ ...f, billingType: v as BillingType }))
+                }
+              >
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="Metered">Metered</SelectItem>
+                  <SelectItem value="FlatFee">FlatFee</SelectItem>
+                </SelectContent>
+              </Select>
             </Field>
             <div className="grid grid-cols-2 gap-3">
               <Field label={t("channels.priority")}>
