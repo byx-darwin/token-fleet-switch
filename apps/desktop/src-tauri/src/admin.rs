@@ -23,6 +23,7 @@ use axum::{
     routing::{delete, get, post, put},
 };
 use dashmap::DashMap;
+use r2d2_sqlite::rusqlite;
 use secrecy::ExposeSecret;
 use serde::{Deserialize, Serialize};
 use token_fleet_switch_core::Crud;
@@ -209,6 +210,10 @@ struct UpdateChannelBody {
     quota_policy: Option<String>,
     protocols: Option<String>,
     force_protocol: Option<String>,
+    /// Upstream base URL, persisted to the local `token-fleet-switch` store.
+    base_url: Option<String>,
+    /// Billing type (`"Metered"` or `"FlatFee"`), persisted to the local store.
+    billing_type: Option<String>,
 }
 
 /// Cost records query params.
@@ -640,7 +645,7 @@ async fn update_channel(
         }
     }
 
-    let updated = state
+    let mut updated = state
         .storage
         .update_channel(
             &id,
@@ -660,6 +665,49 @@ async fn update_channel(
             },
             _ => AppError::from(e),
         })?;
+
+    // `base_url` and `billing_type` live in the local `token-fleet-switch`
+    // store, which the proxy `Storage` trait cannot update. Apply them directly
+    // via `local_pool` and mirror the change onto the returned channel.
+    if body.base_url.is_some() || body.billing_type.is_some() {
+        if let Some(ref billing_type) = body.billing_type
+            && !matches!(billing_type.as_str(), "Metered" | "FlatFee")
+        {
+            return Err(AppError {
+                status: StatusCode::BAD_REQUEST,
+                message: format!("invalid billingType: {billing_type}"),
+            });
+        }
+
+        let conn = state.local_pool.get().map_err(|e| AppError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: format!("db connection error: {e}"),
+        })?;
+
+        let mut sets: Vec<&str> = Vec::new();
+        let mut params: Vec<Box<dyn rusqlite::types::ToSql>> = Vec::new();
+        if let Some(ref base_url) = body.base_url {
+            sets.push("base_url = ?");
+            params.push(Box::new(base_url.trim().to_string()));
+        }
+        if let Some(ref billing_type) = body.billing_type {
+            sets.push("billing_type = ?");
+            params.push(Box::new(billing_type.clone()));
+        }
+        params.push(Box::new(id.clone()));
+
+        let sql = format!("UPDATE channels SET {} WHERE id = ?", sets.join(", "));
+        conn.execute(&sql, rusqlite::params_from_iter(params.iter()))
+            .map_err(|e| AppError {
+                status: StatusCode::INTERNAL_SERVER_ERROR,
+                message: format!("db update error: {e}"),
+            })?;
+
+        if let Some(billing_type) = body.billing_type {
+            updated.billing_type = billing_type;
+        }
+    }
+
     state.reload_channels().await;
     Ok(Json(updated))
 }
