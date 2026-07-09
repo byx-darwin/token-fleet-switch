@@ -35,3 +35,6 @@ Thumbs.db
 # ── Logs ─────────────────────────────────────────
 *.log
 .claude/gh-issue/
+
+# Workflow cache
+.cache/

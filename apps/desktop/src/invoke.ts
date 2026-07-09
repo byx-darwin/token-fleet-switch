@@ -485,6 +485,7 @@ export async function createChannelModel(input: {
   priceOutput: number;
   currency: string;
   protocols: string;
+  pricingJson?: string;
 }): Promise<ChannelModelBinding> {
   return invoke<ChannelModelBinding>("create_channel_model", input as Record<string, unknown>);
 }

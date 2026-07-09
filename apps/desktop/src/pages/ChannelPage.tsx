@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   RefreshCw,
   Shield,
@@ -90,6 +90,17 @@ function formatTimestamp(ts: string | number): string {
   // If the value is less than 1e12, treat as seconds
   const ms = n < 1e12 ? n * 1000 : n;
   return new Date(ms).toLocaleDateString();
+}
+
+/** Extract the first baseUrl from a protocols JSON string. */
+function extractBaseUrl(protocolsJson: string, fallback?: string): string {
+  try {
+    const prots: { protocol: string; baseUrl?: string; path?: string }[] =
+      JSON.parse(protocolsJson ?? "[]");
+    return prots[0]?.baseUrl ?? fallback ?? "";
+  } catch {
+    return fallback ?? "";
+  }
 }
 
 // ── Helper functions ───────────────────────────────────────────────────────────
@@ -314,6 +325,30 @@ export default function ChannelPage(): React.JSX.Element {
     path: "",
   });
 
+  // ── Inline Binding Form State ──
+  const [showInlineBindForm, setShowInlineBindForm] = useState(false);
+  const [inlineBindForm, setInlineBindForm] = useState({
+    modelId: "",
+    upstreamName: "",
+    pricingType: "per_token" as "per_token" | "tiered",
+    // PerToken fields
+    priceInput: "",
+    priceOutput: "",
+    cacheWritePrice: "",
+    cacheReadPrice: "",
+    // Tiered fields
+    tiers: [] as Array<{
+      upTo: string;
+      priceInput: string;
+      priceOutput: string;
+      cacheWritePrice: string;
+      cacheReadPrice: string;
+    }>,
+    // Common fields
+    currency: "USD" as "USD" | "CNY",
+    selectedProtocols: [] as string[],
+  });
+
   // ── Provider CRUD state ──
   const [providerDialogOpen, setProviderDialogOpen] = useState(false);
   const [editingProvider, setEditingProvider] = useState<Provider | null>(null);
@@ -378,6 +413,14 @@ export default function ChannelPage(): React.JSX.Element {
   const channelBoundModels = selectedChannel
     ? bindings.filter((cm) => cm.channelId === selectedChannel.id)
     : [];
+
+  // ── Computed: Available models for binding ──
+  const availableModels = useMemo(() => {
+    const boundModelIds = new Set(channelBoundModels.map((cm) => cm.modelId));
+    return models.filter((m) => !boundModelIds.has(m.id));
+  }, [models, channelBoundModels]);
+
+  const hasAvailableModels = availableModels.length > 0;
 
   const focusModelBinding = focusModelId
     ? (bindings.find(
@@ -487,7 +530,7 @@ export default function ChannelPage(): React.JSX.Element {
         : "",
       quotaPolicy: selectedChannel.quotaPolicy,
       apiKeyRef: selectedChannel.apiKeyRef,
-      baseUrl: selectedChannel.baseUrl ?? "",
+      baseUrl: extractBaseUrl(selectedChannel.protocols, selectedChannel.baseUrl),
       billingType: selectedChannel.billingType,
       selectedProtocols: parsedProtocols,
     });
@@ -510,7 +553,7 @@ export default function ChannelPage(): React.JSX.Element {
       const protocolsJson = JSON.stringify(
         channelEditForm.selectedProtocols.map((p) => ({
           protocol: p,
-          baseUrl: channelEditForm.baseUrl || selectedChannel?.baseUrl || "",
+          baseUrl: channelEditForm.baseUrl || extractBaseUrl(selectedChannel?.protocols || "", selectedChannel?.baseUrl),
         })),
       );
       await updateChannel.mutateAsync({
@@ -665,6 +708,145 @@ export default function ChannelPage(): React.JSX.Element {
       toast.error(`${t("channels.deleteFailed") ?? "Delete failed"}: ${String(e)}`);
     }
   }, [selectedChannel, deletingChannelBindingId, deleteBinding, t]);
+
+  // ── Inline Form Handlers ──
+  const handleModelSelect = (modelId: string) => {
+    const model = models.find((m) => m.id === modelId);
+    if (!model) return;
+
+    setInlineBindForm((f) => ({
+      ...f,
+      modelId,
+      upstreamName: model.clientName,
+      priceInput: String(model.priceInput),
+      priceOutput: String(model.priceOutput),
+      cacheWritePrice: "",
+      cacheReadPrice: "",
+      currency: model.currency as "USD" | "CNY",
+      tiers: [{
+        upTo: "",
+        priceInput: String(model.priceInput),
+        priceOutput: String(model.priceOutput),
+        cacheWritePrice: "",
+        cacheReadPrice: "",
+      }],
+    }));
+  };
+
+  const addTier = () => {
+    setInlineBindForm((f) => ({
+      ...f,
+      tiers: [
+        ...f.tiers,
+        {
+          upTo: "",
+          priceInput: f.tiers[f.tiers.length - 1]?.priceInput || "",
+          priceOutput: f.tiers[f.tiers.length - 1]?.priceOutput || "",
+          cacheWritePrice: "",
+          cacheReadPrice: "",
+        },
+      ],
+    }));
+  };
+
+  const removeTier = (index: number) => {
+    setInlineBindForm((f) => ({
+      ...f,
+      tiers: f.tiers.filter((_, i) => i !== index),
+    }));
+  };
+
+  const resetInlineBindForm = () => {
+    setInlineBindForm({
+      modelId: "",
+      upstreamName: "",
+      pricingType: "per_token",
+      priceInput: "",
+      priceOutput: "",
+      cacheWritePrice: "",
+      cacheReadPrice: "",
+      tiers: [{ upTo: "", priceInput: "", priceOutput: "", cacheWritePrice: "", cacheReadPrice: "" }],
+      currency: "USD",
+      selectedProtocols: [],
+    });
+  };
+
+  const handleCreateInlineBinding = async () => {
+    if (!selectedChannel || !inlineBindForm.modelId) return;
+
+    // Build pricing JSON
+    let pricingJson: string;
+    if (inlineBindForm.pricingType === "per_token") {
+      pricingJson = JSON.stringify({
+        type: "per_token",
+        input_per_mtok: parseFloat(inlineBindForm.priceInput) || 0,
+        output_per_mtok: parseFloat(inlineBindForm.priceOutput) || 0,
+        cache_write_per_mtok: inlineBindForm.cacheWritePrice
+          ? parseFloat(inlineBindForm.cacheWritePrice)
+          : undefined,
+        cache_read_per_mtok: inlineBindForm.cacheReadPrice
+          ? parseFloat(inlineBindForm.cacheReadPrice)
+          : undefined,
+        currency: inlineBindForm.currency,
+      });
+    } else {
+      pricingJson = JSON.stringify({
+        type: "tiered",
+        dimension: { type: "tokens" },
+        currency: inlineBindForm.currency,
+        tiers: inlineBindForm.tiers.map((tier) => ({
+          up_to: tier.upTo ? parseInt(tier.upTo, 10) : null,
+          price: {
+            type: "token",
+            input_per_mtok: parseFloat(tier.priceInput) || 0,
+            output_per_mtok: parseFloat(tier.priceOutput) || 0,
+            cache_write_per_mtok: tier.cacheWritePrice
+              ? parseFloat(tier.cacheWritePrice)
+              : undefined,
+            cache_read_per_mtok: tier.cacheReadPrice
+              ? parseFloat(tier.cacheReadPrice)
+              : undefined,
+          },
+        })),
+      });
+    }
+
+    const channelProts: { protocol: string; path: string }[] = (() => {
+      try {
+        return JSON.parse(selectedChannel?.protocols || "[]");
+      } catch {
+        return [];
+      }
+    })();
+    const selectedProts = inlineBindForm.selectedProtocols.length > 0
+      ? inlineBindForm.selectedProtocols
+      : channelProts.map((p) => p.protocol);
+    const protocols = JSON.stringify(
+      selectedProts.map((prot) => {
+        const match = channelProts.find((p) => p.protocol === prot);
+        return { protocol: prot, path: match?.path || "/v1/chat/completions" };
+      }),
+    );
+
+    try {
+      await createBinding.mutateAsync({
+        channelId: selectedChannel.id,
+        modelId: inlineBindForm.modelId,
+        upstreamName: inlineBindForm.upstreamName,
+        priceInput: parseFloat(inlineBindForm.priceInput) || 0,
+        priceOutput: parseFloat(inlineBindForm.priceOutput) || 0,
+        currency: inlineBindForm.currency,
+        protocols,
+        pricingJson,
+      });
+
+      toast.success(t("channels.bindingCreated"));
+      setShowInlineBindForm(false);
+      resetInlineBindForm();
+    } catch (e) {
+      toast.error(`${t("channels.createFailed")}: ${String(e)}`);
+    }
+  };
 
   // ── Create Channel handler ──
   const handleCreateChannel = useCallback(async () => {
@@ -1296,7 +1478,7 @@ export default function ChannelPage(): React.JSX.Element {
                       <span>&middot;</span>
                       <span>P{ch.priority}</span>
                       <span>&middot;</span>
-                      <span className="truncate">{ch.baseUrl}</span>
+                      <span className="truncate">{extractBaseUrl(ch.protocols, ch.baseUrl)}</span>
                     </div>
                   </button>
                 ))}
@@ -1522,7 +1704,7 @@ export default function ChannelPage(): React.JSX.Element {
             <div className="flex items-center justify-between text-xs pt-1 border-t border-border">
               <span className="text-muted-foreground">Base URL</span>
               <span className="font-mono truncate max-w-[200px]">
-                {selectedChannel.baseUrl}
+                {extractBaseUrl(selectedChannel.protocols, selectedChannel.baseUrl)}
               </span>
             </div>
           </div>
@@ -1731,7 +1913,7 @@ export default function ChannelPage(): React.JSX.Element {
                 {t("channels.baseUrl")}:{" "}
               </span>
               <span className="font-mono break-all">
-                {selectedChannel.baseUrl || t("channels.none")}
+                {extractBaseUrl(selectedChannel.protocols, selectedChannel.baseUrl) || t("channels.none")}
               </span>
             </div>
             <div className="grid grid-cols-2 gap-2 text-xs">
@@ -1832,14 +2014,14 @@ export default function ChannelPage(): React.JSX.Element {
           <div className="rounded-lg border border-border bg-muted/50 p-3 space-y-2">
             <DetailItem label={t("channels.baseUrl")}>
               <span className="font-mono text-xs break-all">
-                {selectedChannel.baseUrl || t("channels.none")}
+                {extractBaseUrl(selectedChannel.protocols, selectedChannel.baseUrl) || t("channels.none")}
               </span>
             </DetailItem>
             <DetailItem label={t("channels.protocolLabel")}>
               <span className="flex items-center gap-1 flex-wrap justify-end">
                 {(() => {
                   try {
-                    const prots: { protocol: string; path: string }[] =
+                    const prots: { protocol: string; baseUrl?: string; path: string }[] =
                       JSON.parse(selectedChannel.protocols || "[]");
                     return prots.map((p, i) => (
                       <span
@@ -1847,11 +2029,6 @@ export default function ChannelPage(): React.JSX.Element {
                         className="inline-flex items-center rounded bg-muted px-1.5 py-0.5 text-[10px] font-mono"
                       >
                         {tProtocol(p.protocol, t)}
-                        {p.path && (
-                          <span className="ml-1 text-muted-foreground">
-                            {p.path}
-                          </span>
-                        )}
                       </span>
                     ));
                   } catch {
@@ -1870,11 +2047,358 @@ export default function ChannelPage(): React.JSX.Element {
         </div>
 
         {/* Bound models */}
-        {channelBoundModels.length > 0 && (
-          <div>
-            <p className="mb-1 text-xs font-medium text-muted-foreground">
+        <div>
+          <div className="flex items-center justify-between mb-1">
+            <p className="text-xs font-medium text-muted-foreground">
               {t("channels.models")} ({channelBoundModels.length})
             </p>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              onClick={() => setShowInlineBindForm(!showInlineBindForm)}
+              disabled={!hasAvailableModels}
+              title={
+                !hasAvailableModels
+                  ? t("channels.noAvailableModels")
+                  : showInlineBindForm
+                    ? undefined
+                    : t("channels.bindModel")
+              }
+            >
+              <Plus className="h-4 w-4" />
+            </Button>
+          </div>
+
+          {showInlineBindForm && (
+            <div className="mb-4 rounded-lg border border-primary/30 bg-primary/5 p-4 space-y-4">
+              {/* Model selector */}
+              <Field label={t("channels.selectModel")}>
+                <Select
+                  value={inlineBindForm.modelId}
+                  onValueChange={handleModelSelect}
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder={t("channels.selectModelPlaceholder")} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {availableModels.map((m) => (
+                      <SelectItem key={m.id} value={m.id}>
+                        {m.clientName}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+
+              {/* Upstream name */}
+              <Field label={t("channels.upstreamName")}>
+                <Input
+                  value={inlineBindForm.upstreamName}
+                  onChange={(e) =>
+                    setInlineBindForm((f) => ({ ...f, upstreamName: e.target.value }))
+                  }
+                />
+              </Field>
+
+              {/* Pricing type */}
+              <Field label={t("channels.pricingType")}>
+                <Select
+                  value={inlineBindForm.pricingType}
+                  onValueChange={(v) =>
+                    setInlineBindForm((f) => ({
+                      ...f,
+                      pricingType: v as "per_token" | "tiered",
+                    }))
+                  }
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="per_token">
+                      {t("channels.pricingPerToken")}
+                    </SelectItem>
+                    <SelectItem value="tiered">
+                      {t("channels.pricingTiered")}
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+              </Field>
+
+              {/* PerToken form */}
+              {inlineBindForm.pricingType === "per_token" && (
+                <div className="space-y-3 pl-3 border-l-2 border-primary/20">
+                  <div className="grid grid-cols-2 gap-3">
+                    <Field label={t("channels.inputPrice")}>
+                      <Input
+                        type="number"
+                        step="any"
+                        value={inlineBindForm.priceInput}
+                        onChange={(e) =>
+                          setInlineBindForm((f) => ({ ...f, priceInput: e.target.value }))
+                        }
+                      />
+                    </Field>
+                    <Field label={t("channels.outputPrice")}>
+                      <Input
+                        type="number"
+                        step="any"
+                        value={inlineBindForm.priceOutput}
+                        onChange={(e) =>
+                          setInlineBindForm((f) => ({ ...f, priceOutput: e.target.value }))
+                        }
+                      />
+                    </Field>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <Field label={t("channels.cacheWritePrice")}>
+                      <Input
+                        type="number"
+                        step="any"
+                        value={inlineBindForm.cacheWritePrice}
+                        onChange={(e) =>
+                          setInlineBindForm((f) => ({
+                            ...f,
+                            cacheWritePrice: e.target.value,
+                          }))
+                        }
+                      />
+                    </Field>
+                    <Field label={t("channels.cacheReadPrice")}>
+                      <Input
+                        type="number"
+                        step="any"
+                        value={inlineBindForm.cacheReadPrice}
+                        onChange={(e) =>
+                          setInlineBindForm((f) => ({
+                            ...f,
+                            cacheReadPrice: e.target.value,
+                          }))
+                        }
+                      />
+                    </Field>
+                  </div>
+                </div>
+              )}
+
+              {/* Tiered form */}
+              {inlineBindForm.pricingType === "tiered" && (
+                <div className="space-y-3 pl-3 border-l-2 border-primary/20">
+                  {inlineBindForm.tiers.map((tier, index) => (
+                    <div
+                      key={index}
+                      className="rounded border border-border p-3 space-y-2"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-medium">
+                          {t("channels.tier")} #{index + 1}
+                        </span>
+                        {inlineBindForm.tiers.length > 1 && (
+                          <Button
+                            variant="ghost"
+                            size="icon-xs"
+                            onClick={() => removeTier(index)}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        )}
+                      </div>
+                      <Field label={t("channels.tierUpTo")}>
+                        <Input
+                          type="number"
+                          value={tier.upTo}
+                          placeholder={
+                            index === inlineBindForm.tiers.length - 1
+                              ? t("channels.unlimited")
+                              : ""
+                          }
+                          onChange={(e) => {
+                            const newTiers = [...inlineBindForm.tiers];
+                            newTiers[index] = { ...newTiers[index], upTo: e.target.value };
+                            setInlineBindForm((f) => ({ ...f, tiers: newTiers }));
+                          }}
+                        />
+                      </Field>
+                      <div className="grid grid-cols-2 gap-2">
+                        <Field label={t("channels.inputPrice")}>
+                          <Input
+                            type="number"
+                            step="any"
+                            value={tier.priceInput}
+                            onChange={(e) => {
+                              const newTiers = [...inlineBindForm.tiers];
+                              newTiers[index] = {
+                                ...newTiers[index],
+                                priceInput: e.target.value,
+                              };
+                              setInlineBindForm((f) => ({ ...f, tiers: newTiers }));
+                            }}
+                          />
+                        </Field>
+                        <Field label={t("channels.outputPrice")}>
+                          <Input
+                            type="number"
+                            step="any"
+                            value={tier.priceOutput}
+                            onChange={(e) => {
+                              const newTiers = [...inlineBindForm.tiers];
+                              newTiers[index] = {
+                                ...newTiers[index],
+                                priceOutput: e.target.value,
+                              };
+                              setInlineBindForm((f) => ({ ...f, tiers: newTiers }));
+                            }}
+                          />
+                        </Field>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <Field label={t("channels.cacheWritePrice")}>
+                          <Input
+                            type="number"
+                            step="any"
+                            value={tier.cacheWritePrice}
+                            onChange={(e) => {
+                              const newTiers = [...inlineBindForm.tiers];
+                              newTiers[index] = {
+                                ...newTiers[index],
+                                cacheWritePrice: e.target.value,
+                              };
+                              setInlineBindForm((f) => ({ ...f, tiers: newTiers }));
+                            }}
+                          />
+                        </Field>
+                        <Field label={t("channels.cacheReadPrice")}>
+                          <Input
+                            type="number"
+                            step="any"
+                            value={tier.cacheReadPrice}
+                            onChange={(e) => {
+                              const newTiers = [...inlineBindForm.tiers];
+                              newTiers[index] = {
+                                ...newTiers[index],
+                                cacheReadPrice: e.target.value,
+                              };
+                              setInlineBindForm((f) => ({ ...f, tiers: newTiers }));
+                            }}
+                          />
+                        </Field>
+                      </div>
+                    </div>
+                  ))}
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={addTier}
+                    className="w-full"
+                  >
+                    <Plus className="h-3.5 w-3.5 mr-1" />
+                    {t("channels.addTier")}
+                  </Button>
+                </div>
+              )}
+
+              {/* Currency (common to both pricing types) */}
+              <Field label={t("channels.currency")}>
+                <Select
+                  value={inlineBindForm.currency}
+                  onValueChange={(v) =>
+                    setInlineBindForm((f) => ({
+                      ...f,
+                      currency: v as "USD" | "CNY",
+                    }))
+                  }
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="USD">USD</SelectItem>
+                    <SelectItem value="CNY">CNY</SelectItem>
+                  </SelectContent>
+                </Select>
+              </Field>
+
+              {/* Base URL (informational) */}
+              <Field label={t("channels.baseUrl")}>
+                <Input value={extractBaseUrl(selectedChannel?.protocols || "", selectedChannel?.baseUrl)} readOnly disabled />
+              </Field>
+
+              {/* Protocol (multi-select) */}
+              <Field label={t("channels.protocolLabel")}>
+                {(() => {
+                  const channelProts: { protocol: string; path: string; baseUrl?: string }[] = (() => {
+                    try {
+                      return JSON.parse(selectedChannel?.protocols || "[]");
+                    } catch {
+                      return [];
+                    }
+                  })();
+                  const fallbackProts = channelProts.length > 0
+                    ? channelProts
+                    : [{ protocol: "OpenaiChat", path: "/v1/chat/completions" }, { protocol: "AnthropicMessages", path: "/v1/messages" }];
+                  return (
+                    <div className="space-y-1.5 rounded border border-border p-3">
+                      {fallbackProts.map((p, i) => {
+                        const isChecked = inlineBindForm.selectedProtocols.includes(p.protocol);
+                        return (
+                          <label
+                            key={i}
+                            className="flex items-center gap-2 cursor-pointer"
+                          >
+                            <Checkbox
+                              checked={isChecked}
+                              onCheckedChange={(checked) => {
+                                setInlineBindForm((f) => ({
+                                  ...f,
+                                  selectedProtocols: checked
+                                    ? [...f.selectedProtocols, p.protocol]
+                                    : f.selectedProtocols.filter((pr) => pr !== p.protocol),
+                                }));
+                              }}
+                            />
+                            <span className="text-sm">
+                              {tProtocol(p.protocol, t)}
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
+              </Field>
+
+              {/* Action buttons */}
+              <div className="flex justify-end gap-2 pt-2 border-t border-border">
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setShowInlineBindForm(false);
+                    resetInlineBindForm();
+                  }}
+                >
+                  {t("common.cancel")}
+                </Button>
+                <Button
+                  onClick={() => { void handleCreateInlineBinding(); }}
+                  disabled={!inlineBindForm.modelId || createBinding.isPending}
+                >
+                  {createBinding.isPending ? (
+                    <Spinner className="h-4 w-4" />
+                  ) : (
+                    <Plus className="h-4 w-4" />
+                  )}
+                  {t("common.create")}
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {/* Existing bound models list */}
+          {channelBoundModels.length === 0 ? (
+            <div className="rounded-lg border border-border bg-muted/30 px-4 py-6 text-center text-sm text-muted-foreground">
+              {t("channels.noModels")}
+            </div>
+          ) : (
             <div className="rounded-lg border border-border bg-muted/50 divide-y divide-border">
               {channelBoundModels.map((cm) => {
                 const {
@@ -2009,8 +2533,8 @@ export default function ChannelPage(): React.JSX.Element {
                 );
               })}
             </div>
-          </div>
-        )}
+          )}
+        </div>
 
         {/* Quota info */}
         <div>
@@ -2088,7 +2612,8 @@ export default function ChannelPage(): React.JSX.Element {
             variant="ghost"
             size="sm"
             onClick={() => {
-              void navigator.clipboard?.writeText(selectedChannel.baseUrl);
+              const url = extractBaseUrl(selectedChannel.protocols, selectedChannel.baseUrl);
+              if (url) void navigator.clipboard?.writeText(url);
             }}
           >
             <Copy className="h-3.5 w-3.5" />
@@ -2487,7 +3012,7 @@ export default function ChannelPage(): React.JSX.Element {
                         {tBilling(c.billingType, t)} &middot; P{c.priority}
                       </p>
                       <p className="text-xs text-muted-foreground truncate">
-                        {c.baseUrl}
+                        {extractBaseUrl(c.protocols, c.baseUrl)}
                       </p>
                     </button>
                   ))}

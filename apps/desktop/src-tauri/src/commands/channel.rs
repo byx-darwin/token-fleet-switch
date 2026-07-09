@@ -678,6 +678,10 @@ pub async fn delete_channel_model(
 ///
 /// Returns an error string if the Admin API operation fails or returns invalid JSON.
 #[tauri::command(rename_all = "camelCase")]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Tauri command parameters mirror the frontend contract and cannot be reduced"
+)]
 pub async fn create_channel_model(
     channel_id: String,
     model_id: String,
@@ -686,22 +690,34 @@ pub async fn create_channel_model(
     price_output: f64,
     currency: String,
     protocols: String,
+    pricing_json: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<serde_json::Value, String> {
     let url = format!("{}/admin/model-mappings", state.admin_base_url);
+    let mut req_body = serde_json::json!({
+        "channelId": channel_id,
+        "modelId": model_id,
+        "upstreamName": upstream_name,
+        "priceInput": price_input,
+        "priceOutput": price_output,
+        "currency": currency,
+        "protocols": protocols,
+    });
+
+    if let Some(ref pricing) = pricing_json {
+        if let serde_json::Value::Object(ref mut map) = req_body {
+            map.insert(
+                "pricingJson".to_string(),
+                serde_json::Value::String(pricing.clone()),
+            );
+        }
+    }
+
     let resp = state
         .http
         .post(&url)
         .header("x-admin-key", &state.active_admin_key())
-        .json(&serde_json::json!({
-            "channelId": channel_id,
-            "modelId": model_id,
-            "upstreamName": upstream_name,
-            "priceInput": price_input,
-            "priceOutput": price_output,
-            "currency": currency,
-            "protocols": protocols,
-        }))
+        .json(&req_body)
         .send()
         .await
         .map_err(|e| format!("Admin API: {e}"))?;
