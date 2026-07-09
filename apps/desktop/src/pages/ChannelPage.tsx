@@ -13,7 +13,7 @@ import {
   Plus,
   Trash2,
 } from "lucide-react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -183,6 +183,7 @@ function healthBadgeVariant(
 
 export default function ChannelPage(): React.JSX.Element {
   const { t } = useTranslation();
+  const queryClient = useQueryClient();
 
   // ── Queries ──
   const { data: providers = [], isLoading: providersLoading } = useProviders();
@@ -2071,8 +2072,10 @@ export default function ChannelPage(): React.JSX.Element {
           variant="outline"
           size="sm"
           onClick={() => {
-            // Queries auto-refetch via TanStack Query when data changes;
-            // manual refresh is not strictly needed but kept for UX.
+            void queryClient.invalidateQueries({ queryKey: queryKeys.channels.lists() });
+            void queryClient.invalidateQueries({ queryKey: queryKeys.providers.lists() });
+            void queryClient.invalidateQueries({ queryKey: queryKeys.models.lists() });
+            void queryClient.invalidateQueries({ queryKey: queryKeys.channels.allBindings });
           }}
         >
           <RefreshCw className="h-4 w-4" />
