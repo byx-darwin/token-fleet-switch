@@ -860,12 +860,7 @@ async fn create_channel_handler(
     };
 
     // Upsert the channel into the agent-proxy storage.
-    eprintln!(
-        "[create_channel] upserting channel id={id} name={}",
-        body.name.trim()
-    );
     if let Err(e) = state.storage.upsert_channel(&channel).await {
-        eprintln!("[create_channel] upsert FAILED for {id}: {e}");
         return (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(serde_json::json!({"error": e.to_string()})),
