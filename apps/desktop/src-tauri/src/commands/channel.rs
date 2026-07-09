@@ -347,8 +347,16 @@ pub async fn create_channel(
         .send()
         .await
         .map_err(|e| format!("Admin API: {e}"))?;
-    state.data_cache.invalidate_channels_cache();
+    let status = resp.status();
     let result: serde_json::Value = resp.json().await.map_err(|e| format!("JSON: {e}"))?;
+    if !status.is_success() {
+        let err_msg = result
+            .get("error")
+            .and_then(|v| v.as_str())
+            .unwrap_or("unknown error");
+        return Err(format!("create channel failed (HTTP {status}): {err_msg}"));
+    }
+    state.data_cache.invalidate_channels_cache();
     Ok(result)
 }
 
