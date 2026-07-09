@@ -463,7 +463,7 @@ export default function ChannelPage(): React.JSX.Element {
         : "",
       quotaPolicy: selectedChannel.quotaPolicy,
       apiKeyRef: selectedChannel.apiKeyRef,
-      baseUrl: selectedChannel.baseUrl,
+      baseUrl: selectedChannel.baseUrl ?? "",
       billingType: selectedChannel.billingType,
       selectedProtocols: parsedProtocols,
     });
@@ -498,7 +498,7 @@ export default function ChannelPage(): React.JSX.Element {
         ...(monthlyQuota !== undefined && { monthlyQuota }),
         quotaPolicy: channelEditForm.quotaPolicy,
         apiKeyRef: channelEditForm.apiKeyRef,
-        baseUrl: channelEditForm.baseUrl.trim() || undefined,
+        baseUrl: channelEditForm.baseUrl?.trim() || undefined,
         billingType: channelEditForm.billingType,
         protocols: protocolsJson,
       });
