@@ -166,6 +166,39 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn test_should_update_channel_base_url_and_billing_type() {
+        let app = app().await;
+
+        let put = common::authed_request(
+            Method::PUT,
+            "/admin/channels/deepseek",
+            Some(json!({
+                "baseUrl": "https://new-api.test.com",
+                "billingType": "FlatFee",
+            })),
+        );
+        let (status, body): (StatusCode, Value) = common::send_json(app, put).await;
+        assert_eq!(status, StatusCode::OK);
+        // The PUT response reflects the updated billing type. `baseUrl` is
+        // carried inside the `protocols` JSON, so it is not a top-level field.
+        assert_eq!(
+            body.get("billingType").and_then(Value::as_str),
+            Some("FlatFee")
+        );
+    }
+
+    #[tokio::test]
+    async fn test_should_reject_invalid_billing_type() {
+        let put = common::authed_request(
+            Method::PUT,
+            "/admin/channels/deepseek",
+            Some(json!({ "billingType": "Nonsense" })),
+        );
+        let (status, _body) = common::send_request(app().await, put).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+
     // ── Force protocol validation ────────────────────────────────────────────
 
     #[tokio::test]
