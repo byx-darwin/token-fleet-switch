@@ -63,6 +63,7 @@ import {
   useDeleteChannelBinding,
   useTestChannelConnection,
   useCreateChannel,
+  useDeleteChannel,
 } from "@/hooks/useChannels";
 import { queryKeys } from "@/hooks/queryKeys";
 import {
@@ -264,9 +265,11 @@ export default function ChannelPage(): React.JSX.Element {
 
   // Bind form (create new binding from model detail)
   const [showBindForm, setShowBindForm] = useState(false);
+  const [deletingChannelId, setDeletingChannelId] = useState<string | null>(null);
   const [deletingBindingId, setDeletingBindingId] = useState<string | null>(
     null,
   );
+  const deleteChannelMutation = useDeleteChannel();
   const [bindForm, setBindForm] = useState({
     channelId: "",
     upstreamName: "",
@@ -459,6 +462,19 @@ export default function ChannelPage(): React.JSX.Element {
       toast.error(`${t("channels.saveFailed") ?? "Save failed"}: ${String(e)}`);
     }
   }, [selectedChannel, channelEditForm, updateChannel, t]);
+
+  const handleDeleteChannel = useCallback(async () => {
+    if (!selectedChannel) return;
+    try {
+      await deleteChannelMutation.mutateAsync(selectedChannel.id);
+      setSelectedChannelId(null);
+      localStorage.removeItem(LS_SELECTED_CHANNEL);
+      setDeletingChannelId(null);
+      toast.success(t("channels.channelDeleted") ?? "Channel deleted");
+    } catch (e) {
+      toast.error(`${t("channels.deleteFailed") ?? "Delete failed"}: ${String(e)}`);
+    }
+  }, [selectedChannel, deleteChannelMutation, t]);
 
   const handleSaveBinding = useCallback(async () => {
     if (!selectedChannel || !focusModelBinding) return;
@@ -1565,9 +1581,20 @@ export default function ChannelPage(): React.JSX.Element {
                 t("channels.unknown")}
             </p>
           </div>
-          <Button variant="ghost" size="icon-xs" onClick={handleStartEditChannel}>
-            <Edit2 className="h-3.5 w-3.5" />
-          </Button>
+          <div className="flex items-center gap-1">
+            <Button variant="ghost" size="icon-xs" onClick={handleStartEditChannel}>
+              <Edit2 className="h-3.5 w-3.5" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              onClick={() => setDeletingChannelId(selectedChannel.id)}
+              title={t("common.delete") ?? "Delete"}
+              className="text-destructive hover:text-destructive"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </Button>
+          </div>
         </div>
 
         {/* Health status */}
@@ -2431,6 +2458,24 @@ export default function ChannelPage(): React.JSX.Element {
         }
         onConfirm={handleDeleteModel}
         isPending={deleteModelMutation.isPending}
+      />
+
+      {/* ═══════════ Channel Delete Confirm ═══════════ */}
+      <ConfirmDeleteDialog
+        open={deletingChannelId !== null}
+        onOpenChange={(open) => {
+          if (!open) setDeletingChannelId(null);
+        }}
+        title={
+          t("channels.deleteChannelTitle") ??
+          `删除渠道 "${selectedChannel?.name ?? ""}"`
+        }
+        description={
+          t("channels.deleteChannelDesc") ??
+          "删除后，该渠道的所有绑定将被移除，此操作不可撤销。"
+        }
+        onConfirm={handleDeleteChannel}
+        isPending={deleteChannelMutation.isPending}
       />
 
       {/* ═══════════ Channel Create Dialog ═══════════ */}
