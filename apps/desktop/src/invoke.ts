@@ -418,13 +418,13 @@ export async function listChannels(modelId?: string): Promise<Channel[]> {
 
 /** Create a new channel. */
 export async function createChannel(input: {
-  modelId: string;
+  modelId?: string;
   name: string;
   baseUrl: string;
+  apiKey?: string;
   protocol: Protocol;
   billingType: BillingType;
   priority: number;
-  apiKey?: string;
   monthlyQuota?: number;
   quotaPolicy?: QuotaPolicy;
 }): Promise<Channel> {
@@ -440,6 +440,8 @@ export async function updateChannel(input: {
   monthlyQuota?: number;
   quotaPolicy?: QuotaPolicy;
   apiKeyRef?: string;
+  baseUrl?: string;
+  billingType?: BillingType;
 }): Promise<Channel> {
   return invoke<Channel>("update_channel", input);
 }
