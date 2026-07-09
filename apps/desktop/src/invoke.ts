@@ -423,6 +423,7 @@ export async function createChannel(input: {
   baseUrl: string;
   apiKey?: string;
   protocol: Protocol;
+  protocols?: string;
   billingType: BillingType;
   priority: number;
   monthlyQuota?: number;

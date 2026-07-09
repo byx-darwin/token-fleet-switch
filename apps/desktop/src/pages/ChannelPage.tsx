@@ -37,6 +37,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Spinner } from "@/components/Spinner";
 import { EmptyState } from "@/components/EmptyState";
@@ -330,7 +331,7 @@ export default function ChannelPage(): React.JSX.Element {
     name: "",
     baseUrl: "",
     apiKey: "",
-    protocol: "AnthropicMessages" as Protocol,
+    selectedProtocols: ["anthropic_messages"] as string[],
     billingType: "Metered" as BillingType,
     priority: "1",
     monthlyQuota: "",
@@ -623,12 +624,29 @@ export default function ChannelPage(): React.JSX.Element {
       toast.error(t("channels.createFailed") ?? "Name and Base URL are required");
       return;
     }
+    if (newChannelForm.selectedProtocols.length === 0) {
+      toast.error(t("channels.createFailed") ?? "At least one protocol is required");
+      return;
+    }
     try {
+      // Build protocols JSON from selected protocols
+      const protocolPaths: Record<string, string> = {
+        anthropic_messages: "/v1/messages",
+        openai_chat: "/v1/chat/completions",
+        openai_responses: "/v1/responses",
+      };
+      const protocolsJson = JSON.stringify(
+        newChannelForm.selectedProtocols.map((p) => ({
+          protocol: p,
+          path: protocolPaths[p] ?? "",
+        })),
+      );
       await createChannelMutation.mutateAsync({
         name: newChannelForm.name.trim(),
         baseUrl: newChannelForm.baseUrl.trim(),
         apiKey: newChannelForm.apiKey || undefined,
-        protocol: newChannelForm.protocol,
+        protocol: newChannelForm.selectedProtocols[0] as Protocol,
+        protocols: protocolsJson,
         billingType: newChannelForm.billingType,
         priority: parseInt(newChannelForm.priority, 10) || 1,
         monthlyQuota: newChannelForm.monthlyQuota
@@ -641,7 +659,7 @@ export default function ChannelPage(): React.JSX.Element {
         name: "",
         baseUrl: "",
         apiKey: "",
-        protocol: "AnthropicMessages",
+        selectedProtocols: ["anthropic_messages"],
         billingType: "Metered",
         priority: "1",
         monthlyQuota: "",
@@ -2735,20 +2753,34 @@ export default function ChannelPage(): React.JSX.Element {
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-2">
-                <Label>{t("channels.protocolLabel") ?? "Protocol"} *</Label>
-                <Select
-                  value={newChannelForm.protocol}
-                  onValueChange={(v) => setNewChannelForm((f) => ({ ...f, protocol: v as Protocol }))}
-                >
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="AnthropicMessages">AnthropicMessages</SelectItem>
-                    <SelectItem value="OpenaiChat">OpenaiChat</SelectItem>
-                    <SelectItem value="OpenaiResponses">OpenaiResponses</SelectItem>
-                  </SelectContent>
-                </Select>
+              <Label>{t("channels.protocolLabel") ?? "Protocols"} *</Label>
+              <div className="space-y-1.5">
+                {([
+                  { value: "anthropic_messages", label: "Anthropic Messages" },
+                  { value: "openai_chat", label: "OpenAI Chat" },
+                  { value: "openai_responses", label: "OpenAI Responses" },
+                ] as const).map((p) => (
+                  <label
+                    key={p.value}
+                    className="flex items-center gap-2 cursor-pointer text-sm"
+                  >
+                    <Checkbox
+                      checked={newChannelForm.selectedProtocols.includes(p.value)}
+                      onCheckedChange={(checked) => {
+                        setNewChannelForm((f) => ({
+                          ...f,
+                          selectedProtocols: checked
+                            ? [...f.selectedProtocols, p.value]
+                            : f.selectedProtocols.filter((v) => v !== p.value),
+                        }));
+                      }}
+                    />
+                    {p.label}
+                  </label>
+                ))}
               </div>
-              <div className="space-y-2">
+            </div>
+            <div className="space-y-2">
                 <Label>{t("channels.billingLabel") ?? "Billing Type"} *</Label>
                 <Select
                   value={newChannelForm.billingType}
