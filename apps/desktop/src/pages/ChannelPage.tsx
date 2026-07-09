@@ -454,6 +454,14 @@ export default function ChannelPage(): React.JSX.Element {
         }));
         toast.error(`${t("channels.connectionFailed")} — ${msg}`);
       }
+      // 5秒后自动清除测试结果
+      setTimeout(() => {
+        setTestResults((prev) => {
+          const next = { ...prev };
+          delete next[id];
+          return next;
+        });
+      }, 5000);
     },
     [testConnection],
   );
@@ -2132,7 +2140,7 @@ export default function ChannelPage(): React.JSX.Element {
                       <span className="text-muted-foreground">
                         {t("channels.latency") ?? "延迟"}
                       </span>
-                      <span>{r.latencyMs}ms</span>
+                      <span>{r.latencyMs > 0 ? `${r.latencyMs}ms` : "-"}</span>
                     </div>
                     <div className="flex justify-between col-span-2">
                       <span className="text-muted-foreground">
