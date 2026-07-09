@@ -62,6 +62,8 @@ import {
   useUpdateChannelBinding,
   useDeleteChannelBinding,
   useTestChannelConnection,
+  useCreateChannel,
+  useDeleteChannel,
 } from "@/hooks/useChannels";
 import { queryKeys } from "@/hooks/queryKeys";
 import {
@@ -72,6 +74,7 @@ import type {
   Model,
   Protocol,
   QuotaPolicy,
+  BillingType,
 } from "../invoke";
 
 type Tab = "models" | "channels";
@@ -247,6 +250,8 @@ export default function ChannelPage(): React.JSX.Element {
     monthlyQuota: "",
     quotaPolicy: "FallbackToMetered" as QuotaPolicy,
     apiKeyRef: "",
+    baseUrl: "",
+    billingType: "Metered" as BillingType,
   });
 
   // Binding editing (from model tab -> channel detail)
@@ -262,9 +267,24 @@ export default function ChannelPage(): React.JSX.Element {
 
   // Bind form (create new binding from model detail)
   const [showBindForm, setShowBindForm] = useState(false);
+  const [deletingChannelId, setDeletingChannelId] = useState<string | null>(null);
   const [deletingBindingId, setDeletingBindingId] = useState<string | null>(
     null,
   );
+  const deleteChannelMutation = useDeleteChannel();
+
+  // Binding edit/delete in channel detail
+  const [channelBindingEditingId, setChannelBindingEditingId] = useState<string | null>(null);
+  const [channelBindingEditForm, setChannelBindingEditForm] = useState({
+    upstreamName: "",
+    priceInput: "",
+    priceOutput: "",
+    currency: "USD",
+    protocol: "OpenaiChat" as Protocol,
+    path: "/v1/chat/completions",
+  });
+  const [deletingChannelBindingId, setDeletingChannelBindingId] = useState<string | null>(null);
+
   const [bindForm, setBindForm] = useState({
     channelId: "",
     upstreamName: "",
@@ -302,6 +322,21 @@ export default function ChannelPage(): React.JSX.Element {
     contextWindow: "",
   });
   const [deletingModelId, setDeletingModelId] = useState<string | null>(null);
+
+  // ── Create channel dialog ──
+  const [createChannelDialogOpen, setCreateChannelDialogOpen] = useState(false);
+  const [newChannelForm, setNewChannelForm] = useState({
+    name: "",
+    baseUrl: "",
+    apiKey: "",
+    protocol: "AnthropicMessages" as Protocol,
+    billingType: "Metered" as BillingType,
+    priority: "1",
+    monthlyQuota: "",
+    quotaPolicy: "FallbackToMetered" as QuotaPolicy,
+  });
+
+  const createChannelMutation = useCreateChannel();
 
   // ── Derived data ──
   const visibleModels = selectedProviderId
@@ -415,6 +450,8 @@ export default function ChannelPage(): React.JSX.Element {
         : "",
       quotaPolicy: selectedChannel.quotaPolicy,
       apiKeyRef: selectedChannel.apiKeyRef,
+      baseUrl: selectedChannel.baseUrl,
+      billingType: selectedChannel.billingType,
     });
     setEditingChannel(true);
   }, [selectedChannel]);
@@ -435,6 +472,8 @@ export default function ChannelPage(): React.JSX.Element {
         ...(monthlyQuota !== undefined && { monthlyQuota }),
         quotaPolicy: channelEditForm.quotaPolicy,
         apiKeyRef: channelEditForm.apiKeyRef,
+        baseUrl: channelEditForm.baseUrl.trim() || undefined,
+        billingType: channelEditForm.billingType,
       });
       setEditingChannel(false);
       toast.success(t("channels.channelUpdated") ?? "Channel updated");
@@ -442,6 +481,19 @@ export default function ChannelPage(): React.JSX.Element {
       toast.error(`${t("channels.saveFailed") ?? "Save failed"}: ${String(e)}`);
     }
   }, [selectedChannel, channelEditForm, updateChannel, t]);
+
+  const handleDeleteChannel = useCallback(async () => {
+    if (!selectedChannel) return;
+    try {
+      await deleteChannelMutation.mutateAsync(selectedChannel.id);
+      setSelectedChannelId(null);
+      localStorage.removeItem(LS_SELECTED_CHANNEL);
+      setDeletingChannelId(null);
+      toast.success(t("channels.channelDeleted") ?? "Channel deleted");
+    } catch (e) {
+      toast.error(`${t("channels.deleteFailed") ?? "Delete failed"}: ${String(e)}`);
+    }
+  }, [selectedChannel, deleteChannelMutation, t]);
 
   const handleSaveBinding = useCallback(async () => {
     if (!selectedChannel || !focusModelBinding) return;
@@ -496,6 +548,109 @@ export default function ChannelPage(): React.JSX.Element {
       toast.error(`${t("channels.createFailed") ?? "Create failed"}: ${String(e)}`);
     }
   }, [selectedModel, bindForm, createBinding, t]);
+
+  const handleStartEditChannelBinding = useCallback((cm: {
+    modelId: string;
+    upstreamName: string;
+    priceInput: number;
+    priceOutput: number;
+    currency: string;
+    protocols: string;
+  }) => {
+    setChannelBindingEditingId(cm.modelId);
+    // Parse protocols to get current protocol and path
+    let protocol: Protocol = "OpenaiChat";
+    let path = "/v1/chat/completions";
+    try {
+      const prots = JSON.parse(cm.protocols || "[]") as { protocol: string; path: string }[];
+      if (prots.length > 0) {
+        protocol = prots[0].protocol as Protocol;
+        path = prots[0].path || path;
+      }
+    } catch { /* use defaults */ }
+    setChannelBindingEditForm({
+      upstreamName: cm.upstreamName,
+      priceInput: String(cm.priceInput),
+      priceOutput: String(cm.priceOutput),
+      currency: cm.currency,
+      protocol,
+      path,
+    });
+  }, []);
+
+  const handleSaveChannelBinding = useCallback(async () => {
+    if (!selectedChannel || !channelBindingEditingId) return;
+    const pi = parseFloat(channelBindingEditForm.priceInput);
+    const po = parseFloat(channelBindingEditForm.priceOutput);
+    const newProtocols = JSON.stringify([
+      { protocol: channelBindingEditForm.protocol, path: channelBindingEditForm.path },
+    ]);
+    try {
+      await updateBinding.mutateAsync({
+        channelId: selectedChannel.id,
+        modelId: channelBindingEditingId,
+        ...(pi && { priceInput: pi }),
+        ...(po && { priceOutput: po }),
+        currency: channelBindingEditForm.currency,
+        protocols: newProtocols,
+        upstreamName: channelBindingEditForm.upstreamName,
+      });
+      setChannelBindingEditingId(null);
+      toast.success(t("channels.bindingUpdated") ?? "Binding updated");
+    } catch (e) {
+      toast.error(`${t("channels.saveFailed") ?? "Save failed"}: ${String(e)}`);
+    }
+  }, [selectedChannel, channelBindingEditingId, channelBindingEditForm, updateBinding, t]);
+
+  const handleDeleteChannelBinding = useCallback(async () => {
+    if (!selectedChannel || !deletingChannelBindingId) return;
+    try {
+      await deleteBinding.mutateAsync({
+        channelId: selectedChannel.id,
+        modelId: deletingChannelBindingId,
+      });
+      setDeletingChannelBindingId(null);
+      toast.success(t("channels.bindingDeleted") ?? "Binding deleted");
+    } catch (e) {
+      toast.error(`${t("channels.deleteFailed") ?? "Delete failed"}: ${String(e)}`);
+    }
+  }, [selectedChannel, deletingChannelBindingId, deleteBinding, t]);
+
+  // ── Create Channel handler ──
+  const handleCreateChannel = useCallback(async () => {
+    if (!newChannelForm.name.trim() || !newChannelForm.baseUrl.trim()) {
+      toast.error(t("channels.createFailed") ?? "Name and Base URL are required");
+      return;
+    }
+    try {
+      await createChannelMutation.mutateAsync({
+        name: newChannelForm.name.trim(),
+        baseUrl: newChannelForm.baseUrl.trim(),
+        apiKey: newChannelForm.apiKey || undefined,
+        protocol: newChannelForm.protocol,
+        billingType: newChannelForm.billingType,
+        priority: parseInt(newChannelForm.priority, 10) || 1,
+        monthlyQuota: newChannelForm.monthlyQuota
+          ? parseInt(newChannelForm.monthlyQuota, 10)
+          : undefined,
+        quotaPolicy: newChannelForm.quotaPolicy,
+      });
+      setCreateChannelDialogOpen(false);
+      setNewChannelForm({
+        name: "",
+        baseUrl: "",
+        apiKey: "",
+        protocol: "AnthropicMessages",
+        billingType: "Metered",
+        priority: "1",
+        monthlyQuota: "",
+        quotaPolicy: "FallbackToMetered",
+      });
+      toast.success(t("channels.channelCreated") ?? "Channel created");
+    } catch (e) {
+      toast.error(`${t("channels.createFailed") ?? "Create failed"}: ${String(e)}`);
+    }
+  }, [newChannelForm, createChannelMutation, t]);
 
   // ── Provider CRUD handlers ──
   const handleOpenCreateProvider = useCallback(() => {
@@ -1379,6 +1534,29 @@ export default function ChannelPage(): React.JSX.Element {
                 placeholder="sk-..."
               />
             </Field>
+            <Field label={t("channels.baseUrl") ?? "Base URL"}>
+              <Input
+                value={channelEditForm.baseUrl}
+                onChange={(e) =>
+                  setChannelEditForm((f) => ({ ...f, baseUrl: e.target.value }))
+                }
+                placeholder={t("channels.baseUrlPlaceholder") ?? "e.g. https://api.anthropic.com"}
+              />
+            </Field>
+            <Field label={t("channels.billingLabel") ?? "Billing Type"}>
+              <Select
+                value={channelEditForm.billingType}
+                onValueChange={(v) =>
+                  setChannelEditForm((f) => ({ ...f, billingType: v as BillingType }))
+                }
+              >
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="Metered">Metered</SelectItem>
+                  <SelectItem value="FlatFee">FlatFee</SelectItem>
+                </SelectContent>
+              </Select>
+            </Field>
             <div className="grid grid-cols-2 gap-3">
               <Field label={t("channels.priority")}>
                 <Input
@@ -1512,9 +1690,20 @@ export default function ChannelPage(): React.JSX.Element {
                 t("channels.unknown")}
             </p>
           </div>
-          <Button variant="ghost" size="icon-xs" onClick={handleStartEditChannel}>
-            <Edit2 className="h-3.5 w-3.5" />
-          </Button>
+          <div className="flex items-center gap-1">
+            <Button variant="ghost" size="icon-xs" onClick={handleStartEditChannel}>
+              <Edit2 className="h-3.5 w-3.5" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              onClick={() => setDeletingChannelId(selectedChannel.id)}
+              title={t("common.delete") ?? "Delete"}
+              className="text-destructive hover:text-destructive"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </Button>
+          </div>
         </div>
 
         {/* Health status */}
@@ -1600,22 +1789,128 @@ export default function ChannelPage(): React.JSX.Element {
                   displayInput,
                   displayOutput,
                 } = resolveBindingDisplay(cm, models, t("channels.unknown"));
+                const isEditing = channelBindingEditingId === cm.modelId;
+
                 return (
-                  <div
-                    key={cm.modelId}
-                    className="px-3 py-2 flex items-center justify-between"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium truncate" title={displayName}>
-                        {displayName}
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        {displayCurrency === "CNY" ? "¥" : "$"}
-                        {displayInput}/M in &middot;{" "}
-                        {displayCurrency === "CNY" ? "¥" : "$"}
-                        {displayOutput}/M out
-                      </p>
+                  <div key={cm.modelId} className="px-3 py-2">
+                    <div className="flex items-center justify-between">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-medium truncate" title={displayName}>
+                          {displayName}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {displayCurrency === "CNY" ? "¥" : "$"}
+                          {displayInput}/M in · {displayCurrency === "CNY" ? "¥" : "$"}
+                          {displayOutput}/M out
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1 ml-2">
+                        <Button
+                          variant="ghost"
+                          size="icon-xs"
+                          onClick={() => {
+                            if (isEditing) {
+                              void handleSaveChannelBinding();
+                            } else {
+                              handleStartEditChannelBinding(cm);
+                            }
+                          }}
+                          title={isEditing ? (t("common.save") ?? "Save") : (t("common.edit") ?? "Edit")}
+                        >
+                          {isEditing ? (
+                            <Save className="h-3.5 w-3.5" />
+                          ) : (
+                            <Edit2 className="h-3.5 w-3.5" />
+                          )}
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon-xs"
+                          onClick={() => setDeletingChannelBindingId(cm.modelId)}
+                          title={t("common.delete") ?? "Delete"}
+                          className="text-destructive hover:text-destructive"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
                     </div>
+
+                    {/* Inline edit form */}
+                    {isEditing && (
+                      <div className="mt-2 space-y-2 rounded-lg border border-primary/30 bg-primary/5 p-2">
+                        <Field label={t("channels.upstreamName") ?? "Upstream Name"}>
+                          <Input
+                            value={channelBindingEditForm.upstreamName}
+                            onChange={(e) =>
+                              setChannelBindingEditForm((f) => ({ ...f, upstreamName: e.target.value }))
+                            }
+                            placeholder={displayName}
+                          />
+                        </Field>
+                        <div className="grid grid-cols-2 gap-2">
+                          <Field label={t("channels.inputPrice") ?? "Input $/M"}>
+                            <Input
+                              type="number"
+                              step="any"
+                              value={channelBindingEditForm.priceInput}
+                              onChange={(e) =>
+                                setChannelBindingEditForm((f) => ({ ...f, priceInput: e.target.value }))
+                              }
+                            />
+                          </Field>
+                          <Field label={t("channels.outputPrice") ?? "Output $/M"}>
+                            <Input
+                              type="number"
+                              step="any"
+                              value={channelBindingEditForm.priceOutput}
+                              onChange={(e) =>
+                                setChannelBindingEditForm((f) => ({ ...f, priceOutput: e.target.value }))
+                              }
+                            />
+                          </Field>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <Field label={t("channels.currency") ?? "Currency"}>
+                            <Select
+                              value={channelBindingEditForm.currency}
+                              onValueChange={(v) =>
+                                setChannelBindingEditForm((f) => ({ ...f, currency: v }))
+                              }
+                            >
+                              <SelectTrigger><SelectValue /></SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="USD">USD</SelectItem>
+                                <SelectItem value="CNY">CNY</SelectItem>
+                              </SelectContent>
+                            </Select>
+                          </Field>
+                          <Field label={t("channels.protocolLabel") ?? "Protocol"}>
+                            <Select
+                              value={channelBindingEditForm.protocol}
+                              onValueChange={(v) =>
+                                setChannelBindingEditForm((f) => ({ ...f, protocol: v as Protocol }))
+                              }
+                            >
+                              <SelectTrigger><SelectValue /></SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="AnthropicMessages">AnthropicMessages</SelectItem>
+                                <SelectItem value="OpenaiChat">OpenaiChat</SelectItem>
+                                <SelectItem value="OpenaiResponses">OpenaiResponses</SelectItem>
+                              </SelectContent>
+                            </Select>
+                          </Field>
+                        </div>
+                        <div className="flex justify-end gap-2 pt-1">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setChannelBindingEditingId(null)}
+                          >
+                            {t("common.cancel") ?? "Cancel"}
+                          </Button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -2020,6 +2315,14 @@ export default function ChannelPage(): React.JSX.Element {
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                   {t("channels.channels")} ({channels.length})
                 </h3>
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  onClick={() => setCreateChannelDialogOpen(true)}
+                  title={t("channels.newChannel") ?? "New Channel"}
+                >
+                  <Plus className="h-4 w-4" />
+                </Button>
               </div>
             </div>
 
@@ -2370,6 +2673,143 @@ export default function ChannelPage(): React.JSX.Element {
         }
         onConfirm={handleDeleteModel}
         isPending={deleteModelMutation.isPending}
+      />
+
+      {/* ═══════════ Channel Delete Confirm ═══════════ */}
+      <ConfirmDeleteDialog
+        open={deletingChannelId !== null}
+        onOpenChange={(open) => {
+          if (!open) setDeletingChannelId(null);
+        }}
+        title={
+          t("channels.deleteChannelTitle") ??
+          `删除渠道 "${selectedChannel?.name ?? ""}"`
+        }
+        description={
+          t("channels.deleteChannelDesc") ??
+          "删除后，该渠道的所有绑定将被移除，此操作不可撤销。"
+        }
+        onConfirm={handleDeleteChannel}
+        isPending={deleteChannelMutation.isPending}
+      />
+
+      {/* ═══════════ Channel Create Dialog ═══════════ */}
+      <Dialog open={createChannelDialogOpen} onOpenChange={setCreateChannelDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("channels.newChannel") ?? "New Channel"}</DialogTitle>
+            <DialogDescription>
+              {t("channels.newChannelDesc") ?? "Create a new API channel connection"}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <Label>{t("channels.channelName") ?? "Channel Name"} *</Label>
+              <Input
+                value={newChannelForm.name}
+                onChange={(e) => setNewChannelForm((f) => ({ ...f, name: e.target.value }))}
+                placeholder={t("channels.channelNamePlaceholder") ?? "e.g. Anthropic Direct"}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>Base URL *</Label>
+              <Input
+                value={newChannelForm.baseUrl}
+                onChange={(e) => setNewChannelForm((f) => ({ ...f, baseUrl: e.target.value }))}
+                placeholder={t("channels.baseUrlPlaceholder") ?? "e.g. https://api.anthropic.com"}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>{t("channels.apiKey") ?? "API Key"}</Label>
+              <Input
+                type="password"
+                value={newChannelForm.apiKey}
+                onChange={(e) => setNewChannelForm((f) => ({ ...f, apiKey: e.target.value }))}
+                placeholder={t("channels.apiKeyPlaceholder") ?? "sk-..."}
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-2">
+                <Label>{t("channels.protocolLabel") ?? "Protocol"} *</Label>
+                <Select
+                  value={newChannelForm.protocol}
+                  onValueChange={(v) => setNewChannelForm((f) => ({ ...f, protocol: v as Protocol }))}
+                >
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="AnthropicMessages">AnthropicMessages</SelectItem>
+                    <SelectItem value="OpenaiChat">OpenaiChat</SelectItem>
+                    <SelectItem value="OpenaiResponses">OpenaiResponses</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label>{t("channels.billingLabel") ?? "Billing Type"} *</Label>
+                <Select
+                  value={newChannelForm.billingType}
+                  onValueChange={(v) => setNewChannelForm((f) => ({ ...f, billingType: v as BillingType }))}
+                >
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="Metered">Metered</SelectItem>
+                    <SelectItem value="FlatFee">FlatFee</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-2">
+                <Label>{t("channels.priority") ?? "Priority"} *</Label>
+                <Input
+                  type="number"
+                  value={newChannelForm.priority}
+                  onChange={(e) => setNewChannelForm((f) => ({ ...f, priority: e.target.value }))}
+                  placeholder={t("channels.priorityPlaceholder")}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>{t("channels.monthlyQuota") ?? "Monthly Quota"}</Label>
+                <Input
+                  type="number"
+                  value={newChannelForm.monthlyQuota}
+                  onChange={(e) => setNewChannelForm((f) => ({ ...f, monthlyQuota: e.target.value }))}
+                  placeholder={t("channels.monthlyQuotaPlaceholder")}
+                />
+              </div>
+            </div>
+            <div className="space-y-2">
+              <Label>{t("channels.quotaPolicy") ?? "Quota Policy"}</Label>
+              <Select
+                value={newChannelForm.quotaPolicy}
+                onValueChange={(v) => setNewChannelForm((f) => ({ ...f, quotaPolicy: v as QuotaPolicy }))}
+              >
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="FallbackToMetered">FallbackToMetered</SelectItem>
+                  <SelectItem value="Block">Block</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setCreateChannelDialogOpen(false)}>
+              {t("common.cancel") ?? "Cancel"}
+            </Button>
+            <Button onClick={handleCreateChannel} disabled={createChannelMutation.isPending}>
+              {t("common.create") ?? "Create"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ═══════════ Channel Binding Delete Confirm ═══════════ */}
+      <ConfirmDeleteDialog
+        open={deletingChannelBindingId !== null}
+        onOpenChange={(open) => { if (!open) setDeletingChannelBindingId(null); }}
+        title={t("channels.deleteBindingConfirm") ?? "Delete this binding?"}
+        description={t("channels.deleteBindingWarning") ?? "The model will no longer use this channel."}
+        onConfirm={handleDeleteChannelBinding}
+        isPending={deleteBinding.isPending}
       />
     </div>
   );

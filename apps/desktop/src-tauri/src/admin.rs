@@ -24,7 +24,7 @@ use axum::{
 };
 use dashmap::DashMap;
 use r2d2_sqlite::rusqlite;
-use secrecy::ExposeSecret;
+use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
 use token_fleet_switch_core::Crud;
 use tower_http::cors::{Any, CorsLayer};
@@ -120,6 +120,7 @@ pub fn admin_routes(
         .route("/admin/models/{id}", delete(delete_model_handler))
         // Channels
         .route("/admin/channels", get(list_channels))
+        .route("/admin/channels", post(create_channel_handler))
         .route("/admin/channels/{id}", get(get_channel))
         .route("/admin/channels/{id}", put(update_channel))
         .route("/admin/channels/{id}", delete(delete_channel))
@@ -214,6 +215,29 @@ struct UpdateChannelBody {
     base_url: Option<String>,
     /// Billing type (`"Metered"` or `"FlatFee"`), persisted to the local store.
     billing_type: Option<String>,
+}
+
+/// Request body for `POST /admin/channels`.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CreateChannelBody {
+    name: String,
+    base_url: String,
+    api_key: Option<String>,
+    protocol: String,
+    #[serde(default)]
+    protocols: Option<String>,
+    billing_type: String,
+    priority: u32,
+    monthly_quota: Option<u64>,
+    #[serde(default = "default_quota_policy")]
+    quota_policy: String,
+}
+
+/// Default quota policy for new channels: fall back to metered billing when
+/// the monthly quota is exhausted.
+fn default_quota_policy() -> String {
+    "fallback".to_string()
 }
 
 /// Cost records query params.
@@ -729,6 +753,156 @@ async fn delete_channel(
         })?;
     state.reload_channels().await;
     Ok(Json(serde_json::json!({"deleted": true})))
+}
+
+/// `POST /admin/channels`
+///
+/// Creates a new channel and returns it with status 201. If an API key is
+/// provided, it is persisted via [`Storage::set_channel_api_key`] and the
+/// channel health map is updated.
+async fn create_channel_handler(
+    State(state): State<AdminState>,
+    Json(body): Json<CreateChannelBody>,
+) -> impl IntoResponse {
+    // Validate required fields
+    if body.name.trim().is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"error": "name is required"})),
+        )
+            .into_response();
+    }
+    if body.base_url.trim().is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"error": "baseUrl is required"})),
+        )
+            .into_response();
+    }
+
+    // Normalise protocol name: the API accepts both PascalCase and
+    // snake_case, but the database and router use snake_case.
+    let (protocol_key, _default_path) = match body.protocol.as_str() {
+        "AnthropicMessages" | "anthropic_messages" => ("anthropic_messages", "/v1/messages"),
+        "OpenaiChat" | "openai_chat" => ("openai_chat", "/v1/chat/completions"),
+        "OpenaiResponses" | "openai_responses" => ("openai_responses", "/v1/responses"),
+        other => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({"error": format!("invalid protocol: {other}")})),
+            )
+                .into_response();
+        }
+    };
+
+    // Validate billing_type
+    let billing_type = match body.billing_type.as_str() {
+        "Metered" | "FlatFee" => body.billing_type.clone(),
+        other => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({"error": format!("invalid billingType: {other}")})),
+            )
+                .into_response();
+        }
+    };
+
+    // Validate quota_policy
+    let quota_policy = match body.quota_policy.as_str() {
+        "fallback" | "block" => body.quota_policy.clone(),
+        other => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({"error": format!("invalid quotaPolicy: {other}")})),
+            )
+                .into_response();
+        }
+    };
+
+    // Build protocols JSON if not explicitly provided.
+    let protocols_json = body.protocols.unwrap_or_else(|| {
+        serde_json::to_string(&[serde_json::json!({
+            "protocol": protocol_key,
+            "baseUrl": body.base_url.trim(),
+        })])
+        .unwrap_or_else(|_| "[]".to_string())
+    });
+
+    let id = uuid::Uuid::now_v7();
+    let now_ts = chrono::Utc::now().timestamp();
+    let has_api_key = body.api_key.as_ref().is_some_and(|k| !k.is_empty());
+    let health_status = if has_api_key {
+        "Healthy"
+    } else {
+        "Unavailable"
+    };
+
+    let channel = Channel {
+        id: id.to_string(),
+        name: body.name.trim().to_string(),
+        api_key: SecretString::new(String::new().into_boxed_str()),
+        protocol: protocol_key.to_string(),
+        protocols: protocols_json,
+        is_builtin: false,
+        enabled: true,
+        created_at: now_ts,
+        updated_at: now_ts,
+        health_status: health_status.to_string(),
+        cooldown_until: None,
+        consecutive_failures: 0,
+        billing_type,
+        monthly_quota: body.monthly_quota,
+        quota_policy,
+        priority: body.priority,
+        force_protocol: None,
+    };
+
+    // Upsert the channel into the agent-proxy storage.
+    if let Err(e) = state.storage.upsert_channel(&channel).await {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({"error": e.to_string()})),
+        )
+            .into_response();
+    }
+
+    // Persist API key if provided.
+    if let Some(ref api_key) = body.api_key
+        && !api_key.is_empty()
+    {
+        let secret = SecretString::new(api_key.clone().into_boxed_str());
+        if let Err(e) = state
+            .storage
+            .set_channel_api_key(&id.to_string(), &secret)
+            .await
+        {
+            tracing::warn!(error = %e, channel_id = %id, "failed to set API key for new channel");
+        }
+    }
+
+    // Fetch the created channel so the response reflects persisted state.
+    let created = match state.storage.get_channel(&id.to_string()).await {
+        Ok(Some(c)) => c,
+        Ok(None) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(
+                    serde_json::json!({"error": format!("channel not found after creation: {id}")}),
+                ),
+            )
+                .into_response();
+        }
+        Err(e) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({"error": e.to_string()})),
+            )
+                .into_response();
+        }
+    };
+
+    state.reload_channels().await;
+    (StatusCode::CREATED, Json(created)).into_response()
 }
 
 /// Response for `GET /admin/channels/{id}/protocols`.

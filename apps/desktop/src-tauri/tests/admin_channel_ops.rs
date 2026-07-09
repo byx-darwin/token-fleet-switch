@@ -312,6 +312,27 @@ mod tests {
         );
     }
 
+    // ── Channel creation ────────────────────────────────────────────────────
+
+    #[tokio::test]
+    async fn test_should_create_channel() {
+        let body = json!({
+            "name": "Test Channel",
+            "baseUrl": "https://api.test.com",
+            "protocol": "AnthropicMessages",
+            "billingType": "Metered",
+            "priority": 5,
+        });
+        let req = common::authed_request(Method::POST, "/admin/channels", Some(body));
+        let (status, channel): (StatusCode, Value) = common::send_json(app().await, req).await;
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(
+            channel.get("name").and_then(Value::as_str),
+            Some("Test Channel")
+        );
+        assert_eq!(channel.get("priority").and_then(Value::as_u64), Some(5));
+    }
+
     // ── Channel-model binding resolution ────────────────────────────────────
 
     #[tokio::test]

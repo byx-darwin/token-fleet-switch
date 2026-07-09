@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { BrowserRouter } from "react-router-dom";
 import ChannelPage, { resolveBindingDisplay } from "./ChannelPage";
 import { toast } from "sonner";
 import type { Model, Protocol, BillingType, HealthStatus, QuotaPolicy } from "../invoke";
@@ -38,6 +40,33 @@ vi.mock("sonner", () => ({
     info: vi.fn(),
   },
 }));
+
+// QueryClient for tests
+function createTestQueryClient(): QueryClient {
+  return new QueryClient({
+    defaultOptions: {
+      queries: {
+        retry: false,
+        gcTime: 0,
+      },
+      mutations: {
+        retry: false,
+      },
+    },
+  });
+}
+
+// Helper to render with router and query client
+function renderWithProviders(
+  component: React.ReactNode,
+): ReturnType<typeof render> {
+  const queryClient = createTestQueryClient();
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <BrowserRouter>{component}</BrowserRouter>
+    </QueryClientProvider>,
+  );
+}
 
 // ── 测试数据工厂 ──────────────────────────────────────────────────────────────
 
@@ -144,7 +173,7 @@ describe("ChannelPage — default selection (Bug 2 & 3)", () => {
       makeChannel({ id: "ch-2", name: "Channel B" }),
     ]);
 
-    render(<ChannelPage />);
+    renderWithProviders(<ChannelPage />);
 
     // 详情面板标题应显示第一个渠道的名称
     await waitFor(() => {
@@ -169,7 +198,7 @@ describe("ChannelPage — default selection (Bug 2 & 3)", () => {
       makeChannel({ id: "ch-2", name: "Channel B" }),
     ]);
 
-    render(<ChannelPage />);
+    renderWithProviders(<ChannelPage />);
 
     // 详情面板应显示已保存的渠道（ch-2），而非第一个
     await waitFor(() => {
@@ -194,7 +223,7 @@ describe("ChannelPage — default selection (Bug 2 & 3)", () => {
       makeChannel({ id: "ch-2", name: "Channel B" }),
     ]);
 
-    render(<ChannelPage />);
+    renderWithProviders(<ChannelPage />);
 
     // 已保存的 ID 不存在 → 回退到第一个渠道
     await waitFor(() => {
@@ -215,7 +244,7 @@ describe("ChannelPage — default selection (Bug 2 & 3)", () => {
       makeChannel({ id: "ch-2", name: "Channel B" }),
     ]);
 
-    render(<ChannelPage />);
+    renderWithProviders(<ChannelPage />);
 
     // 等待数据加载完成，第一个渠道自动选中
     await waitFor(() => {
@@ -247,7 +276,7 @@ describe("ChannelPage — default selection (Bug 2 & 3)", () => {
       makeModel({ id: "m-2", clientName: "Model Beta" }),
     ]);
 
-    render(<ChannelPage />);
+    renderWithProviders(<ChannelPage />);
     switchToModelsTab();
 
     // 模型详情面板标题应显示第一个模型的名称
@@ -271,7 +300,7 @@ describe("ChannelPage — default selection (Bug 2 & 3)", () => {
       makeModel({ id: "m-2", clientName: "Model Beta" }),
     ]);
 
-    render(<ChannelPage />);
+    renderWithProviders(<ChannelPage />);
     switchToModelsTab();
 
     // 等待数据加载完成，第一个模型自动选中
@@ -299,7 +328,7 @@ describe("ChannelPage — default selection (Bug 2 & 3)", () => {
       makeChannel({ id: "ch-2", name: "Channel B" }),
     ]);
 
-    render(<ChannelPage />);
+    renderWithProviders(<ChannelPage />);
 
     // 等待数据加载完成，第一个渠道自动选中
     await waitFor(() => {
@@ -322,7 +351,7 @@ describe("ChannelPage — default selection (Bug 2 & 3)", () => {
       makeModel({ id: "m-2", clientName: "Model Beta" }),
     ]);
 
-    render(<ChannelPage />);
+    renderWithProviders(<ChannelPage />);
     switchToModelsTab();
 
     // 等待数据加载完成，第一个模型自动选中
@@ -366,7 +395,7 @@ describe("ChannelPage — 测试连接", () => {
       makeChannel({ id: "ch-1", name: "Channel A" }),
     ]);
 
-    render(<ChannelPage />);
+    renderWithProviders(<ChannelPage />);
 
     await waitFor(() => {
       expect(
@@ -390,7 +419,7 @@ describe("ChannelPage — 测试连接", () => {
     ]);
     vi.mocked(testChannelConnection).mockRejectedValue("Connection timeout");
 
-    render(<ChannelPage />);
+    renderWithProviders(<ChannelPage />);
 
     await waitFor(() => {
       expect(
@@ -421,7 +450,7 @@ describe("ChannelPage — 测试连接", () => {
       makeChannel({ id: "ch-1", name: "Channel A" }),
     ]);
 
-    render(<ChannelPage />);
+    renderWithProviders(<ChannelPage />);
 
     await waitFor(() => {
       expect(
@@ -462,7 +491,7 @@ describe("ChannelPage — 测试连接", () => {
     });
     vi.mocked(testChannelConnection).mockReturnValue(pendingPromise);
 
-    render(<ChannelPage />);
+    renderWithProviders(<ChannelPage />);
 
     await waitFor(() => {
       expect(
@@ -499,7 +528,7 @@ describe("ChannelPage — 测试连接", () => {
       makeChannel({ id: "ch-1", name: "Channel A" }),
     ]);
 
-    render(<ChannelPage />);
+    renderWithProviders(<ChannelPage />);
 
     await waitFor(() => {
       expect(
@@ -526,7 +555,7 @@ describe("ChannelPage — 测试连接", () => {
       makeChannel({ id: "ch-1", name: "Channel A" }),
     ]);
 
-    render(<ChannelPage />);
+    renderWithProviders(<ChannelPage />);
 
     await waitFor(() => {
       expect(
@@ -554,7 +583,7 @@ describe("ChannelPage — 测试连接", () => {
     ]);
     vi.mocked(testChannelConnection).mockRejectedValue("Connection refused");
 
-    render(<ChannelPage />);
+    renderWithProviders(<ChannelPage />);
 
     await waitFor(() => {
       expect(
