@@ -747,6 +747,30 @@ async fn create_channel_handler(
         }
     };
 
+    // Validate billing_type
+    let billing_type = match body.billing_type.as_str() {
+        "Metered" | "FlatFee" => body.billing_type.clone(),
+        other => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({"error": format!("invalid billingType: {other}")})),
+            )
+                .into_response();
+        }
+    };
+
+    // Validate quota_policy
+    let quota_policy = match body.quota_policy.as_str() {
+        "fallback" | "block" => body.quota_policy.clone(),
+        other => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({"error": format!("invalid quotaPolicy: {other}")})),
+            )
+                .into_response();
+        }
+    };
+
     // Build protocols JSON if not explicitly provided.
     let protocols_json = body.protocols.unwrap_or_else(|| {
         serde_json::to_string(&[serde_json::json!({
@@ -778,9 +802,9 @@ async fn create_channel_handler(
         health_status: health_status.to_string(),
         cooldown_until: None,
         consecutive_failures: 0,
-        billing_type: body.billing_type,
+        billing_type,
         monthly_quota: body.monthly_quota,
-        quota_policy: body.quota_policy,
+        quota_policy,
         priority: body.priority,
         force_protocol: None,
     };
