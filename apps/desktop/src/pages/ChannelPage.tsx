@@ -2025,20 +2025,22 @@ export default function ChannelPage(): React.JSX.Element {
             </DetailItem>
             <DetailItem label={t("channels.apiKeyRef")}>
               <span className="font-mono text-xs text-muted-foreground">
-                {selectedChannel.apiKeyRef || t("channels.none")}
+                {selectedChannel.apiKeyRef
+                  ? `${selectedChannel.apiKeyRef.slice(0, 6)}***${selectedChannel.apiKeyRef.slice(-4)}`
+                  : t("channels.none")}
               </span>
             </DetailItem>
             {selectedChannel.cooldownUntil && (
               <DetailItem label={t("channels.cooldownUntil")}>
                 <span className="flex items-center gap-1 text-xs text-amber-400">
                   <Clock className="h-3 w-3" />
-                  {new Date(selectedChannel.cooldownUntil).toLocaleString()}
+                  {new Date(Number(selectedChannel.cooldownUntil) * 1000).toLocaleString()}
                 </span>
               </DetailItem>
             )}
             <DetailItem label={t("channels.created")}>
               <span className="text-xs text-muted-foreground">
-                {new Date(selectedChannel.createdAt).toLocaleDateString()}
+                {new Date(Number(selectedChannel.createdAt) * 1000).toLocaleDateString()}
               </span>
             </DetailItem>
           </div>
