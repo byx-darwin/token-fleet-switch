@@ -83,6 +83,15 @@ type Tab = "models" | "channels";
 const LS_SELECTED_CHANNEL = "tf_selectedChannelId";
 const LS_SELECTED_MODEL = "tf_selectedModelId";
 
+/** Format Unix timestamp (seconds or ms) to locale date string. */
+function formatTimestamp(ts: string | number): string {
+  const n = Number(ts);
+  if (Number.isNaN(n)) return String(ts);
+  // If the value is less than 1e12, treat as seconds
+  const ms = n < 1e12 ? n * 1000 : n;
+  return new Date(ms).toLocaleDateString();
+}
+
 // ── Helper functions ───────────────────────────────────────────────────────────
 
 /** Format token count into K/M suffix. */
@@ -2034,13 +2043,13 @@ export default function ChannelPage(): React.JSX.Element {
               <DetailItem label={t("channels.cooldownUntil")}>
                 <span className="flex items-center gap-1 text-xs text-amber-400">
                   <Clock className="h-3 w-3" />
-                  {new Date(Number(selectedChannel.cooldownUntil) * 1000).toLocaleString()}
+                  {formatTimestamp(selectedChannel.cooldownUntil)}
                 </span>
               </DetailItem>
             )}
             <DetailItem label={t("channels.created")}>
               <span className="text-xs text-muted-foreground">
-                {new Date(Number(selectedChannel.createdAt) * 1000).toLocaleDateString()}
+                {formatTimestamp(selectedChannel.createdAt)}
               </span>
             </DetailItem>
           </div>
