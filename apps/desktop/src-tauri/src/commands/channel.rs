@@ -384,6 +384,7 @@ pub async fn update_channel(
     api_key_ref: Option<String>,
     base_url: Option<String>,
     billing_type: Option<String>,
+    protocols: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<serde_json::Value, String> {
     let url = format!("{}/admin/channels/{id}", state.admin_base_url);
@@ -395,6 +396,7 @@ pub async fn update_channel(
         "quotaPolicy": quota_policy,
         "baseUrl": base_url,
         "billingType": billing_type,
+        "protocols": protocols,
     });
     println!("[update_channel] PUT {url} body={body}");
     let resp = state

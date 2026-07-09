@@ -254,6 +254,7 @@ export default function ChannelPage(): React.JSX.Element {
     apiKeyRef: "",
     baseUrl: "",
     billingType: "Metered" as BillingType,
+    selectedProtocols: [] as string[],
   });
 
   // Binding editing (from model tab -> channel detail)
@@ -443,6 +444,16 @@ export default function ChannelPage(): React.JSX.Element {
 
   const handleStartEditChannel = useCallback(() => {
     if (!selectedChannel) return;
+    // Parse protocols JSON into array
+    let parsedProtocols: string[] = [];
+    try {
+      const prots = JSON.parse(selectedChannel.protocols || "[]") as {
+        protocol: string;
+      }[];
+      parsedProtocols = prots.map((p) => p.protocol);
+    } catch {
+      /* use empty */
+    }
     setChannelEditForm({
       name: selectedChannel.name,
       priority: String(selectedChannel.priority),
@@ -454,6 +465,7 @@ export default function ChannelPage(): React.JSX.Element {
       apiKeyRef: selectedChannel.apiKeyRef,
       baseUrl: selectedChannel.baseUrl,
       billingType: selectedChannel.billingType,
+      selectedProtocols: parsedProtocols,
     });
     setEditingChannel(true);
   }, [selectedChannel]);
@@ -466,6 +478,18 @@ export default function ChannelPage(): React.JSX.Element {
       ? parseInt(channelEditForm.monthlyQuota, 10)
       : undefined;
     try {
+      // Build protocols JSON from selected protocols
+      const protocolPaths: Record<string, string> = {
+        anthropic_messages: "/v1/messages",
+        openai_chat: "/v1/chat/completions",
+        openai_responses: "/v1/responses",
+      };
+      const protocolsJson = JSON.stringify(
+        channelEditForm.selectedProtocols.map((p) => ({
+          protocol: p,
+          path: protocolPaths[p] ?? "",
+        })),
+      );
       await updateChannel.mutateAsync({
         id: selectedChannel.id,
         name: channelEditForm.name.trim() || selectedChannel.name,
@@ -476,6 +500,7 @@ export default function ChannelPage(): React.JSX.Element {
         apiKeyRef: channelEditForm.apiKeyRef,
         baseUrl: channelEditForm.baseUrl.trim() || undefined,
         billingType: channelEditForm.billingType,
+        protocols: protocolsJson,
       });
       setEditingChannel(false);
       toast.success(t("channels.channelUpdated") ?? "Channel updated");
@@ -1577,6 +1602,33 @@ export default function ChannelPage(): React.JSX.Element {
                   <SelectItem value="FlatFee">FlatFee</SelectItem>
                 </SelectContent>
               </Select>
+            </Field>
+            <Field label={t("channels.protocolLabel") ?? "Protocols"}>
+              <div className="space-y-1.5">
+                {([
+                  { value: "anthropic_messages", label: "Anthropic Messages" },
+                  { value: "openai_chat", label: "OpenAI Chat" },
+                  { value: "openai_responses", label: "OpenAI Responses" },
+                ] as const).map((p) => (
+                  <label
+                    key={p.value}
+                    className="flex items-center gap-2 cursor-pointer text-sm"
+                  >
+                    <Checkbox
+                      checked={channelEditForm.selectedProtocols.includes(p.value)}
+                      onCheckedChange={(checked) => {
+                        setChannelEditForm((f) => ({
+                          ...f,
+                          selectedProtocols: checked
+                            ? [...f.selectedProtocols, p.value]
+                            : f.selectedProtocols.filter((v) => v !== p.value),
+                        }));
+                      }}
+                    />
+                    {p.label}
+                  </label>
+                ))}
+              </div>
             </Field>
             <div className="grid grid-cols-2 gap-3">
               <Field label={t("channels.priority")}>

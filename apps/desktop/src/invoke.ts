@@ -443,6 +443,7 @@ export async function updateChannel(input: {
   apiKeyRef?: string;
   baseUrl?: string;
   billingType?: BillingType;
+  protocols?: string;
 }): Promise<Channel> {
   return invoke<Channel>("update_channel", input);
 }
