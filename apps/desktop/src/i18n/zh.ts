@@ -172,8 +172,6 @@ export default {
     formModel: "模型",
     providerPlaceholder: "Anthropic, OpenAI…",
     modelClientPlaceholder: "claude-sonnet-4-5",
-    channelNamePlaceholder: "prod-us-east",
-    baseUrlPlaceholder: "https://api.anthropic.com",
     // Enum value translations
     healthHealthy: "正常",
     healthDegraded: "降级",

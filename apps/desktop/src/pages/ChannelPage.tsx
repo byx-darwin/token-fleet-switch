@@ -62,6 +62,7 @@ import {
   useUpdateChannelBinding,
   useDeleteChannelBinding,
   useTestChannelConnection,
+  useCreateChannel,
 } from "@/hooks/useChannels";
 import { queryKeys } from "@/hooks/queryKeys";
 import {
@@ -72,6 +73,7 @@ import type {
   Model,
   Protocol,
   QuotaPolicy,
+  BillingType,
 } from "../invoke";
 
 type Tab = "models" | "channels";
@@ -303,6 +305,21 @@ export default function ChannelPage(): React.JSX.Element {
   });
   const [deletingModelId, setDeletingModelId] = useState<string | null>(null);
 
+  // ── Create channel dialog ──
+  const [createChannelDialogOpen, setCreateChannelDialogOpen] = useState(false);
+  const [newChannelForm, setNewChannelForm] = useState({
+    name: "",
+    baseUrl: "",
+    apiKey: "",
+    protocol: "AnthropicMessages" as Protocol,
+    billingType: "Metered" as BillingType,
+    priority: "1",
+    monthlyQuota: "",
+    quotaPolicy: "FallbackToMetered" as QuotaPolicy,
+  });
+
+  const createChannelMutation = useCreateChannel();
+
   // ── Derived data ──
   const visibleModels = selectedProviderId
     ? models.filter((m) => m.providerId === selectedProviderId)
@@ -496,6 +513,42 @@ export default function ChannelPage(): React.JSX.Element {
       toast.error(`${t("channels.createFailed") ?? "Create failed"}: ${String(e)}`);
     }
   }, [selectedModel, bindForm, createBinding, t]);
+
+  // ── Create Channel handler ──
+  const handleCreateChannel = useCallback(async () => {
+    if (!newChannelForm.name.trim() || !newChannelForm.baseUrl.trim()) {
+      toast.error(t("channels.createFailed") ?? "Name and Base URL are required");
+      return;
+    }
+    try {
+      await createChannelMutation.mutateAsync({
+        name: newChannelForm.name.trim(),
+        baseUrl: newChannelForm.baseUrl.trim(),
+        apiKey: newChannelForm.apiKey || undefined,
+        protocol: newChannelForm.protocol,
+        billingType: newChannelForm.billingType,
+        priority: parseInt(newChannelForm.priority, 10) || 1,
+        monthlyQuota: newChannelForm.monthlyQuota
+          ? parseInt(newChannelForm.monthlyQuota, 10)
+          : undefined,
+        quotaPolicy: newChannelForm.quotaPolicy,
+      });
+      setCreateChannelDialogOpen(false);
+      setNewChannelForm({
+        name: "",
+        baseUrl: "",
+        apiKey: "",
+        protocol: "AnthropicMessages",
+        billingType: "Metered",
+        priority: "1",
+        monthlyQuota: "",
+        quotaPolicy: "FallbackToMetered",
+      });
+      toast.success(t("channels.channelCreated") ?? "Channel created");
+    } catch (e) {
+      toast.error(`${t("channels.createFailed") ?? "Create failed"}: ${String(e)}`);
+    }
+  }, [newChannelForm, createChannelMutation, t]);
 
   // ── Provider CRUD handlers ──
   const handleOpenCreateProvider = useCallback(() => {
@@ -2020,6 +2073,14 @@ export default function ChannelPage(): React.JSX.Element {
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                   {t("channels.channels")} ({channels.length})
                 </h3>
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  onClick={() => setCreateChannelDialogOpen(true)}
+                  title={t("channels.newChannel") ?? "New Channel"}
+                >
+                  <Plus className="h-4 w-4" />
+                </Button>
               </div>
             </div>
 
@@ -2371,6 +2432,115 @@ export default function ChannelPage(): React.JSX.Element {
         onConfirm={handleDeleteModel}
         isPending={deleteModelMutation.isPending}
       />
+
+      {/* ═══════════ Channel Create Dialog ═══════════ */}
+      <Dialog open={createChannelDialogOpen} onOpenChange={setCreateChannelDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("channels.newChannel") ?? "New Channel"}</DialogTitle>
+            <DialogDescription>
+              {t("channels.newChannelDesc") ?? "Create a new API channel connection"}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <Label>{t("channels.channelName") ?? "Channel Name"} *</Label>
+              <Input
+                value={newChannelForm.name}
+                onChange={(e) => setNewChannelForm((f) => ({ ...f, name: e.target.value }))}
+                placeholder={t("channels.channelNamePlaceholder") ?? "e.g. Anthropic Direct"}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>Base URL *</Label>
+              <Input
+                value={newChannelForm.baseUrl}
+                onChange={(e) => setNewChannelForm((f) => ({ ...f, baseUrl: e.target.value }))}
+                placeholder={t("channels.baseUrlPlaceholder") ?? "e.g. https://api.anthropic.com"}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>{t("channels.apiKey") ?? "API Key"}</Label>
+              <Input
+                type="password"
+                value={newChannelForm.apiKey}
+                onChange={(e) => setNewChannelForm((f) => ({ ...f, apiKey: e.target.value }))}
+                placeholder={t("channels.apiKeyPlaceholder") ?? "sk-..."}
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-2">
+                <Label>{t("channels.protocolLabel") ?? "Protocol"} *</Label>
+                <Select
+                  value={newChannelForm.protocol}
+                  onValueChange={(v) => setNewChannelForm((f) => ({ ...f, protocol: v as Protocol }))}
+                >
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="AnthropicMessages">AnthropicMessages</SelectItem>
+                    <SelectItem value="OpenaiChat">OpenaiChat</SelectItem>
+                    <SelectItem value="OpenaiResponses">OpenaiResponses</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label>{t("channels.billingLabel") ?? "Billing Type"} *</Label>
+                <Select
+                  value={newChannelForm.billingType}
+                  onValueChange={(v) => setNewChannelForm((f) => ({ ...f, billingType: v as BillingType }))}
+                >
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="Metered">Metered</SelectItem>
+                    <SelectItem value="FlatFee">FlatFee</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-2">
+                <Label>{t("channels.priority") ?? "Priority"} *</Label>
+                <Input
+                  type="number"
+                  value={newChannelForm.priority}
+                  onChange={(e) => setNewChannelForm((f) => ({ ...f, priority: e.target.value }))}
+                  placeholder={t("channels.priorityPlaceholder")}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>{t("channels.monthlyQuota") ?? "Monthly Quota"}</Label>
+                <Input
+                  type="number"
+                  value={newChannelForm.monthlyQuota}
+                  onChange={(e) => setNewChannelForm((f) => ({ ...f, monthlyQuota: e.target.value }))}
+                  placeholder={t("channels.monthlyQuotaPlaceholder")}
+                />
+              </div>
+            </div>
+            <div className="space-y-2">
+              <Label>{t("channels.quotaPolicy") ?? "Quota Policy"}</Label>
+              <Select
+                value={newChannelForm.quotaPolicy}
+                onValueChange={(v) => setNewChannelForm((f) => ({ ...f, quotaPolicy: v as QuotaPolicy }))}
+              >
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="FallbackToMetered">FallbackToMetered</SelectItem>
+                  <SelectItem value="Block">Block</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setCreateChannelDialogOpen(false)}>
+              {t("common.cancel") ?? "Cancel"}
+            </Button>
+            <Button onClick={handleCreateChannel} disabled={createChannelMutation.isPending}>
+              {t("common.create") ?? "Create"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
