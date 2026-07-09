@@ -334,8 +334,10 @@ pub async fn create_channel(
         "monthlyQuota": monthly_quota,
         "quotaPolicy": quota_policy,
     });
-    if let Some(key) = api_key {
-        req_body["apiKey"] = serde_json::Value::String(key);
+    if let Some(key) = api_key
+        && let serde_json::Value::Object(ref mut map) = req_body
+    {
+        map.insert("apiKey".to_string(), serde_json::Value::String(key));
     }
     let resp = state
         .http
