@@ -1592,8 +1592,8 @@ export default function ChannelPage(): React.JSX.Element {
               >
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="Metered">Metered</SelectItem>
-                  <SelectItem value="FlatFee">FlatFee</SelectItem>
+                  <SelectItem value="Metered">{t("channels.billingMetered")}</SelectItem>
+                  <SelectItem value="FlatFee">{t("channels.billingFlatFee")}</SelectItem>
                 </SelectContent>
               </Select>
             </Field>
@@ -1688,9 +1688,9 @@ export default function ChannelPage(): React.JSX.Element {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="FallbackToMetered">
-                      FallbackToMetered
+                      {t("channels.quotaFallbackToMetered")}
                     </SelectItem>
-                    <SelectItem value="Block">Block</SelectItem>
+                    <SelectItem value="Block">{t("channels.quotaBlock")}</SelectItem>
                   </SelectContent>
                 </Select>
               </Field>
@@ -2834,8 +2834,8 @@ export default function ChannelPage(): React.JSX.Element {
                 >
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="Metered">Metered</SelectItem>
-                    <SelectItem value="FlatFee">FlatFee</SelectItem>
+                    <SelectItem value="Metered">{t("channels.billingMetered")}</SelectItem>
+                    <SelectItem value="FlatFee">{t("channels.billingFlatFee")}</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -2868,8 +2868,8 @@ export default function ChannelPage(): React.JSX.Element {
               >
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="FallbackToMetered">FallbackToMetered</SelectItem>
-                  <SelectItem value="Block">Block</SelectItem>
+                  <SelectItem value="FallbackToMetered">{t("channels.quotaFallbackToMetered")}</SelectItem>
+                  <SelectItem value="Block">{t("channels.quotaBlock")}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
