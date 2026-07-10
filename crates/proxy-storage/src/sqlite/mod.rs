@@ -10,7 +10,7 @@ use r2d2::Pool;
 use r2d2_sqlite::SqliteConnectionManager;
 use rusqlite::{OptionalExtension, params};
 use secrecy::{ExposeSecret, SecretString};
-use tracing::debug;
+use tracing::{debug, warn};
 
 use crate::{
     AvailableChannelInfo, AvailableModelInfo, Channel, ChannelHealthStatus, CostAggregate,
@@ -146,8 +146,11 @@ impl Storage for SqliteStorage {
                             |_| String::new(),
                             |ts| {
                                 chrono::DateTime::from_timestamp(ts, 0)
-                                    .unwrap_or_default()
-                                    .to_rfc3339()
+                                    .map(|dt| dt.to_rfc3339())
+                                    .unwrap_or_else(|| {
+                                        warn!(timestamp = ts, "invalid created_at timestamp");
+                                        String::new()
+                                    })
                             },
                         ),
                     })
@@ -180,8 +183,11 @@ impl Storage for SqliteStorage {
                             |_| String::new(),
                             |ts| {
                                 chrono::DateTime::from_timestamp(ts, 0)
-                                    .unwrap_or_default()
-                                    .to_rfc3339()
+                                    .map(|dt| dt.to_rfc3339())
+                                    .unwrap_or_else(|| {
+                                        warn!(timestamp = ts, "invalid created_at timestamp");
+                                        String::new()
+                                    })
                             },
                         ),
                     })
@@ -241,8 +247,11 @@ impl Storage for SqliteStorage {
                             .get::<_, i64>(7)
                             .map(|ts| {
                                 chrono::DateTime::from_timestamp(ts, 0)
-                                    .unwrap_or_default()
-                                    .to_rfc3339()
+                                    .map(|dt| dt.to_rfc3339())
+                                    .unwrap_or_else(|| {
+                                        warn!(timestamp = ts, "invalid created_at timestamp");
+                                        String::new()
+                                    })
                             })
                             .unwrap_or_default(),
                         channel_count: row.get(8)?,
@@ -286,8 +295,11 @@ impl Storage for SqliteStorage {
                             .get::<_, i64>(7)
                             .map(|ts| {
                                 chrono::DateTime::from_timestamp(ts, 0)
-                                    .unwrap_or_default()
-                                    .to_rfc3339()
+                                    .map(|dt| dt.to_rfc3339())
+                                    .unwrap_or_else(|| {
+                                        warn!(timestamp = ts, "invalid created_at timestamp");
+                                        String::new()
+                                    })
                             })
                             .unwrap_or_default(),
                         channel_count: row.get(8)?,
@@ -526,7 +538,9 @@ impl Storage for SqliteStorage {
             }
             if let Some(q) = monthly_quota {
                 sets.push(format!("monthly_quota = ?{}", param_values.len() + 1));
-                param_values.push(Box::new(i64::try_from(q).unwrap_or(i64::MAX)));
+                param_values.push(Box::new(i64::try_from(q).map_err(|_| {
+                    Error::Backend(format!("monthly_quota {q} exceeds i64 range"))
+                })?));
             }
             if let Some(ref qp) = quota_policy {
                 sets.push(format!("quota_policy = ?{}", param_values.len() + 1));
@@ -1099,10 +1113,10 @@ impl Storage for SqliteStorage {
             if let Some(ref tr) = filter.time_range {
                 sql.push_str(" AND timestamp >= ? AND timestamp < ?");
                 let start_rfc = chrono::DateTime::from_timestamp(tr.start, 0)
-                    .unwrap_or_default()
+                    .ok_or_else(|| Error::Backend("invalid start timestamp".into()))?
                     .to_rfc3339();
                 let end_rfc = chrono::DateTime::from_timestamp(tr.end, 0)
-                    .unwrap_or_default()
+                    .ok_or_else(|| Error::Backend("invalid end timestamp".into()))?
                     .to_rfc3339();
                 param_values.push(Box::new(start_rfc));
                 param_values.push(Box::new(end_rfc));
@@ -1176,10 +1190,10 @@ impl Storage for SqliteStorage {
         // Convert Unix epoch seconds to RFC 3339 strings for comparison
         // with the timestamp column (which stores RFC 3339 strings).
         let start_rfc = chrono::DateTime::from_timestamp(range.start, 0)
-            .unwrap_or_default()
+            .ok_or_else(|| Error::Backend("invalid start timestamp".into()))?
             .to_rfc3339();
         let end_rfc = chrono::DateTime::from_timestamp(range.end, 0)
-            .unwrap_or_default()
+            .ok_or_else(|| Error::Backend("invalid end timestamp".into()))?
             .to_rfc3339();
 
         tokio::task::spawn_blocking(move || {
