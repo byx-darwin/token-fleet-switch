@@ -3392,13 +3392,27 @@ dependencies = [
 name = "proxy-core"
 version = "1.0.0"
 dependencies = [
+ "anyhow",
  "async-trait",
  "axum",
+ "bytes",
+ "chrono",
+ "dashmap",
+ "dirs",
+ "futures",
+ "http",
+ "pin-project-lite",
+ "reqwest 0.12.28",
+ "secrecy",
  "serde",
  "serde_json",
+ "tempfile",
  "thiserror 2.0.18",
  "tokio",
+ "tower",
+ "tower-http",
  "tracing",
+ "uuid",
 ]
 
 [[package]]
