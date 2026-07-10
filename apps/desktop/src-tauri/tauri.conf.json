@@ -20,14 +20,6 @@
     "externalBin": []
   },
   "plugins": {
-    "shell": {
-      "scope": [
-        {
-          "name": "agent-proxy-rust-server",
-          "sidecar": true
-        }
-      ]
-    },
     "updater": {
       "active": true,
       "endpoints": [
