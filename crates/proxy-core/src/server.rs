@@ -85,7 +85,7 @@ impl AgentProxy {
     ///
     /// # Errors
     ///
-    /// Returns [`ProxyError::Config`] if the reqwest client cannot be built
+    /// Returns [`ProxyError::Internal`] if the reqwest client cannot be built
     /// from the proxy configuration.
     pub fn into_router(self) -> Result<Router, ProxyError> {
         let client = build_reqwest_client(&self.config)?;
