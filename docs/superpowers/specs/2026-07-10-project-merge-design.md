@@ -125,92 +125,100 @@ apps/desktop (Tauri)
 
 ```sql
 -- 厂商/供应商
+-- 存储 LLM 服务提供商的基本信息
 CREATE TABLE providers (
-    id TEXT PRIMARY KEY,
-    name TEXT NOT NULL UNIQUE,
-    created_at INTEGER NOT NULL
+    id TEXT PRIMARY KEY,              -- 厂商唯一标识，如 'anthropic', 'openai'
+    name TEXT NOT NULL UNIQUE,        -- 厂商显示名称，如 'Anthropic', 'OpenAI'
+    created_at INTEGER NOT NULL       -- 创建时间戳
 );
 
 -- 通道配置
+-- 存储 API 通道的配置信息，包括认证、协议、健康状态等
 CREATE TABLE channels (
-    id TEXT PRIMARY KEY,
-    name TEXT NOT NULL,
-    url TEXT NOT NULL,
-    api_key TEXT NOT NULL,
-    protocol TEXT NOT NULL,
-    protocols TEXT NOT NULL DEFAULT '[]',
-    is_builtin BOOLEAN DEFAULT 0,
-    enabled BOOLEAN DEFAULT 1,
-    health_status TEXT NOT NULL DEFAULT 'Healthy',
-    cooldown_until TEXT,
-    consecutive_failures INTEGER NOT NULL DEFAULT 0,
-    billing_type TEXT NOT NULL DEFAULT 'metered',
-    monthly_quota INTEGER,
-    quota_policy TEXT NOT NULL DEFAULT 'fallback',
-    priority INTEGER NOT NULL DEFAULT 0,
-    created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL
+    id TEXT PRIMARY KEY,                  -- 通道唯一标识
+    name TEXT NOT NULL,                   -- 通道显示名称
+    url TEXT NOT NULL,                    -- API 基础 URL
+    api_key TEXT NOT NULL,                -- API 密钥（加密存储）
+    protocol TEXT NOT NULL,               -- 主协议类型，如 'anthropic', 'openai'
+    protocols TEXT NOT NULL DEFAULT '[]', -- 支持的协议列表，JSON 数组
+    is_builtin BOOLEAN DEFAULT 0,         -- 是否为内置通道
+    enabled BOOLEAN DEFAULT 1,            -- 是否启用
+    health_status TEXT NOT NULL DEFAULT 'Healthy',  -- 健康状态：Healthy/Unhealthy/Degraded
+    cooldown_until TEXT,                  -- 冷却截止时间（故障转移后）
+    consecutive_failures INTEGER NOT NULL DEFAULT 0, -- 连续失败次数
+    billing_type TEXT NOT NULL DEFAULT 'metered',    -- 计费类型：metered/subscription
+    monthly_quota INTEGER,              -- 月度配额（订阅类型）
+    quota_policy TEXT NOT NULL DEFAULT 'fallback',   -- 配额策略：fallback/stop
+    priority INTEGER NOT NULL DEFAULT 0,             -- 优先级（数值越大优先级越高）
+    created_at INTEGER NOT NULL,        -- 创建时间戳
+    updated_at INTEGER NOT NULL         -- 更新时间戳
 );
 
 -- 模型定义
+-- 存储可用模型的配置，包括价格、上下文窗口等
 CREATE TABLE models (
-    id TEXT PRIMARY KEY,
-    provider_id TEXT NOT NULL REFERENCES providers(id),
-    model_id TEXT NOT NULL UNIQUE,
-    price_input REAL NOT NULL DEFAULT 0,
-    price_output REAL NOT NULL DEFAULT 0,
-    currency TEXT NOT NULL DEFAULT 'USD',
-    context_window INTEGER NOT NULL DEFAULT 0,
-    created_at INTEGER NOT NULL
+    id TEXT PRIMARY KEY,                              -- 模型唯一标识
+    provider_id TEXT NOT NULL REFERENCES providers(id), -- 所属厂商 ID
+    model_id TEXT NOT NULL UNIQUE,                    -- 模型标识符（用于 API 调用）
+    price_input REAL NOT NULL DEFAULT 0,              -- 输入价格（每百万 token）
+    price_output REAL NOT NULL DEFAULT 0,             -- 输出价格（每百万 token）
+    currency TEXT NOT NULL DEFAULT 'USD',             -- 货币单位
+    context_window INTEGER NOT NULL DEFAULT 0,        -- 上下文窗口大小（token 数）
+    created_at INTEGER NOT NULL                       -- 创建时间戳
 );
 CREATE INDEX idx_models_provider ON models(provider_id);
 
 -- 通道-模型关联
+-- 存储通道与模型的多对多关系
 CREATE TABLE channel_models (
-    channel_id TEXT NOT NULL REFERENCES channels(id),
-    model_id TEXT NOT NULL REFERENCES models(id),
-    is_enabled BOOLEAN DEFAULT 1,
+    channel_id TEXT NOT NULL REFERENCES channels(id),  -- 通道 ID
+    model_id TEXT NOT NULL REFERENCES models(id),      -- 模型 ID
+    is_enabled BOOLEAN DEFAULT 1,                      -- 是否启用
     PRIMARY KEY (channel_id, model_id)
 );
 
 -- 模型映射（用于协议转换）
+-- 存储源模型到目标模型的映射规则
 CREATE TABLE model_mappings (
-    id TEXT PRIMARY KEY,
-    source_model TEXT NOT NULL,
-    target_model TEXT NOT NULL,
-    target_channel TEXT NOT NULL REFERENCES channels(id),
-    priority INTEGER NOT NULL
+    id TEXT PRIMARY KEY,                              -- 映射唯一标识
+    source_model TEXT NOT NULL,                       -- 源模型名称（客户端请求）
+    target_model TEXT NOT NULL,                       -- 目标模型名称（实际调用）
+    target_channel TEXT NOT NULL REFERENCES channels(id), -- 目标通道 ID
+    priority INTEGER NOT NULL                         -- 优先级（数值越大优先级越高）
 );
 
 -- 成本记录
+-- 存储每次 API 调用的成本信息
 CREATE TABLE cost_records (
-    id TEXT PRIMARY KEY,
-    session_id TEXT,
-    project TEXT,
-    agent_name TEXT,
-    model TEXT NOT NULL,
-    input_tokens INTEGER NOT NULL,
-    output_tokens INTEGER NOT NULL,
-    cost_total REAL NOT NULL,
-    compression_saved INTEGER,
-    created_at INTEGER NOT NULL
+    id TEXT PRIMARY KEY,                  -- 记录唯一标识
+    session_id TEXT,                      -- 会话 ID（可选）
+    project TEXT,                         -- 项目名称（可选）
+    agent_name TEXT,                      -- 代理名称（可选）
+    model TEXT NOT NULL,                  -- 使用的模型
+    input_tokens INTEGER NOT NULL,        -- 输入 token 数
+    output_tokens INTEGER NOT NULL,       -- 输出 token 数
+    cost_total REAL NOT NULL,             -- 总成本
+    compression_saved INTEGER,            -- 压缩节省的 token 数
+    created_at INTEGER NOT NULL           -- 创建时间戳
 );
 
 -- 代理配置
+-- 存储 AI 代理的配置信息
 CREATE TABLE agent_configs (
-    id TEXT PRIMARY KEY,
-    agent_name TEXT NOT NULL,
-    config_type TEXT NOT NULL,
-    config_data TEXT NOT NULL,  -- JSON
-    created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL
+    id TEXT PRIMARY KEY,                  -- 配置唯一标识
+    agent_name TEXT NOT NULL,             -- 代理名称，如 'claude-code', 'cursor'
+    config_type TEXT NOT NULL,            -- 配置类型，如 'hook', 'env', 'alias'
+    config_data TEXT NOT NULL,            -- 配置数据，JSON 格式
+    created_at INTEGER NOT NULL,          -- 创建时间戳
+    updated_at INTEGER NOT NULL           -- 更新时间戳
 );
 
 -- 系统设置
+-- 存储应用的全局配置
 CREATE TABLE settings (
-    key TEXT PRIMARY KEY,
-    value TEXT NOT NULL,
-    updated_at INTEGER NOT NULL
+    key TEXT PRIMARY KEY,                 -- 设置键名
+    value TEXT NOT NULL,                  -- 设置值
+    updated_at INTEGER NOT NULL           -- 更新时间戳
 );
 ```
 
