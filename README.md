@@ -26,17 +26,17 @@ A cross-platform desktop application (macOS / Windows) that gives developers con
 └──────────────────┬──────────────────────┘
                    │ Tauri IPC
 ┌──────────────────▼──────────────────────┐
-│          Tauri Backend (Rust)            │
-│  Commands / Tray / State / Keychain     │
+│          Tauri Desktop App (Rust)        │
+│  Commands / Tray / State / Settings     │
+│  ┌─────────────────────────────────┐    │
+│  │  Embedded Proxy Server (Axum)   │    │
+│  │  Core / Router / Bridge /       │    │
+│  │  Compress / Cost / Resilience   │    │
+│  └─────────────────────────────────┘    │
 └──────┬───────────────────────┬──────────┘
-       │                       │
-┌──────▼────────┐    ┌─────────▼──────────┐
-│ agent-proxy    │    │ tokenless + rtk    │
-│ (sidecar)      │    │ (hook installer)   │
-└──────┬────────┘    └────────────────────┘
-       │ HTTPS
-┌──────▼──────────────────────────────────┐
-│   Upstream APIs (Anthropic, OpenAI, ..) │
+       │ HTTPS                 │ file system
+┌──────▼───────────────────────▼──────────┐
+│   Upstream APIs & Session Files         │
 └─────────────────────────────────────────┘
 ```
 
@@ -44,39 +44,48 @@ A cross-platform desktop application (macOS / Windows) that gives developers con
 
 | Crate | Description |
 |-------|-------------|
-| `core` | Domain entities, enums, Repository traits |
-| `keychain` | Platform-adaptive API key storage (macOS Keychain / Windows DPAPI) |
-| `storage-sqlite` | SQLite-backed repository implementations with WAL migrations |
-| `cost-analyzer` | Multi-dimensional cost aggregation + compression savings |
-| `session-scanner` | Local agent session file discovery + metadata extraction |
-| `agent-config` | Tokenless hook installer + 4-layer environment checker |
-| `desktop` | Tauri 2 desktop app (Rust backend + React frontend) |
+| `storage` | SQLite-backed repository implementations (channels, sessions, settings) |
+| `proxy-core` | HTTP proxy engine (Axum), upstream forwarding, API key auth |
+| `proxy-storage` | Backend-agnostic storage trait + SQLite for proxy data |
+| `proxy-router` | Model routing and channel selection strategies |
+| `proxy-bridge` | LLM API protocol bridge (Anthropic / OpenAI format translation) |
+| `proxy-compress` | Schema and response compression to reduce token usage |
+| `proxy-cost` | Cost calculation and tracking for API usage |
+| `proxy-resilience` | Circuit breaker, retry, and failover patterns |
+| `desktop-core` | Desktop app core types, domain entities, and Repository traits |
+| `desktop-config` | Configuration management with persistent settings, environment checker, hook installer |
+| `desktop` (app) | Tauri 2 desktop app (Rust backend + React frontend) |
+| `server` (app) | Standalone API server binary |
 
 ## Quick Start
 
 ### Prerequisites
 
-- Rust 1.89+
+- Rust 1.96+
 - Node.js 22+
-- pnpm
+- bun
 
 ### Development
 
 ```bash
+# Start the desktop app (dev mode with hot-reload)
+# The embedded proxy server starts automatically inside the Tauri app
+make dev
+
 # Run all tests
 cargo test --workspace
 
-# Start the desktop app (dev mode with hot-reload)
-cd apps/desktop
-pnpm install
-pnpm tauri dev
+# Build only the Rust backend
+cargo build
 ```
 
 ### Build
 
 ```bash
+# Build the desktop app with embedded proxy
 cd apps/desktop
-pnpm build
+bun install
+bun run build
 cargo build -p token-fleet-switch-desktop --release
 ```
 
@@ -92,7 +101,7 @@ Manage API providers, models, and channel chains. Drag-to-prioritize failover or
 Project-level cost reports by model, subscription vs. metered breakdown, compression savings from schema/response/RTK.
 
 ### Agent Configuration
-One-click hook installation for Claude Code, Cursor, Windsurf, Cline, Gemini CLI, Copilot, and more. Four-layer environment check (binary/config/permission/network). Supports both **Proxy mode** (through agent-proxy-rust sidecar for multi-channel failover) and **Direct mode** (bypass proxy for debugging).
+One-click hook installation for Claude Code, Cursor, Windsurf, Cline, Gemini CLI, Copilot, and more. Four-layer environment check (binary/config/permission/network). Supports both **Proxy mode** (through embedded Axum proxy server for multi-channel failover) and **Direct mode** (bypass proxy for debugging).
 
 ### Sessions
 Browse, search, and preview past AI agent conversations. Resume sessions with a single click or delete sessions with source files. Full-text search (FTS5) with agent type and project filtering. V1→V4 roadmap: FTS5 → AI summaries → archive compression → HNSW semantic search.
@@ -117,7 +126,7 @@ Real-time channel switch event timeline showing timestamps, reasons, source→ta
 ## Contributing
 
 1. Fork and clone the repository
-2. Ensure you have Rust 1.89+ and Node.js 22+ installed
+2. Ensure you have Rust 1.96+ and Node.js 22+ installed
 3. Run `make lint` before committing
 4. Submit a pull request with a clear description of your changes
 
@@ -128,7 +137,7 @@ See [CHANGELOG.md](CHANGELOG.md) for recent changes.
 - **Desktop**: Tauri 2, React 18, TypeScript, TailwindCSS, Vite
 - **Backend**: Rust 2024, Tokio, SQLite (rusqlite + r2d2), DashMap
 - **i18n**: react-i18next (English / 中文)
-- **Testing**: 136 tests across 6 crates
+- **Testing**: 553+ tests across 12 crates
 
 ## License
 
