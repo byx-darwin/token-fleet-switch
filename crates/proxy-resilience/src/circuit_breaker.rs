@@ -31,7 +31,11 @@ pub struct CircuitBreakerConfig {
 }
 
 impl Default for CircuitBreakerConfig {
-    #[allow(unknown_lints, clippy::duration_suboptimal_units)]
+    #[allow(
+        unknown_lints,
+        clippy::duration_suboptimal_units,
+        reason = "explicit Duration unit constructors read clearest for these defaults"
+    )]
     fn default() -> Self {
         Self {
             failure_threshold: 3,
@@ -197,7 +201,8 @@ impl ProxyMiddleware for CircuitBreakerMiddleware {
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
-    clippy::duration_suboptimal_units
+    clippy::duration_suboptimal_units,
+    reason = "test code uses unwrap/expect/panic and explicit Duration units for assertions"
 )]
 mod tests {
     use std::time::Duration;

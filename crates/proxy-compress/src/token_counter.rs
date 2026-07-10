@@ -17,7 +17,7 @@ pub fn count(data: &[u8]) -> u64 {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
+#[allow(clippy::unwrap_used, reason = "test code uses unwrap for assertions")]
 mod tests {
     use super::*;
 

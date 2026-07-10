@@ -16,7 +16,11 @@
 // 1,000,000 tokens at $3/MTok = $3 — precision loss is negligible.
 // u64 → i64 is safe because token values fit comfortably in i64.
 // request_time_ms uses try_from to avoid u128→i64 truncation.
-#![allow(clippy::cast_precision_loss, clippy::cast_possible_wrap)]
+#![allow(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_wrap,
+    reason = "token values fit in i64; casts are guarded by domain knowledge (see comment above)"
+)]
 
 use std::sync::Arc;
 
@@ -568,7 +572,12 @@ pub fn calc_subscription_cost() -> (f64, String) {
 // ── Tests ───────────────────────────────────────────────────────────
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::unwrap_in_result, clippy::panic)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::unwrap_in_result,
+    clippy::panic,
+    reason = "test code uses unwrap/panic for assertions"
+)]
 mod tests {
     use rstest::rstest;
 

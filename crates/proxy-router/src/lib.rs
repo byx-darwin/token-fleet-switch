@@ -494,7 +494,10 @@ pub async fn reload_channels_from_storage(
 
 #[async_trait]
 impl ProxyMiddleware for ModelRouterMiddleware {
-    #[allow(clippy::too_many_lines)]
+    #[allow(
+        clippy::too_many_lines,
+        reason = "request routing is a cohesive single-pass pipeline"
+    )]
     async fn on_request(
         &self,
         req: &mut ProxyRequest,
@@ -835,7 +838,8 @@ fn extract_token_count(body: &serde_json::Value) -> u64 {
     clippy::unwrap_used,
     clippy::unwrap_in_result,
     clippy::unchecked_time_subtraction,
-    clippy::panic
+    clippy::panic,
+    reason = "test code uses unwrap/panic and fixed time arithmetic for assertions"
 )]
 mod tests {
     use std::time::Duration;

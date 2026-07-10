@@ -379,7 +379,11 @@ impl ChannelState {
     /// Rate-limited channels (1 failure) use a 30-second cooldown.
     /// Other failures use exponential backoff based on `base_cooldown`.
     #[must_use]
-    #[allow(unknown_lints, clippy::duration_suboptimal_units)]
+    #[allow(
+        unknown_lints,
+        clippy::duration_suboptimal_units,
+        reason = "explicit Duration unit constructors read clearest for these cooldowns"
+    )]
     pub fn is_tryable_past_cooldown(&self) -> bool {
         const RATE_LIMIT_COOLDOWN: Duration = Duration::from_secs(30);
         const BASE_COOLDOWN: Duration = Duration::from_secs(60);
@@ -440,7 +444,9 @@ pub fn exponential_cooldown(consecutive_failures: u32, base: Duration) -> Durati
     clippy::unwrap_in_result,
     clippy::unchecked_time_subtraction,
     clippy::duration_suboptimal_units,
-    clippy::panic
+    clippy::panic,
+    clippy::indexing_slicing,
+    reason = "test code uses unwrap/panic/indexing and fixed time arithmetic for assertions"
 )]
 mod tests {
     use std::time::Duration;

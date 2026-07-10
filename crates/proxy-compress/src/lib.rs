@@ -285,19 +285,28 @@ fn write_schema_debug_log(
     before_snapshot: &str,
     after_snapshot: &str,
 ) {
-    #[allow(clippy::disallowed_methods)]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "diagnostic debug-log writer does best-effort file I/O outside any hot path"
+    )]
     let Some(home) = dirs::home_dir() else {
         return;
     };
     let log_dir = home.join(".tokenfleet-ai").join("agent-proxy");
-    #[allow(clippy::disallowed_methods)]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "diagnostic debug-log writer does best-effort file I/O outside any hot path"
+    )]
     if std::fs::create_dir_all(&log_dir).is_err() {
         return;
     }
     let log_path = log_dir.join("schema-compress-debug.log");
 
     // Truncate if over 200 KB
-    #[allow(clippy::disallowed_methods)]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "diagnostic debug-log writer does best-effort file I/O outside any hot path"
+    )]
     if let Ok(meta) = std::fs::metadata(&log_path)
         && meta.len() > 200_000
     {
@@ -314,7 +323,11 @@ fn write_schema_debug_log(
         "after": after_snapshot,
     });
 
-    #[allow(clippy::disallowed_methods, clippy::disallowed_types)]
+    #[allow(
+        clippy::disallowed_methods,
+        clippy::disallowed_types,
+        reason = "diagnostic debug-log writer does best-effort file I/O outside any hot path"
+    )]
     let Ok(mut f) = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
@@ -322,6 +335,9 @@ fn write_schema_debug_log(
     else {
         return;
     };
-    #[allow(clippy::disallowed_methods)]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "diagnostic debug-log writer does best-effort file I/O outside any hot path"
+    )]
     let _ = writeln!(f, "{}", serde_json::to_string(&entry).unwrap_or_default());
 }

@@ -151,7 +151,8 @@ impl ProxyMiddleware for RateLimiterMiddleware {
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
-    clippy::duration_suboptimal_units
+    clippy::duration_suboptimal_units,
+    reason = "test code uses unwrap/expect/panic and explicit Duration units for assertions"
 )]
 mod tests {
     use std::time::Duration;
