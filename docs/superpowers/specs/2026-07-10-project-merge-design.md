@@ -188,7 +188,7 @@ CREATE TABLE model_mappings (
 );
 
 -- 成本记录
--- 存储每次 API 调用的成本信息，包括 token 使用量和详细花费
+-- 存储每次 API 调用的成本信息，包括 token 使用量、详细花费和 SSE 汇总数据
 CREATE TABLE cost_records (
     id TEXT PRIMARY KEY,                  -- 记录唯一标识
     session_id TEXT,                      -- 会话 ID（可选）
@@ -201,6 +201,10 @@ CREATE TABLE cost_records (
     protocol TEXT,                        -- 使用的协议（如 'anthropic', 'openai'）
     duration_ms INTEGER,                  -- 请求时长（毫秒）
     is_streaming BOOLEAN DEFAULT 0,       -- 是否为流式请求（SSE）
+    -- SSE 汇总数据（仅流式请求有效）
+    sse_event_count INTEGER DEFAULT 0,    -- SSE 事件总数
+    sse_was_interrupted BOOLEAN DEFAULT 0, -- 是否被中断
+    sse_interrupt_reason TEXT,            -- 中断原因（如 'timeout', 'client_disconnect', 'error'）
     -- Token 使用量
     input_tokens INTEGER NOT NULL,        -- 输入 token 数（非缓存）
     output_tokens INTEGER NOT NULL,       -- 输出 token 数
@@ -216,21 +220,6 @@ CREATE TABLE cost_records (
     currency TEXT NOT NULL DEFAULT 'USD', -- 货币单位
     created_at INTEGER NOT NULL           -- 创建时间戳
 );
-
--- SSE 事件记录
--- 存储流式请求的详细事件信息，与 cost_records 一对多关系
-CREATE TABLE cost_record_events (
-    id TEXT PRIMARY KEY,                              -- 事件记录唯一标识
-    cost_record_id TEXT NOT NULL REFERENCES cost_records(id), -- 关联的成本记录
-    event_type TEXT NOT NULL,                         -- 事件类型（如 'message_start', 'content_block_delta', 'message_stop'）
-    event_sequence INTEGER NOT NULL,                  -- 事件序号（按顺序递增）
-    event_data TEXT,                                  -- 事件数据（JSON 格式，可选）
-    is_interrupted BOOLEAN DEFAULT 0,                 -- 是否在此事件后中断
-    interrupt_reason TEXT,                            -- 中断原因（如 'timeout', 'client_disconnect', 'error'）
-    created_at INTEGER NOT NULL                       -- 事件时间戳
-);
-CREATE INDEX idx_cost_record_events_record ON cost_record_events(cost_record_id);
-CREATE INDEX idx_cost_record_events_sequence ON cost_record_events(cost_record_id, event_sequence);
 
 -- 代理配置
 -- 存储 AI 代理的配置信息
