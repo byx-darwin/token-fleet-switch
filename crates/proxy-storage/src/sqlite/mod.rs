@@ -19,6 +19,7 @@ use crate::{
     error::Error,
 };
 
+pub mod migrations;
 mod seed;
 
 const MIGRATION_V1: &str = include_str!("../../migrations/001_init.sql");
@@ -145,12 +146,13 @@ impl Storage for SqliteStorage {
                         created_at: row.get::<_, i64>(2).map_or_else(
                             |_| String::new(),
                             |ts| {
-                                chrono::DateTime::from_timestamp(ts, 0)
-                                    .map(|dt| dt.to_rfc3339())
-                                    .unwrap_or_else(|| {
+                                chrono::DateTime::from_timestamp(ts, 0).map_or_else(
+                                    || {
                                         warn!(timestamp = ts, "invalid created_at timestamp");
                                         String::new()
-                                    })
+                                    },
+                                    |dt| dt.to_rfc3339(),
+                                )
                             },
                         ),
                     })
@@ -182,12 +184,13 @@ impl Storage for SqliteStorage {
                         created_at: row.get::<_, i64>(2).map_or_else(
                             |_| String::new(),
                             |ts| {
-                                chrono::DateTime::from_timestamp(ts, 0)
-                                    .map(|dt| dt.to_rfc3339())
-                                    .unwrap_or_else(|| {
+                                chrono::DateTime::from_timestamp(ts, 0).map_or_else(
+                                    || {
                                         warn!(timestamp = ts, "invalid created_at timestamp");
                                         String::new()
-                                    })
+                                    },
+                                    |dt| dt.to_rfc3339(),
+                                )
                             },
                         ),
                     })
@@ -246,12 +249,13 @@ impl Storage for SqliteStorage {
                         created_at: row
                             .get::<_, i64>(7)
                             .map(|ts| {
-                                chrono::DateTime::from_timestamp(ts, 0)
-                                    .map(|dt| dt.to_rfc3339())
-                                    .unwrap_or_else(|| {
+                                chrono::DateTime::from_timestamp(ts, 0).map_or_else(
+                                    || {
                                         warn!(timestamp = ts, "invalid created_at timestamp");
                                         String::new()
-                                    })
+                                    },
+                                    |dt| dt.to_rfc3339(),
+                                )
                             })
                             .unwrap_or_default(),
                         channel_count: row.get(8)?,
@@ -294,12 +298,13 @@ impl Storage for SqliteStorage {
                         created_at: row
                             .get::<_, i64>(7)
                             .map(|ts| {
-                                chrono::DateTime::from_timestamp(ts, 0)
-                                    .map(|dt| dt.to_rfc3339())
-                                    .unwrap_or_else(|| {
+                                chrono::DateTime::from_timestamp(ts, 0).map_or_else(
+                                    || {
                                         warn!(timestamp = ts, "invalid created_at timestamp");
                                         String::new()
-                                    })
+                                    },
+                                    |dt| dt.to_rfc3339(),
+                                )
                             })
                             .unwrap_or_default(),
                         channel_count: row.get(8)?,
@@ -1563,7 +1568,11 @@ impl Storage for SqliteStorage {
                     .map_err(|e| Error::Migration(e.to_string()))?;
             }
 
-            conn.pragma_update(None, "user_version", 2)
+            if version < 3 {
+                migrations::run_migration_v3(&conn).map_err(|e| Error::Migration(e.to_string()))?;
+            }
+
+            conn.pragma_update(None, "user_version", 3)
                 .map_err(|e| Error::Migration(e.to_string()))?;
 
             Ok(())
@@ -1776,6 +1785,108 @@ mod tests {
         assert!(
             fk_refs.contains(&"providers".to_string()),
             "models.provider_id should reference providers(id)"
+        );
+    }
+
+    // ── V3 Migration tests ──────────────────────────────────────────
+
+    #[test]
+    fn test_channel_models_table_exists() {
+        let storage = setup_in_memory();
+        let pool = storage.get_pool();
+        let conn = pool.get().unwrap();
+
+        let count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='channel_models'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(count, 1, "channel_models table should exist");
+    }
+
+    #[test]
+    fn test_agent_configs_table_exists() {
+        let storage = setup_in_memory();
+        let pool = storage.get_pool();
+        let conn = pool.get().unwrap();
+
+        let count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='agent_configs'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(count, 1, "agent_configs table should exist");
+    }
+
+    #[test]
+    fn test_settings_table_exists() {
+        let storage = setup_in_memory();
+        let pool = storage.get_pool();
+        let conn = pool.get().unwrap();
+
+        let count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='settings'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(count, 1, "settings table should exist");
+    }
+
+    #[test]
+    fn test_channel_models_has_expected_columns() {
+        let storage = setup_in_memory();
+        let pool = storage.get_pool();
+        let conn = pool.get().unwrap();
+
+        let mut stmt = conn.prepare("PRAGMA table_info('channel_models')").unwrap();
+        let columns: Vec<String> = stmt
+            .query_map([], |row| row.get::<_, String>(1))
+            .unwrap()
+            .filter_map(std::result::Result::ok)
+            .collect();
+
+        assert!(
+            columns.contains(&"channel_id".to_string()),
+            "channel_models should have 'channel_id'"
+        );
+        assert!(
+            columns.contains(&"model_id".to_string()),
+            "channel_models should have 'model_id'"
+        );
+        assert!(
+            columns.contains(&"is_enabled".to_string()),
+            "channel_models should have 'is_enabled'"
+        );
+    }
+
+    #[test]
+    fn test_channel_models_foreign_keys() {
+        let storage = setup_in_memory();
+        let pool = storage.get_pool();
+        let conn = pool.get().unwrap();
+
+        let mut stmt = conn
+            .prepare("PRAGMA foreign_key_list('channel_models')")
+            .unwrap();
+        let fk_tables: Vec<String> = stmt
+            .query_map([], |row| row.get::<_, String>(2))
+            .unwrap()
+            .filter_map(std::result::Result::ok)
+            .collect();
+
+        assert!(
+            fk_tables.contains(&"channels".to_string()),
+            "channel_models.channel_id should reference channels(id)"
+        );
+        assert!(
+            fk_tables.contains(&"models".to_string()),
+            "channel_models.model_id should reference models(id)"
         );
     }
 
