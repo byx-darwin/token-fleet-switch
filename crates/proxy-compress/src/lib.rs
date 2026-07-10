@@ -6,6 +6,9 @@
 //! Token counts are tracked via [`proxy_core::CompressionStats`]
 //! and written to `ctx.extensions` under the `EXT_COMPRESSION_STATS` key.
 
+#![forbid(unsafe_code)]
+#![warn(missing_docs, missing_debug_implementations)]
+
 mod token_counter;
 
 use std::{
@@ -43,7 +46,6 @@ pub struct CompressMiddleware {
 
 /// Token counts collected during response compression.
 #[derive(Debug, Clone, Copy, Default)]
-#[allow(dead_code)]
 pub struct ResponseStats {
     /// Estimated tokens before compression.
     pub pre_tokens: u64,

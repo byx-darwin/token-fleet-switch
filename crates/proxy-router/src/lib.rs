@@ -50,14 +50,6 @@ pub struct ResolvedChannel {
     pub mappings: Vec<ResolvedMapping>,
 }
 
-impl ResolvedChannel {
-    /// Returns the protocol identifiers supported by this channel.
-    #[allow(dead_code)]
-    fn supported_protocols(&self) -> Vec<&str> {
-        self.protocols.iter().map(|p| p.protocol.as_str()).collect()
-    }
-}
-
 /// Parsed in-memory representation of a model mapping.
 #[derive(Debug, Clone)]
 pub struct ResolvedMapping {
@@ -391,14 +383,6 @@ impl ModelRouterMiddleware {
         if let Some(mut state) = self.health.get_mut(channel_id) {
             state.record_success();
         }
-    }
-
-    /// Records a request failure. After 3 consecutive failures the
-    /// channel is marked Unhealthy with exponential backoff.
-    #[allow(dead_code)]
-    fn record_failure(&self, channel_id: &str) {
-        let mut state = self.health.entry(channel_id.to_owned()).or_default();
-        state.record_failure();
     }
 
     /// Marks a channel as rate-limited with a short cooldown.
