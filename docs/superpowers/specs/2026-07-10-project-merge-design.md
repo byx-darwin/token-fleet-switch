@@ -188,17 +188,26 @@ CREATE TABLE model_mappings (
 );
 
 -- 成本记录
--- 存储每次 API 调用的成本信息
+-- 存储每次 API 调用的成本信息，包括 token 使用量和详细花费
 CREATE TABLE cost_records (
     id TEXT PRIMARY KEY,                  -- 记录唯一标识
     session_id TEXT,                      -- 会话 ID（可选）
     project TEXT,                         -- 项目名称（可选）
     agent_name TEXT,                      -- 代理名称（可选）
     model TEXT NOT NULL,                  -- 使用的模型
-    input_tokens INTEGER NOT NULL,        -- 输入 token 数
+    -- Token 使用量
+    input_tokens INTEGER NOT NULL,        -- 输入 token 数（非缓存）
     output_tokens INTEGER NOT NULL,       -- 输出 token 数
-    cost_total REAL NOT NULL,             -- 总成本
-    compression_saved INTEGER,            -- 压缩节省的 token 数
+    cache_read_tokens INTEGER DEFAULT 0,  -- 读缓存 token 数
+    cache_write_tokens INTEGER DEFAULT 0, -- 写缓存 token 数
+    compression_saved INTEGER DEFAULT 0,  -- 压缩节省的 token 数
+    -- 详细花费（单位：货币单位，如 USD）
+    cost_input REAL DEFAULT 0,            -- 输入花费
+    cost_output REAL DEFAULT 0,           -- 输出花费
+    cost_cache_read REAL DEFAULT 0,       -- 读缓存花费
+    cost_cache_write REAL DEFAULT 0,      -- 写缓存花费
+    cost_total REAL NOT NULL,             -- 总花费（所有花费之和）
+    currency TEXT NOT NULL DEFAULT 'USD', -- 货币单位
     created_at INTEGER NOT NULL           -- 创建时间戳
 );
 
