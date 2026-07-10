@@ -348,7 +348,10 @@ proxy:
   bind_address: "127.0.0.1"
 
 database:
-  path: "~/.local/share/token-fleet-switch/token-fleet.db"
+  # 开发环境
+  dev_path: "/Users/byx/.tokenfleet-ai-dev/token-fleet-switch/token-fleet.db"
+  # 正式环境
+  prod_path: "/Users/byx/.tokenfleet-ai/token-fleet-switch/token-fleet.db"
 
 ui:
   theme: "system"

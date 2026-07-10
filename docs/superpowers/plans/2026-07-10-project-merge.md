@@ -701,6 +701,10 @@ pub struct AppConfig {
     pub db_path: String,
 }
 
+// 数据库路径配置：
+// - 开发环境: /Users/byx/.tokenfleet-ai-dev/token-fleet-switch/token-fleet.db
+// - 正式环境: /Users/byx/.tokenfleet-ai/token-fleet-switch/token-fleet.db
+
 /// Start the embedded proxy server.
 #[tauri::command]
 pub async fn start_proxy(state: State<'_, AppState>) -> Result<(), String> {
@@ -764,11 +768,20 @@ use std::sync::Arc;
 use tokio::sync::Mutex;
 
 fn main() {
+    // 根据环境选择数据库路径
+    let db_path = if cfg!(debug_assertions) {
+        // 开发环境
+        "/Users/byx/.tokenfleet-ai-dev/token-fleet-switch/token-fleet.db".to_string()
+    } else {
+        // 正式环境
+        "/Users/byx/.tokenfleet-ai/token-fleet-switch/token-fleet.db".to_string()
+    };
+
     let app_state = AppState {
         proxy_server: Arc::new(Mutex::new(ProxyServer::new())),
         config: AppConfig {
             proxy_port: 8787,
-            db_path: "~/.local/share/token-fleet-switch/token-fleet.db".to_string(),
+            db_path,
         },
     };
 
