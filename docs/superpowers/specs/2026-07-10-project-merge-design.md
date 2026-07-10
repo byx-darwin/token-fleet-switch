@@ -156,7 +156,7 @@ CREATE TABLE channels (
 CREATE TABLE models (
     id TEXT PRIMARY KEY,
     provider_id TEXT NOT NULL REFERENCES providers(id),
-    client_name TEXT NOT NULL UNIQUE,
+    model_id TEXT NOT NULL UNIQUE,
     price_input REAL NOT NULL DEFAULT 0,
     price_output REAL NOT NULL DEFAULT 0,
     currency TEXT NOT NULL DEFAULT 'USD',
