@@ -194,7 +194,12 @@ CREATE TABLE cost_records (
     session_id TEXT,                      -- 会话 ID（可选）
     project TEXT,                         -- 项目名称（可选）
     agent_name TEXT,                      -- 代理名称（可选）
-    model TEXT NOT NULL,                  -- 使用的模型
+    -- 请求信息
+    model TEXT NOT NULL,                  -- 请求的模型（客户端请求）
+    downstream_model TEXT,                -- 下游实际调用的模型（可能经过映射）
+    channel_id TEXT,                      -- 使用的渠道 ID
+    protocol TEXT,                        -- 使用的协议（如 'anthropic', 'openai'）
+    duration_ms INTEGER,                  -- 请求时长（毫秒）
     -- Token 使用量
     input_tokens INTEGER NOT NULL,        -- 输入 token 数（非缓存）
     output_tokens INTEGER NOT NULL,       -- 输出 token 数
