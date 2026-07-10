@@ -1,13 +1,29 @@
-//! Storage error types.
+//! Storage error types covering all backend failure modes.
 
 use thiserror::Error;
 
-/// Storage error type.
-#[derive(Debug, Error)]
+/// Storage error type covering all backend failure modes.
+#[derive(Debug, Clone, Error)]
 pub enum Error {
-    /// A general-purpose error variant.
-    #[error("{0}")]
-    General(String),
+    /// A generic backend operation failed.
+    #[error("backend error: {0}")]
+    Backend(String),
+
+    /// The requested resource was not found.
+    #[error("not found: {0}")]
+    NotFound(String),
+
+    /// A unique constraint or primary key conflict occurred.
+    #[error("duplicate: {0}")]
+    Duplicate(String),
+
+    /// Failed to connect to the storage backend.
+    #[error("connection error: {0}")]
+    Connection(String),
+
+    /// Schema migration failed.
+    #[error("migration error: {0}")]
+    Migration(String),
 }
 
 /// Storage result type alias.

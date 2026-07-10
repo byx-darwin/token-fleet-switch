@@ -16,3 +16,5 @@ pub mod sqlite;
 pub mod types;
 
 pub use error::{Error, Result};
+pub use repository::*;
+pub use types::*;
