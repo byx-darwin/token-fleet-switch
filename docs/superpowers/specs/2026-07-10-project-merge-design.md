@@ -199,12 +199,13 @@ CREATE TABLE cost_records (
     downstream_model TEXT,                -- 下游实际调用的模型（可能经过映射）
     channel_id TEXT,                      -- 使用的渠道 ID
     protocol TEXT,                        -- 使用的协议（如 'anthropic', 'openai'）
-    duration_ms INTEGER,                  -- 请求时长（毫秒）
+    duration_ms INTEGER,                  -- 请求总时长（毫秒）
     is_streaming BOOLEAN DEFAULT 0,       -- 是否为流式请求（SSE）
     -- SSE 汇总数据（仅流式请求有效）
     sse_event_count INTEGER DEFAULT 0,    -- SSE 事件总数
     sse_was_interrupted BOOLEAN DEFAULT 0, -- 是否被中断
     sse_interrupt_reason TEXT,            -- 中断原因（如 'timeout', 'client_disconnect', 'error'）
+    sse_ttft_ms INTEGER,                  -- 首帧回复时间（Time To First Token，毫秒）
     -- Token 使用量
     input_tokens INTEGER NOT NULL,        -- 输入 token 数（非缓存）
     output_tokens INTEGER NOT NULL,       -- 输出 token 数
