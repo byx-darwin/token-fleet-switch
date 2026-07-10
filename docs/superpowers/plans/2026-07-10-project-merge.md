@@ -595,6 +595,7 @@ pub fn run_migrations(conn: &Connection) -> Result<(), rusqlite::Error> {
             sse_event_count INTEGER DEFAULT 0,
             sse_was_interrupted BOOLEAN DEFAULT 0,
             sse_interrupt_reason TEXT,
+            sse_ttft_ms INTEGER,
             input_tokens INTEGER NOT NULL,
             output_tokens INTEGER NOT NULL,
             cache_read_tokens INTEGER DEFAULT 0,
