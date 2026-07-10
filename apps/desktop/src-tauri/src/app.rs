@@ -431,8 +431,9 @@ pub fn run() {
             commands::session::delete_sessions,
             commands::session::resume_session,
             // System
-            commands::system::start_proxy,
-            commands::system::stop_proxy,
+            crate::proxy::start_proxy,
+            crate::proxy::stop_proxy,
+            crate::proxy::proxy_status,
             commands::system::get_proxy_status,
             commands::system::get_cli_deps_status,
             commands::system::download_cli_deps,

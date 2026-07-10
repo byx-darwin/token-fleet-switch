@@ -39,6 +39,7 @@ pub mod commands;
 pub mod dtos;
 pub mod embedded_server;
 pub mod helpers;
+pub mod proxy;
 pub mod state;
 
 pub use app::run;
