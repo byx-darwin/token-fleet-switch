@@ -22,9 +22,6 @@ use crate::{
 pub mod migrations;
 mod seed;
 
-const MIGRATION_V1: &str = include_str!("../../migrations/001_init.sql");
-const MIGRATION_V2: &str = include_str!("../../migrations/002_model_aliases.sql");
-
 /// SQLite-backed storage implementation.
 ///
 /// Wraps an `r2d2` connection pool. Use [`new`](SqliteStorage::new) for
@@ -1553,28 +1550,7 @@ impl Storage for SqliteStorage {
 
         tokio::task::spawn_blocking(move || {
             let conn = pool.get().map_err(|e| Error::Connection(e.to_string()))?;
-
-            let version: i64 = conn
-                .pragma_query_value(None, "user_version", |row| row.get(0))
-                .unwrap_or(0);
-
-            if version < 1 {
-                conn.execute_batch(MIGRATION_V1)
-                    .map_err(|e| Error::Migration(e.to_string()))?;
-            }
-
-            if version < 2 {
-                conn.execute_batch(MIGRATION_V2)
-                    .map_err(|e| Error::Migration(e.to_string()))?;
-            }
-
-            if version < 3 {
-                migrations::run_migration_v3(&conn).map_err(|e| Error::Migration(e.to_string()))?;
-            }
-
-            conn.pragma_update(None, "user_version", 3)
-                .map_err(|e| Error::Migration(e.to_string()))?;
-
+            migrations::run_migrations(&conn).map_err(|e| Error::Migration(e.to_string()))?;
             Ok(())
         })
         .await

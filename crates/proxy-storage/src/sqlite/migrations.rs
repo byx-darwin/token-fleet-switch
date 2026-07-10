@@ -7,6 +7,9 @@
 use rusqlite::Connection;
 use tracing::info;
 
+const MIGRATION_V1: &str = include_str!("../../migrations/001_init.sql");
+const MIGRATION_V2: &str = include_str!("../../migrations/002_model_aliases.sql");
+
 /// V3 migration: Unified schema tables.
 ///
 /// Adds tables from the merged project design:
@@ -64,7 +67,7 @@ pub fn run_migration_v3(conn: &Connection) -> Result<(), rusqlite::Error> {
 ///
 /// This is the main entry point called during storage initialization.
 /// It inspects `PRAGMA user_version` and applies any pending migrations
-/// in order.
+/// in order (V1 base schema, V2 model aliases, V3 unified tables).
 ///
 /// # Errors
 ///
@@ -76,10 +79,19 @@ pub fn run_migrations(conn: &Connection) -> Result<(), rusqlite::Error> {
 
     info!(version, "checking pending database migrations");
 
+    if version < 1 {
+        conn.execute_batch(MIGRATION_V1)?;
+    }
+
+    if version < 2 {
+        conn.execute_batch(MIGRATION_V2)?;
+    }
+
     if version < 3 {
         run_migration_v3(conn)?;
-        conn.pragma_update(None, "user_version", 3)?;
     }
+
+    conn.pragma_update(None, "user_version", 3)?;
 
     info!("All database migrations up to date");
     Ok(())
