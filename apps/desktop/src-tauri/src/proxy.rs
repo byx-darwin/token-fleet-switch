@@ -15,18 +15,6 @@ use tracing::{error, info};
 
 use crate::{dtos::ProxyStatus, embedded_server, state::AppState};
 
-/// Proxy-specific application configuration.
-///
-/// Separate from [`AppState`] so proxy settings can be configured
-/// independently of the broader application state.
-#[derive(Debug, Clone)]
-pub struct AppConfig {
-    /// Port the proxy server listens on.
-    pub proxy_port: u16,
-    /// Path to the `SQLite` database file used by the proxy.
-    pub db_path: String,
-}
-
 /// Start the embedded proxy server.
 ///
 /// If the server is already running, this is a no-op and returns `Ok`
@@ -231,16 +219,5 @@ mod tests {
             path_str.contains(".tokenfleet-ai"),
             "expected path to contain .tokenfleet-ai, got: {path_str}"
         );
-    }
-
-    #[test]
-    fn test_app_config_debug_format() {
-        let config = AppConfig {
-            proxy_port: 8787,
-            db_path: "/tmp/test.db".into(),
-        };
-        let debug_str = format!("{config:?}");
-        assert!(debug_str.contains("8787"));
-        assert!(debug_str.contains("/tmp/test.db"));
     }
 }

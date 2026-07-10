@@ -132,14 +132,7 @@ pub fn run() {
 
             let admin_url_for_thread = admin_base_url.clone();
             let local_pool_for_thread = local_pool.clone();
-            let proxy_db_path = if let Ok(dev_dir) = std::env::var("TOKENFLEET_DATA_DIR") {
-                std::path::PathBuf::from(dev_dir).join("agent-proxy.db")
-            } else {
-                let home = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default());
-                home.join(".tokenfleet-ai")
-                    .join("token-fleet-switch")
-                    .join("agent-proxy.db")
-            };
+            let proxy_db_path = crate::proxy::resolve_proxy_db_path();
             std::thread::spawn(move || {
                 let rt = tokio::runtime::Builder::new_current_thread()
                     .enable_all()
