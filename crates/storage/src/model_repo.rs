@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use desktop_core::{CoreError, Model, Result};
 use r2d2::Pool;
 use r2d2_sqlite::SqliteConnectionManager;
 use rust_decimal::prelude::ToPrimitive;
-use token_fleet_switch_core::{CoreError, Model, Result};
 
 use crate::{conn, parse_ts};
 
@@ -23,7 +23,7 @@ impl SqliteModelRepo {
 }
 
 #[async_trait]
-impl token_fleet_switch_core::Crud<Model> for SqliteModelRepo {
+impl desktop_core::Crud<Model> for SqliteModelRepo {
     #[allow(
         clippy::cast_possible_wrap,
         reason = "context_window u64 fits in i64 for typical values"
@@ -111,7 +111,7 @@ impl token_fleet_switch_core::Crud<Model> for SqliteModelRepo {
 }
 
 #[async_trait]
-impl token_fleet_switch_core::ModelRepo for SqliteModelRepo {
+impl desktop_core::ModelRepo for SqliteModelRepo {
     async fn list_by_provider(&self, provider_id: uuid::Uuid) -> Result<Vec<Model>> {
         let c = conn(&self.pool)?;
         let mut st = c
@@ -175,8 +175,8 @@ fn row_to_model(row: &rusqlite::Row) -> std::result::Result<Model, rusqlite::Err
     reason = "test code uses unwrap for concise assertion failures"
 )]
 mod tests {
+    use desktop_core::{Crud, ModelRepo};
     use tempfile::TempDir;
-    use token_fleet_switch_core::{Crud, ModelRepo};
 
     use super::*;
 

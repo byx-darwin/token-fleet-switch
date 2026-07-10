@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use desktop_core::{CoreError, Provider, Result};
 use r2d2::Pool;
 use r2d2_sqlite::SqliteConnectionManager;
-use token_fleet_switch_core::{CoreError, Provider, Result};
 
 use crate::{conn, parse_ts};
 
@@ -22,7 +22,7 @@ impl SqliteProviderRepo {
 }
 
 #[async_trait]
-impl token_fleet_switch_core::Crud<Provider> for SqliteProviderRepo {
+impl desktop_core::Crud<Provider> for SqliteProviderRepo {
     async fn create(&self, e: Provider) -> Result<Provider> {
         conn(&self.pool)?
             .execute(
@@ -75,7 +75,7 @@ impl token_fleet_switch_core::Crud<Provider> for SqliteProviderRepo {
 }
 
 #[async_trait]
-impl token_fleet_switch_core::ProviderRepo for SqliteProviderRepo {
+impl desktop_core::ProviderRepo for SqliteProviderRepo {
     async fn find_by_name(&self, name: &str) -> Result<Vec<Provider>> {
         let c = conn(&self.pool)?;
         let mut st = c
@@ -104,8 +104,8 @@ fn row_to_provider(row: &rusqlite::Row) -> std::result::Result<Provider, rusqlit
     reason = "test code uses unwrap for concise assertion failures"
 )]
 mod tests {
+    use desktop_core::{Crud, Model, ModelRepo, ProviderRepo};
     use tempfile::TempDir;
-    use token_fleet_switch_core::{Crud, Model, ModelRepo, ProviderRepo};
 
     use super::*;
     use crate::SqliteModelRepo;

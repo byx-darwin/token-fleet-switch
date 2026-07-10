@@ -1,7 +1,7 @@
 //! Dashboard commands: health status, realtime cost, switch logs.
 
+use desktop_core::{Crud, HealthStatus, cost_analyzer::RealtimeCost};
 use tauri::State;
-use token_fleet_switch_core::{Crud, HealthStatus, cost_analyzer::RealtimeCost};
 use token_fleet_switch_storage::SqliteChannelRepo;
 
 use crate::{dtos::ProxyStatus, helpers::fetch_cost_report, state::AppState};

@@ -1,11 +1,11 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use r2d2::Pool;
-use r2d2_sqlite::SqliteConnectionManager;
-use token_fleet_switch_core::{
+use desktop_core::{
     AgentConfig, AgentConfigRepo, AgentType, ChannelMapping, CoreError, Crud, Result,
 };
+use r2d2::Pool;
+use r2d2_sqlite::SqliteConnectionManager;
 
 use crate::{conn, parse_ts, parse_uuid};
 

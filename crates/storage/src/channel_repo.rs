@@ -1,11 +1,11 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use r2d2::Pool;
-use r2d2_sqlite::SqliteConnectionManager;
-use token_fleet_switch_core::{
+use desktop_core::{
     BillingType, Channel, CoreError, HealthStatus, HealthUpdate, Protocol, QuotaPolicy, Result,
 };
+use r2d2::Pool;
+use r2d2_sqlite::SqliteConnectionManager;
 
 use crate::{conn, parse_optional_ts, parse_ts};
 
@@ -110,7 +110,7 @@ impl SqliteChannelRepo {
 }
 
 #[async_trait]
-impl token_fleet_switch_core::Crud<Channel> for SqliteChannelRepo {
+impl desktop_core::Crud<Channel> for SqliteChannelRepo {
     #[allow(
         clippy::cast_possible_wrap,
         reason = "u32 priority fits in i64; bool enabled is 0 or 1"
@@ -216,7 +216,7 @@ impl token_fleet_switch_core::Crud<Channel> for SqliteChannelRepo {
 }
 
 #[async_trait]
-impl token_fleet_switch_core::ChannelRepo for SqliteChannelRepo {
+impl desktop_core::ChannelRepo for SqliteChannelRepo {
     async fn list_chain(&self, model_id: uuid::Uuid) -> Result<Vec<Channel>> {
         let c = conn(&self.pool)?;
         let mut st = c
@@ -312,8 +312,8 @@ fn row_to_channel(row: &rusqlite::Row) -> std::result::Result<Channel, rusqlite:
     reason = "test code uses unwrap/expect for concise assertion failures"
 )]
 mod tests {
+    use desktop_core::{ChannelRepo, Crud};
     use tempfile::TempDir;
-    use token_fleet_switch_core::{ChannelRepo, Crud};
 
     use super::*;
 

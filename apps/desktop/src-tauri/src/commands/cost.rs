@@ -3,10 +3,8 @@
 use std::collections::HashMap;
 
 use chrono::Utc;
+use desktop_core::cost_analyzer::{ChannelRatio, ModelCostSummary, ProjectReport, TrendPoint};
 use tauri::State;
-use token_fleet_switch_core::cost_analyzer::{
-    ChannelRatio, ModelCostSummary, ProjectReport, TrendPoint,
-};
 
 use crate::{
     dtos::{AdminCostAggregate, AdminCostRecord, ModelCostRecord},
@@ -141,7 +139,7 @@ pub async fn get_compression_savings(
     project: String,
     days: Option<u32>,
     state: State<'_, AppState>,
-) -> Result<token_fleet_switch_core::CompressionSavings, String> {
+) -> Result<desktop_core::CompressionSavings, String> {
     let days = days.unwrap_or(30);
     let tz = local_tz_offset_minutes();
     let url = if project.is_empty() {
@@ -184,7 +182,7 @@ pub async fn get_compression_savings(
         }
     };
 
-    Ok(token_fleet_switch_core::CompressionSavings {
+    Ok(desktop_core::CompressionSavings {
         schema_saved_tokens: resp.schema_saved_tokens as u64,
         response_saved_tokens: resp.response_saved_tokens as u64,
         rtk_saved_tokens: resp.rtk_saved_tokens as u64,

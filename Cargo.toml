@@ -1,8 +1,6 @@
 [workspace]
 members = [
-    "crates/core",
     "crates/storage",
-    "crates/agent-config",
     "crates/proxy-core",
     "crates/proxy-storage",
     "crates/proxy-router",
@@ -80,21 +78,10 @@ tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.6", features = ["cors"] }
 
 # workspace crates
-token-fleet-switch-core = { path = "crates/core" }
 token-fleet-switch-storage = { path = "crates/storage" }
-token-fleet-switch-agent-config = { path = "crates/agent-config" }
 exception-collector = "0.1"
 
-# agent-proxy-rust crates — embedded via git dependency (replaces sidecar process)
-agent-proxy-rust-core = { git = "https://github.com/TokenFleet-AI/agent-proxy-rust", tag = "v1.2.1" }
-agent-proxy-rust-storage = { git = "https://github.com/TokenFleet-AI/agent-proxy-rust", tag = "v1.2.1" }
-agent-proxy-rust-storage-sqlite = { git = "https://github.com/TokenFleet-AI/agent-proxy-rust", tag = "v1.2.1" }
-agent-proxy-rust-cost = { git = "https://github.com/TokenFleet-AI/agent-proxy-rust", tag = "v1.2.1" }
-agent-proxy-rust-model-router = { git = "https://github.com/TokenFleet-AI/agent-proxy-rust", tag = "v1.2.1" }
-agent-proxy-rust-bridge = { git = "https://github.com/TokenFleet-AI/agent-proxy-rust", tag = "v1.2.1" }
-agent-proxy-rust-compress = { git = "https://github.com/TokenFleet-AI/agent-proxy-rust", tag = "v1.2.1" }
-
-# New proxy crates
+# proxy crates
 proxy-core = { path = "crates/proxy-core" }
 proxy-storage = { path = "crates/proxy-storage" }
 proxy-router = { path = "crates/proxy-router" }
@@ -103,7 +90,7 @@ proxy-compress = { path = "crates/proxy-compress" }
 proxy-cost = { path = "crates/proxy-cost" }
 proxy-resilience = { path = "crates/proxy-resilience" }
 
-# New desktop crates
+# desktop crates
 desktop-core = { path = "crates/desktop-core" }
 desktop-config = { path = "crates/desktop-config" }
 

@@ -9,11 +9,10 @@
 
 use std::sync::{Arc, atomic::AtomicBool};
 
-use agent_proxy_rust_storage::{SeedManager, Storage};
-use agent_proxy_rust_storage_sqlite::SqliteStorage;
 use arc_swap::ArcSwap;
 use axum::{Router, body::Body, http::Method};
 use dashmap::DashMap;
+use proxy_storage::{SeedManager, Storage, sqlite::SqliteStorage};
 use serde_json::Value;
 use tempfile::TempDir;
 use tower::ServiceExt;

@@ -9,141 +9,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
-name = "agent-proxy-rust-bridge"
-version = "1.2.1"
-source = "git+https://github.com/TokenFleet-AI/agent-proxy-rust?tag=v1.2.1#d5b30506e57087ed4b7e7f869394c058238338b9"
-dependencies = [
- "agent-proxy-rust-core",
- "anyhow",
- "async-trait",
- "bytes",
- "futures",
- "http",
- "llm-bridge-core",
- "serde",
- "serde_json",
- "tokio",
- "tokio-stream",
- "tracing",
-]
-
-[[package]]
-name = "agent-proxy-rust-compress"
-version = "1.2.1"
-source = "git+https://github.com/TokenFleet-AI/agent-proxy-rust?tag=v1.2.1#d5b30506e57087ed4b7e7f869394c058238338b9"
-dependencies = [
- "agent-proxy-rust-core",
- "async-trait",
- "bytes",
- "chrono",
- "dirs",
- "serde_json",
- "tokenless-schema",
- "tracing",
-]
-
-[[package]]
-name = "agent-proxy-rust-core"
-version = "1.2.1"
-source = "git+https://github.com/TokenFleet-AI/agent-proxy-rust?tag=v1.2.1#d5b30506e57087ed4b7e7f869394c058238338b9"
-dependencies = [
- "anyhow",
- "async-trait",
- "axum",
- "bytes",
- "chrono",
- "dashmap",
- "dirs",
- "futures",
- "http",
- "llm-bridge-core",
- "pin-project-lite",
- "reqwest 0.12.28",
- "secrecy",
- "serde",
- "serde_json",
- "thiserror 2.0.18",
- "tokio",
- "tower",
- "tower-http",
- "tracing",
- "uuid",
-]
-
-[[package]]
-name = "agent-proxy-rust-cost"
-version = "1.2.1"
-source = "git+https://github.com/TokenFleet-AI/agent-proxy-rust?tag=v1.2.1#d5b30506e57087ed4b7e7f869394c058238338b9"
-dependencies = [
- "agent-proxy-rust-core",
- "agent-proxy-rust-model-router",
- "agent-proxy-rust-storage",
- "anyhow",
- "async-trait",
- "chrono",
- "serde",
- "serde_json",
- "tracing",
- "uuid",
-]
-
-[[package]]
-name = "agent-proxy-rust-model-router"
-version = "1.2.1"
-source = "git+https://github.com/TokenFleet-AI/agent-proxy-rust?tag=v1.2.1#d5b30506e57087ed4b7e7f869394c058238338b9"
-dependencies = [
- "agent-proxy-rust-core",
- "agent-proxy-rust-storage",
- "anyhow",
- "arc-swap",
- "async-trait",
- "bytes",
- "chrono",
- "dashmap",
- "http",
- "secrecy",
- "serde",
- "serde_json",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "agent-proxy-rust-storage"
-version = "1.2.1"
-source = "git+https://github.com/TokenFleet-AI/agent-proxy-rust?tag=v1.2.1#d5b30506e57087ed4b7e7f869394c058238338b9"
-dependencies = [
- "async-trait",
- "chrono",
- "secrecy",
- "serde",
- "serde_json",
- "thiserror 2.0.18",
-]
-
-[[package]]
-name = "agent-proxy-rust-storage-sqlite"
-version = "1.2.1"
-source = "git+https://github.com/TokenFleet-AI/agent-proxy-rust?tag=v1.2.1#d5b30506e57087ed4b7e7f869394c058238338b9"
-dependencies = [
- "agent-proxy-rust-storage",
- "async-trait",
- "chrono",
- "hex",
- "r2d2",
- "r2d2_sqlite",
- "reqwest 0.12.28",
- "rusqlite",
- "secrecy",
- "serde",
- "serde_json",
- "sha2",
- "thiserror 2.0.18",
- "tokio",
- "tracing",
-]
-
-[[package]]
 name = "ahash"
 version = "0.7.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5281,56 +5146,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1f3ccbac311fea05f86f61904b462b55fb3df8837a366dfc601a0161d0532f20"
 
 [[package]]
-name = "token-fleet-switch-agent-config"
-version = "1.0.0"
-dependencies = [
- "chrono",
- "getrandom 0.2.17",
- "hex",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.18",
- "token-fleet-switch-core",
- "tokio",
- "toml 0.8.23",
- "walkdir",
- "which 6.0.3",
-]
-
-[[package]]
-name = "token-fleet-switch-core"
-version = "1.0.0"
-dependencies = [
- "async-trait",
- "chrono",
- "rust_decimal",
- "serde",
- "serde_json",
- "thiserror 2.0.18",
- "tokio",
- "uuid",
- "walkdir",
-]
-
-[[package]]
 name = "token-fleet-switch-desktop"
 version = "1.0.0"
 dependencies = [
- "agent-proxy-rust-bridge",
- "agent-proxy-rust-compress",
- "agent-proxy-rust-core",
- "agent-proxy-rust-cost",
- "agent-proxy-rust-model-router",
- "agent-proxy-rust-storage",
- "agent-proxy-rust-storage-sqlite",
  "anyhow",
  "arc-swap",
  "async-trait",
  "axum",
  "chrono",
  "dashmap",
+ "desktop-config",
+ "desktop-core",
  "exception-collector",
+ "proxy-bridge",
+ "proxy-compress",
+ "proxy-core",
+ "proxy-cost",
+ "proxy-router",
+ "proxy-storage",
  "r2d2",
  "r2d2_sqlite",
  "rand 0.8.6",
@@ -5346,8 +5179,6 @@ dependencies = [
  "tauri-plugin-updater",
  "tempfile",
  "thiserror 2.0.18",
- "token-fleet-switch-agent-config",
- "token-fleet-switch-core",
  "token-fleet-switch-storage",
  "tokio",
  "toml 0.8.23",
@@ -5365,7 +5196,6 @@ name = "token-fleet-switch-server"
 version = "1.0.0"
 dependencies = [
  "anyhow",
- "token-fleet-switch-core",
  "tokio",
  "tracing",
  "tracing-subscriber",
@@ -5377,6 +5207,7 @@ version = "1.0.0"
 dependencies = [
  "async-trait",
  "chrono",
+ "desktop-core",
  "r2d2",
  "r2d2_sqlite",
  "rusqlite",
@@ -5385,7 +5216,6 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror 2.0.18",
- "token-fleet-switch-core",
  "tokio",
  "uuid",
 ]

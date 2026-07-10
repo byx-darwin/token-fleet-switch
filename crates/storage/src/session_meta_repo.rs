@@ -6,9 +6,9 @@
 use std::{path::PathBuf, sync::Arc};
 
 use async_trait::async_trait;
+use desktop_core::{AgentType, CoreError, Crud, Result, SessionMeta, SessionMetaRepo};
 use r2d2::Pool;
 use r2d2_sqlite::SqliteConnectionManager;
-use token_fleet_switch_core::{AgentType, CoreError, Crud, Result, SessionMeta, SessionMetaRepo};
 
 use crate::{conn, parse_ts, parse_uuid};
 

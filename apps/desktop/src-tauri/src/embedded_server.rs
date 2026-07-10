@@ -11,15 +11,14 @@
 
 use std::{collections::HashMap, sync::Arc};
 
-use agent_proxy_rust_bridge::BridgeMiddleware;
-use agent_proxy_rust_compress::CompressMiddleware;
-use agent_proxy_rust_core::{
+use proxy_bridge::BridgeMiddleware;
+use proxy_compress::CompressMiddleware;
+use proxy_core::{
     AgentProxyBuilder, ProxyConfig, config::AuthKeyEntry, middleware::ModelAliasMiddleware,
 };
-use agent_proxy_rust_cost::CostMiddleware;
-use agent_proxy_rust_model_router::ModelRouterMiddleware;
-use agent_proxy_rust_storage::{SeedManager, Storage};
-use agent_proxy_rust_storage_sqlite::SqliteStorage;
+use proxy_cost::CostMiddleware;
+use proxy_router::ModelRouterMiddleware;
+use proxy_storage::{SeedManager, Storage, sqlite::SqliteStorage};
 use r2d2::Pool;
 use r2d2_sqlite::SqliteConnectionManager;
 

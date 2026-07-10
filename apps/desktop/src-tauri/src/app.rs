@@ -3,12 +3,12 @@
 use std::sync::{Arc, Mutex};
 
 use chrono::Utc;
-use tauri::{Emitter, Manager};
-use token_fleet_switch_agent_config::AgentManager;
-use token_fleet_switch_core::{
+use desktop_config::AgentManager;
+use desktop_core::{
     AgentType,
     session_scanner::{AgentRoot, SessionScanner},
 };
+use tauri::{Emitter, Manager};
 
 use crate::{
     commands,
@@ -184,7 +184,7 @@ pub fn run() {
                 });
             });
 
-            let agent_mgr = token_fleet_switch_agent_config::AgentManager::new();
+            let agent_mgr = desktop_config::AgentManager::new();
             std::thread::spawn(move || {
                 let rt = tokio::runtime::Builder::new_current_thread()
                     .enable_all()

@@ -2,10 +2,10 @@
 
 use std::sync::{Arc, Mutex};
 
+use desktop_config::AgentManager;
+use desktop_core::session_scanner::SessionScanner;
 use r2d2::Pool;
 use r2d2_sqlite::SqliteConnectionManager;
-use token_fleet_switch_agent_config::AgentManager;
-use token_fleet_switch_core::session_scanner::SessionScanner;
 
 /// Shared application state managed by Tauri.
 #[derive(Debug)]

@@ -13,7 +13,6 @@ homepage.workspace = true
 publish = false
 
 [dependencies]
-token-fleet-switch-core.workspace = true
 anyhow.workspace = true
 tokio.workspace = true
 tracing.workspace = true
