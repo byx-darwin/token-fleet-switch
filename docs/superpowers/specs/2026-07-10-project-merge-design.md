@@ -124,14 +124,30 @@ apps/desktop (Tauri)
 ### 3.2 表结构设计
 
 ```sql
+-- 厂商/供应商
+CREATE TABLE providers (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    created_at INTEGER NOT NULL
+);
+
 -- 通道配置
 CREATE TABLE channels (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
-    base_url TEXT NOT NULL,
-    api_key_encrypted TEXT NOT NULL,
-    protocols TEXT NOT NULL,  -- JSON array
-    status TEXT NOT NULL,
+    url TEXT NOT NULL,
+    api_key TEXT NOT NULL,
+    protocol TEXT NOT NULL,
+    protocols TEXT NOT NULL DEFAULT '[]',
+    is_builtin BOOLEAN DEFAULT 0,
+    enabled BOOLEAN DEFAULT 1,
+    health_status TEXT NOT NULL DEFAULT 'Healthy',
+    cooldown_until TEXT,
+    consecutive_failures INTEGER NOT NULL DEFAULT 0,
+    billing_type TEXT NOT NULL DEFAULT 'metered',
+    monthly_quota INTEGER,
+    quota_policy TEXT NOT NULL DEFAULT 'fallback',
+    priority INTEGER NOT NULL DEFAULT 0,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
 );
@@ -139,20 +155,31 @@ CREATE TABLE channels (
 -- 模型定义
 CREATE TABLE models (
     id TEXT PRIMARY KEY,
-    name TEXT NOT NULL,
-    provider TEXT NOT NULL,
-    capabilities TEXT,  -- JSON
+    provider_id TEXT NOT NULL REFERENCES providers(id),
+    client_name TEXT NOT NULL UNIQUE,
+    price_input REAL NOT NULL DEFAULT 0,
+    price_output REAL NOT NULL DEFAULT 0,
+    currency TEXT NOT NULL DEFAULT 'USD',
+    context_window INTEGER NOT NULL DEFAULT 0,
     created_at INTEGER NOT NULL
 );
+CREATE INDEX idx_models_provider ON models(provider_id);
 
--- 模型映射
+-- 通道-模型关联
+CREATE TABLE channel_models (
+    channel_id TEXT NOT NULL REFERENCES channels(id),
+    model_id TEXT NOT NULL REFERENCES models(id),
+    is_enabled BOOLEAN DEFAULT 1,
+    PRIMARY KEY (channel_id, model_id)
+);
+
+-- 模型映射（用于协议转换）
 CREATE TABLE model_mappings (
     id TEXT PRIMARY KEY,
     source_model TEXT NOT NULL,
     target_model TEXT NOT NULL,
-    target_channel TEXT NOT NULL,
-    priority INTEGER NOT NULL,
-    FOREIGN KEY (target_channel) REFERENCES channels(id)
+    target_channel TEXT NOT NULL REFERENCES channels(id),
+    priority INTEGER NOT NULL
 );
 
 -- 成本记录
