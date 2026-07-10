@@ -1,0 +1,21 @@
+[package]
+name = "desktop-config"
+description = "Desktop configuration management with persistent settings for TokenFleet Switch"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[dependencies]
+desktop-core = { workspace = true }
+serde.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+toml.workspace = true
+dirs.workspace = true
+
+[lints]
+workspace = true

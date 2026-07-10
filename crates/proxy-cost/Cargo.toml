@@ -1,0 +1,22 @@
+[package]
+name = "proxy-cost"
+description = "Cost calculation and tracking for TokenFleet proxy"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[dependencies]
+proxy-core = { workspace = true }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+rust_decimal.workspace = true
+chrono.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

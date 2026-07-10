@@ -1,0 +1,22 @@
+[package]
+name = "proxy-storage"
+description = "Backend-agnostic storage trait and SQLite implementation for TokenFleet proxy"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[dependencies]
+proxy-core = { workspace = true }
+async-trait.workspace = true
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+rusqlite = { workspace = true }
+
+[lints]
+workspace = true

@@ -1,5 +1,20 @@
 [workspace]
-members = ["crates/*", "apps/desktop/src-tauri", "apps/server"]
+members = [
+    "crates/core",
+    "crates/storage",
+    "crates/agent-config",
+    "crates/proxy-core",
+    "crates/proxy-storage",
+    "crates/proxy-router",
+    "crates/proxy-bridge",
+    "crates/proxy-compress",
+    "crates/proxy-cost",
+    "crates/proxy-resilience",
+    "crates/desktop-core",
+    "crates/desktop-config",
+    "apps/desktop/src-tauri",
+    "apps/server",
+]
 resolver = "3"
 
 [workspace.package]
@@ -66,6 +81,19 @@ agent-proxy-rust-cost = { git = "https://github.com/TokenFleet-AI/agent-proxy-ru
 agent-proxy-rust-model-router = { git = "https://github.com/TokenFleet-AI/agent-proxy-rust", tag = "v1.2.1" }
 agent-proxy-rust-bridge = { git = "https://github.com/TokenFleet-AI/agent-proxy-rust", tag = "v1.2.1" }
 agent-proxy-rust-compress = { git = "https://github.com/TokenFleet-AI/agent-proxy-rust", tag = "v1.2.1" }
+
+# New proxy crates
+proxy-core = { path = "crates/proxy-core" }
+proxy-storage = { path = "crates/proxy-storage" }
+proxy-router = { path = "crates/proxy-router" }
+proxy-bridge = { path = "crates/proxy-bridge" }
+proxy-compress = { path = "crates/proxy-compress" }
+proxy-cost = { path = "crates/proxy-cost" }
+proxy-resilience = { path = "crates/proxy-resilience" }
+
+# New desktop crates
+desktop-core = { path = "crates/desktop-core" }
+desktop-config = { path = "crates/desktop-config" }
 
 
 
