@@ -11,11 +11,17 @@ homepage.workspace = true
 
 [dependencies]
 proxy-core = { workspace = true }
-serde.workspace = true
-serde_json.workspace = true
-thiserror.workspace = true
-tracing.workspace = true
-tokio.workspace = true
+async-trait = { workspace = true }
+bytes = { workspace = true }
+chrono = { workspace = true }
+dirs = { workspace = true }
+serde_json = { workspace = true }
+tokenless-schema = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+http = { workspace = true }
+tokio = { workspace = true }
 
 [lints]
 workspace = true

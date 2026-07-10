@@ -1,18 +1,18 @@
-//! Circuit breaker, retry, and failover resilience patterns for `TokenFleet` proxy.
+//! Resilience middlewares for agent-proxy-rust.
+//!
+//! Provides three middleware implementations for building a robust proxy:
+//!
+//! - [`RateLimiterMiddleware`] — Token bucket per-channel rate limiting
+//! - [`RetryMiddleware`] — Exponential backoff retry on transient failures
+//! - [`CircuitBreakerMiddleware`] — Three-state circuit breaker per channel
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs, missing_debug_implementations)]
 
-/// Resilience error types.
-pub mod error;
-
-/// Circuit breaker pattern.
 pub mod circuit_breaker;
-
-/// Retry logic.
+pub mod rate_limiter;
 pub mod retry;
 
-/// Resilience types.
-pub mod types;
-
-pub use error::{Error, Result};
+pub use circuit_breaker::{CircuitBreakerConfig, CircuitBreakerMiddleware};
+pub use rate_limiter::{RateLimitConfig, RateLimiterMiddleware};
+pub use retry::{RetryConfig, RetryMiddleware};

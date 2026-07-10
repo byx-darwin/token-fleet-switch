@@ -11,12 +11,18 @@ homepage.workspace = true
 
 [dependencies]
 proxy-core = { workspace = true }
-serde.workspace = true
-serde_json.workspace = true
-thiserror.workspace = true
-rust_decimal.workspace = true
-chrono.workspace = true
-tracing.workspace = true
+proxy-storage = { workspace = true }
+proxy-router = { workspace = true }
+anyhow = { workspace = true }
+async-trait = { workspace = true }
+chrono = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+uuid = { workspace = true }
+
+[dev-dependencies]
+rstest = { workspace = true }
 
 [lints]
 workspace = true
