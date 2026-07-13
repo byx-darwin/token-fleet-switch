@@ -704,13 +704,13 @@ pub async fn create_channel_model(
         "protocols": protocols,
     });
 
-    if let Some(ref pricing) = pricing_json {
-        if let serde_json::Value::Object(ref mut map) = req_body {
-            map.insert(
-                "pricingJson".to_string(),
-                serde_json::Value::String(pricing.clone()),
-            );
-        }
+    if let Some(ref pricing) = pricing_json
+        && let serde_json::Value::Object(ref mut map) = req_body
+    {
+        map.insert(
+            "pricingJson".to_string(),
+            serde_json::Value::String(pricing.clone()),
+        );
     }
 
     let resp = state

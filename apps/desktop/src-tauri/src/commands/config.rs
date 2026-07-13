@@ -1,11 +1,11 @@
 //! Claude and Codex configuration commands, plus model alias management.
 
-use tauri::State;
-use token_fleet_switch_agent_config::{
+use desktop_config::{
     ClaudeConfigMode, ClaudeConfigResponse, ClaudeSettingsError,
     codex_config::{write_codex_direct, write_codex_proxy},
     read_claude_settings, write_claude_settings,
 };
+use tauri::State;
 
 use crate::{
     commands::settings::persist_agent_config,

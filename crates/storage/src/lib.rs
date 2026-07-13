@@ -15,13 +15,13 @@ use std::path::Path;
 
 pub use agent_config_repo::SqliteAgentConfigRepo;
 pub use channel_repo::SqliteChannelRepo;
+use desktop_core::{CoreError, Result};
 pub use model_repo::SqliteModelRepo;
 pub use provider_repo::SqliteProviderRepo;
 use r2d2::Pool;
 use r2d2_sqlite::SqliteConnectionManager;
 pub use session_meta_repo::SqliteSessionMetaRepo;
 pub use switch_log_repo::SqliteSwitchLogRepo;
-use token_fleet_switch_core::{CoreError, Result};
 
 /// Opens a `SQLite` pool with WAL mode + busy timeout + foreign keys.
 ///

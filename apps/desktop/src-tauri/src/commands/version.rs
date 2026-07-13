@@ -1,7 +1,7 @@
 //! Version check and upgrade commands for the app itself and dev tools.
 
+use desktop_config::ToolVersionStatus;
 use tauri::State;
-use token_fleet_switch_agent_config::ToolVersionStatus;
 
 use crate::state::AppState;
 

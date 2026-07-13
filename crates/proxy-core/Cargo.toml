@@ -1,0 +1,47 @@
+[package]
+name = "proxy-core"
+description = "Core middleware trait, axum server engine, upstream forwarding, and auth for TokenFleet proxy"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[dependencies]
+# workspace deps
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+async-trait.workspace = true
+anyhow.workspace = true
+chrono.workspace = true
+dashmap.workspace = true
+dirs.workspace = true
+secrecy.workspace = true
+uuid.workspace = true
+
+# axum from workspace
+axum = { workspace = true }
+
+# deps with features beyond workspace defaults
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "sync", "net"] }
+
+# non-workspace deps
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }
+bytes = "1"
+http = "1"
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.6", features = ["limit"] }
+futures = "0.3"
+pin-project-lite = "0.2"
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "sync", "net"] }
+tower = { version = "0.5", features = ["util"] }
+
+[lints]
+workspace = true

@@ -1,6 +1,43 @@
 # token-fleet-switch Agent Guide
 
-This repository is a reusable Rust 2024 workspace template. These rules are mandatory when working in this template.
+This repository is a Rust 2024 workspace containing the TokenFleet Switch desktop application and its embedded proxy server. These rules are mandatory when working in this project.
+
+## Workspace Structure
+
+The workspace contains 12 crates organized under `crates/` and `apps/`:
+
+### Proxy Crates (crates/proxy-*)
+| Crate | Purpose |
+|-------|---------|
+| `proxy-core` | HTTP proxy engine (Axum), upstream forwarding, API key auth |
+| `proxy-storage` | Backend-agnostic storage trait + SQLite implementation |
+| `proxy-router` | Model routing and channel selection strategies |
+| `proxy-bridge` | LLM API protocol bridge (Anthropic/OpenAI format via `llm-bridge-core`) |
+| `proxy-compress` | Schema/response compression via `tokenless-schema` |
+| `proxy-cost` | Cost calculation and tracking |
+| `proxy-resilience` | Circuit breaker, retry, and failover patterns |
+
+### Desktop Crates (crates/desktop-*)
+| Crate | Purpose |
+|-------|---------|
+| `desktop-core` | Domain entities, enums, Repository traits |
+| `desktop-config` | Configuration management, environment checker, hook installer |
+| `storage` | SQLite-backed repository implementations (rusqlite + r2d2) |
+
+### Applications (apps/)
+| App | Type |
+|-----|------|
+| `desktop` (`apps/desktop/src-tauri`) | Tauri 2 desktop app (Rust backend + React frontend) |
+| `server` (`apps/server`) | Standalone API server binary |
+
+### Key Dependencies
+- **Axum + Tower**: Embedded proxy server (runs inside the Tauri app, not as a separate sidecar)
+- **`llm-bridge-core`**: API protocol translation (crates.io)
+- **`tokenless-schema`**: Schema optimization for token reduction (crates.io)
+- **Tauri 2**: Desktop app framework with system tray support
+- **SQLite (rusqlite + r2d2)**: Local data persistence
+- **DashMap / ArcSwap**: Concurrent data structures for proxy state
+- **`exception-collector`**: Error reporting (crates.io)
 
 ## Non-negotiables
 

@@ -2,9 +2,9 @@
 
 use std::collections::HashMap;
 
+use desktop_config::get_config_paths;
+use desktop_core::{AgentType, Crud};
 use tauri::State;
-use token_fleet_switch_agent_config::get_config_paths;
-use token_fleet_switch_core::{AgentType, Crud};
 use token_fleet_switch_storage::SqliteAgentConfigRepo;
 
 use crate::{
@@ -115,7 +115,7 @@ pub async fn check_agent_binaries() -> Vec<(String, bool)> {
 pub async fn check_environment(
     agent: String,
     state: State<'_, AppState>,
-) -> Result<token_fleet_switch_agent_config::EnvCheckResult, String> {
+) -> Result<desktop_config::EnvCheckResult, String> {
     let agent_type = parse_agent_type(&agent);
     state
         .agent_manager

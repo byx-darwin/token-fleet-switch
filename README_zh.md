@@ -26,17 +26,17 @@
 └──────────────────┬──────────────────────┘
                    │ Tauri IPC
 ┌──────────────────▼──────────────────────┐
-│          Tauri 后端 (Rust)               │
-│  命令 / 托盘 / 状态 / 密钥管理            │
+│          Tauri 桌面应用 (Rust)            │
+│  命令 / 托盘 / 状态 / 设置                │
+│  ┌─────────────────────────────────┐    │
+│  │  嵌入式代理服务 (Axum)           │    │
+│  │  Core / Router / Bridge /       │    │
+│  │  Compress / Cost / Resilience   │    │
+│  └─────────────────────────────────┘    │
 └──────┬───────────────────────┬──────────┘
-       │                       │
-┌──────▼────────┐    ┌─────────▼──────────┐
-│ agent-proxy    │    │ tokenless + rtk    │
-│ (侧边车进程)    │    │ (钩子安装器)        │
-└──────┬────────┘    └────────────────────┘
-       │ HTTPS
-┌──────▼──────────────────────────────────┐
-│   上游 API（Anthropic、OpenAI 等）        │
+       │ HTTPS                 │ 文件系统
+┌──────▼───────────────────────▼──────────┐
+│   上游 API 与会话文件                     │
 └─────────────────────────────────────────┘
 ```
 
@@ -44,39 +44,48 @@
 
 | 模块 | 说明 |
 |-------|------|
-| `core` | 领域实体、枚举、Repository 特性 |
-| `keychain` | 平台自适应 API 密钥存储（macOS 钥匙串 / Windows DPAPI） |
-| `storage-sqlite` | SQLite 仓储实现，含 WAL 迁移 |
-| `cost-analyzer` | 多维度成本聚合 + 压缩节省分析 |
-| `session-scanner` | 本地智能体会话文件发现 + 元数据提取 |
-| `agent-config` | 无令牌钩子安装器 + 四层环境检查 |
-| `desktop` | Tauri 2 桌面应用（Rust 后端 + React 前端） |
+| `storage` | 基于 SQLite 的仓储实现（通道、会话、设置） |
+| `proxy-core` | HTTP 代理引擎（Axum）、上游转发、API 密钥鉴权 |
+| `proxy-storage` | 后端无关的存储 trait + 代理数据的 SQLite 实现 |
+| `proxy-router` | 模型路由与通道选择策略 |
+| `proxy-bridge` | LLM API 协议桥接（Anthropic / OpenAI 格式转换） |
+| `proxy-compress` | Schema 与响应压缩，降低 token 消耗 |
+| `proxy-cost` | API 用量的成本计算与追踪 |
+| `proxy-resilience` | 熔断、重试与故障切换模式 |
+| `desktop-core` | 桌面应用核心类型、领域实体与 Repository trait |
+| `desktop-config` | 配置管理，含持久化设置、环境检查器、钩子安装器 |
+| `desktop` (app) | Tauri 2 桌面应用（Rust 后端 + React 前端） |
+| `server` (app) | 独立 API 服务二进制 |
 
 ## 快速开始
 
 ### 前置条件
 
-- Rust 1.89+
+- Rust 1.96+
 - Node.js 22+
-- pnpm
+- bun
 
 ### 开发模式
 
 ```bash
+# 启动桌面应用（开发模式，支持热重载）
+# 嵌入式代理服务会随 Tauri 应用自动启动
+make dev
+
 # 运行全部测试
 cargo test --workspace
 
-# 启动桌面应用（开发模式，支持热重载）
-cd apps/desktop
-pnpm install
-pnpm tauri dev
+# 仅构建 Rust 后端
+cargo build
 ```
 
 ### 构建
 
 ```bash
+# 构建带嵌入式代理的桌面应用
 cd apps/desktop
-pnpm build
+bun install
+bun run build
 cargo build -p token-fleet-switch-desktop --release
 ```
 
@@ -92,7 +101,7 @@ cargo build -p token-fleet-switch-desktop --release
 按项目维度的成本报告：按模型分类、订阅与按量付费对比、schema/response/RTK 压缩节省统计。
 
 ### 智能体配置
-一键安装 Claude Code、Cursor、Windsurf、Cline、Gemini CLI、Copilot 等智能体的钩子配置。四层环境检查（二进制/配置/权限/网络）。支持 **代理模式**（通过 agent-proxy-rust 侧边车实现多通道故障切换）和 **直连模式**（绕过代理用于调试）。
+一键安装 Claude Code、Cursor、Windsurf、Cline、Gemini CLI、Copilot 等智能体的钩子配置。四层环境检查（二进制/配置/权限/网络）。支持 **代理模式**（通过嵌入式 Axum 代理服务实现多通道故障切换）和 **直连模式**（绕过代理用于调试）。
 
 ### 会话
 浏览、搜索和预览过往 AI 智能体对话。一键恢复会话或删除会话及源文件。支持 FTS5 全文搜索，可按智能体类型和项目过滤。V1→V4 路线图：FTS5 → AI 摘要 → 归档压缩 → HNSW 语义搜索。
@@ -117,7 +126,7 @@ cargo build -p token-fleet-switch-desktop --release
 ## 贡献指南
 
 1. Fork 并克隆本仓库
-2. 确保已安装 Rust 1.89+ 和 Node.js 22+
+2. 确保已安装 Rust 1.96+ 和 Node.js 22+
 3. 提交前运行 `make lint`
 4. 提交 Pull Request，并在描述中清晰说明你的更改
 
@@ -128,7 +137,7 @@ cargo build -p token-fleet-switch-desktop --release
 - **桌面端**: Tauri 2、React 18、TypeScript、TailwindCSS、Vite
 - **后端**: Rust 2024、Tokio、SQLite（rusqlite + r2d2）、DashMap
 - **国际化**: react-i18next（English / 中文）
-- **测试**: 6 个模块共 136 个测试用例
+- **测试**: 12 个模块共 553+ 个测试用例
 
 ## 许可证
 

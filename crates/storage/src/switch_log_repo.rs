@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use desktop_core::{CoreError, Result, SwitchLog};
 use r2d2::Pool;
 use r2d2_sqlite::SqliteConnectionManager;
-use token_fleet_switch_core::{CoreError, Result, SwitchLog};
 
 use crate::{conn, parse_ts, parse_uuid};
 
@@ -34,7 +34,7 @@ fn row_to_switch_log(row: &rusqlite::Row) -> std::result::Result<SwitchLog, rusq
 }
 
 #[async_trait]
-impl token_fleet_switch_core::Crud<SwitchLog> for SqliteSwitchLogRepo {
+impl desktop_core::Crud<SwitchLog> for SqliteSwitchLogRepo {
     async fn create(&self, e: SwitchLog) -> Result<SwitchLog> {
         let cost_ref: Option<String> = e.cost_record_id.map(|id| id.to_string());
         conn(&self.pool)?
@@ -117,7 +117,7 @@ impl token_fleet_switch_core::Crud<SwitchLog> for SqliteSwitchLogRepo {
 }
 
 #[async_trait]
-impl token_fleet_switch_core::SwitchLogRepo for SqliteSwitchLogRepo {
+impl desktop_core::SwitchLogRepo for SqliteSwitchLogRepo {
     async fn list_recent(&self, limit: u32) -> Result<Vec<SwitchLog>> {
         let c = conn(&self.pool)?;
         let mut st = c
@@ -159,8 +159,8 @@ impl token_fleet_switch_core::SwitchLogRepo for SqliteSwitchLogRepo {
 )]
 mod tests {
     use chrono::{Duration, Utc};
+    use desktop_core::{Crud, SwitchLogRepo};
     use tempfile::TempDir;
-    use token_fleet_switch_core::{Crud, SwitchLogRepo};
 
     use super::*;
 

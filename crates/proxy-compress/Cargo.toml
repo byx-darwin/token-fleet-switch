@@ -1,0 +1,27 @@
+[package]
+name = "proxy-compress"
+description = "Schema and response compression to reduce token usage for TokenFleet proxy"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[dependencies]
+proxy-core = { workspace = true }
+async-trait = { workspace = true }
+bytes = { workspace = true }
+chrono = { workspace = true }
+dirs = { workspace = true }
+serde_json = { workspace = true }
+tokenless-schema = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+http = { workspace = true }
+tokio = { workspace = true }
+
+[lints]
+workspace = true

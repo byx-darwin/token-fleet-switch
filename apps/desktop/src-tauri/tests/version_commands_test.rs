@@ -1,6 +1,6 @@
 //! Integration tests for version check commands.
 
-use token_fleet_switch_agent_config::version_check::{
+use desktop_config::version_check::{
     VersionStatus, compare_versions, parse_cli_version_output, parse_version_string,
 };
 

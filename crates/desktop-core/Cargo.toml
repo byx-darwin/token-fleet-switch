@@ -1,0 +1,24 @@
+[package]
+name = "desktop-core"
+description = "Desktop application core types and utilities for TokenFleet Switch"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+async-trait.workspace = true
+chrono.workspace = true
+rust_decimal.workspace = true
+uuid.workspace = true
+walkdir = "2"
+
+[lints]
+workspace = true

@@ -1,4 +1,9 @@
 //! System and proxy management commands.
+//!
+//! Low-level proxy lifecycle commands (`start_proxy`, `stop_proxy`,
+//! `proxy_status`) have been moved to [`crate::proxy`].  This module
+//! retains the health-checking variant [`get_proxy_status`] and
+//! CLI-dependency management commands.
 
 use tauri::State;
 
@@ -7,97 +12,12 @@ use crate::{
     state::AppState,
 };
 
-/// Starts the embedded proxy server.
+/// Returns the current embedded proxy server status with health-check data.
 ///
-/// # Errors
-///
-/// Returns an error string if the database or HTTP operation fails.
-#[tauri::command]
-pub async fn start_proxy(
-    _db_path: Option<String>,
-    _app: tauri::AppHandle,
-    state: State<'_, AppState>,
-) -> Result<ProxyStatus, String> {
-    let already_running = {
-        let handle_lock = state
-            .server_handle
-            .lock()
-            .map_err(|e| format!("mutex poisoned: {e}"))?;
-        handle_lock
-            .as_ref()
-            .is_some_and(|es| !es.handle.is_finished())
-    };
-
-    if already_running {
-        return Ok(ProxyStatus {
-            running: true,
-            port: Some(state.port),
-            pid: None,
-            uptime_secs: None,
-            healthy_channels: 0,
-            total_channels: 0,
-            proxy_key: None,
-        });
-    }
-
-    let home = std::env::var("HOME")
-        .or_else(|_| std::env::var("USERPROFILE"))
-        .map_or_else(|_| std::path::PathBuf::from("."), std::path::PathBuf::from);
-    let db_path = home
-        .join(".tokenfleet-ai")
-        .join("token-fleet-switch")
-        .join("agent-proxy.db");
-
-    let embedded = crate::embedded_server::start_embedded_server(
-        &db_path,
-        state.port,
-        state.admin_key.clone(),
-        state.db.clone(),
-    )
-    .await
-    .map_err(|e| format!("Failed to start embedded proxy: {e}"))?;
-
-    let proxy_key = embedded.proxy_key.clone();
-
-    *state
-        .server_handle
-        .lock()
-        .map_err(|e| format!("mutex poisoned: {e}"))? = Some(embedded);
-
-    tracing::info!("embedded proxy started on port {}", state.port);
-
-    Ok(ProxyStatus {
-        running: true,
-        port: Some(state.port),
-        pid: None,
-        uptime_secs: Some(0),
-        healthy_channels: 0,
-        total_channels: 0,
-        proxy_key: Some(proxy_key),
-    })
-}
-
-/// Stops the embedded proxy server gracefully.
-///
-/// # Errors
-///
-/// Returns an error string if the database or HTTP operation fails.
-#[tauri::command]
-pub async fn stop_proxy(state: State<'_, AppState>) -> Result<bool, String> {
-    let mut handle_lock = state
-        .server_handle
-        .lock()
-        .map_err(|e| format!("mutex poisoned: {e}"))?;
-
-    if let Some(embedded) = handle_lock.take() {
-        embedded.handle.abort();
-        tracing::info!("embedded proxy stopped");
-    }
-
-    Ok(true)
-}
-
-/// Returns the current embedded proxy server status.
+/// Issues a GET `/admin/health` request to the proxy's admin API to
+/// collect live channel-health statistics.  For a lightweight status
+/// check that only inspects the task handle, use
+/// [`crate::proxy::proxy_status`].
 ///
 /// # Errors
 ///

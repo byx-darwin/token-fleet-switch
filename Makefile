@@ -13,23 +13,6 @@ dev-isolated: ## Launch dev app with isolated port + data dir (coexists with ins
 build: ## Compile the Rust backend
 	@cargo build
 
-build-sidecar: ## Build agent-proxy-rust sidecar and copy to Tauri binaries dir
-	@cd ../agent-proxy-rust && cargo build --release
-	@$(MAKE) copy-sidecar
-
-build-sidecar-debug: ## Build agent-proxy-rust sidecar (debug) and copy
-	@cd ../agent-proxy-rust && cargo build
-	@mkdir -p apps/desktop/src-tauri/binaries
-	@cp -f ../agent-proxy-rust/target/debug/agent-proxy-rust-server \
-		apps/desktop/src-tauri/binaries/agent-proxy-rust-server-$$(rustc -vV | awk '/^host:/{print $$2}')
-
-copy-sidecar: ## Copy pre-built sidecar binary to Tauri binaries dir
-	@mkdir -p apps/desktop/src-tauri/binaries
-	@TARGET=$$(rustc -vV | awk '/^host:/{print $$2}'); \
-	SRC="../agent-proxy-rust/target/release/agent-proxy-rust-server"; \
-	DST="apps/desktop/src-tauri/binaries/agent-proxy-rust-server-$$TARGET"; \
-	cp -f "$$SRC" "$$DST" && echo "sidecar: $$DST"
-
 check: ## Fast compile check (no codegen)
 	@cargo check --workspace --all-targets --all-features
 
@@ -39,13 +22,16 @@ frontend: ## Start Vite dev server only (no Rust)
 frontend-build: ## Build React frontend for production
 	@cd apps/desktop && bun install && bun run build
 
-bundle: build-sidecar ## Build platform installer (dmg/msi/deb)
+bundle: ## Build platform installer (dmg/msi/deb)
 	@cd apps/desktop && bun tauri build
 
 run: dev ## Alias for dev
 
 test: ## Run tests with nextest
 	@cargo nextest run --all-features
+
+run-server: ## Run standalone API server
+	@cargo run -p token-fleet-switch-server
 
 test-watch: ## Watch for changes and run tests (TDD mode)
 	@cargo watch -x "nextest run --all-features"
@@ -119,4 +105,5 @@ release-publish: ## Step 2: 发布到 crates.io（CI 通过后执行）
 
 .PHONY: help dev dev-isolated build check frontend frontend-build bundle run test test-watch \
         fmt clippy lint audit install-tools watch bench coverage docs \
-        release-dry-run update-submodule check-agent-sync release release-push release-publish
+        release-dry-run update-submodule check-agent-sync release release-push release-publish \
+        run-server

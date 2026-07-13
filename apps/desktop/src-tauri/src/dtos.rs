@@ -1,7 +1,7 @@
 //! DTO and response types for the Tauri backend.
 
+use desktop_core::{BillingType, Channel, HealthStatus, Protocol, QuotaPolicy};
 use serde::{Deserialize, Serialize};
-use token_fleet_switch_core::{BillingType, Channel, HealthStatus, Protocol, QuotaPolicy};
 
 /// Proxy process status returned to frontend.
 #[derive(Debug, Clone, Serialize, Deserialize)]

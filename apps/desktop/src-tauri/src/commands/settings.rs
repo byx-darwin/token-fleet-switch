@@ -2,8 +2,8 @@
 
 use std::collections::BTreeMap;
 
+use desktop_config::{ClaudeConfigResponse, read_claude_settings};
 use tauri::State;
-use token_fleet_switch_agent_config::{ClaudeConfigResponse, read_claude_settings};
 
 use crate::{dtos::AgentConfigState, helpers::agent_config_key, state::AppState};
 

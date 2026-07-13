@@ -8,12 +8,6 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-use agent_proxy_rust_model_router::{ChannelState, ResolvedChannel, reload_channels_from_storage};
-use agent_proxy_rust_storage::{
-    AvailableChannelInfo, Channel, CompressionSavingsReport, CostAggregate, CostFilter,
-    CostGroupBy, CostRecord, Model, ModelMapping, ProtocolEntry, Provider, SeedManager, SeedStatus,
-    Storage, StorageError, SwitchLog, TimeRange,
-};
 use arc_swap::ArcSwap;
 use axum::{
     Json, Router,
@@ -23,10 +17,16 @@ use axum::{
     routing::{delete, get, post, put},
 };
 use dashmap::DashMap;
+use desktop_core::Crud;
+use proxy_router::{ChannelState, ResolvedChannel, reload_channels_from_storage};
+use proxy_storage::{
+    AvailableChannelInfo, Channel, CompressionSavingsReport, CostAggregate, CostFilter,
+    CostGroupBy, CostRecord, Model, ModelMapping, ProtocolEntry, Provider, SeedManager, SeedStatus,
+    Storage, SwitchLog, TimeRange,
+};
 use r2d2_sqlite::rusqlite;
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
-use token_fleet_switch_core::Crud;
 use tower_http::cors::{Any, CorsLayer};
 
 /// Shared state for admin handlers.
@@ -280,8 +280,8 @@ impl IntoResponse for AppError {
     }
 }
 
-impl From<StorageError> for AppError {
-    fn from(e: StorageError) -> Self {
+impl From<proxy_storage::Error> for AppError {
+    fn from(e: proxy_storage::Error) -> Self {
         Self {
             status: StatusCode::INTERNAL_SERVER_ERROR,
             message: e.to_string(),
@@ -328,7 +328,7 @@ async fn create_provider(
             .into_response();
     }
     let repo = token_fleet_switch_storage::SqliteProviderRepo::new(state.local_pool.clone());
-    let provider = match token_fleet_switch_core::Provider::new(name) {
+    let provider = match desktop_core::Provider::new(name) {
         Ok(p) => p,
         Err(e) => {
             return (
@@ -338,7 +338,7 @@ async fn create_provider(
                 .into_response();
         }
     };
-    match token_fleet_switch_core::Crud::create(&repo, provider).await {
+    match desktop_core::Crud::create(&repo, provider).await {
         Ok(p) => (
             StatusCode::CREATED,
             Json(serde_json::to_value(&p).unwrap_or_default()),
@@ -379,7 +379,7 @@ async fn update_provider(
     match repo.find_by_id(uuid).await {
         Ok(Some(mut p)) => {
             p.name = name.to_string();
-            match token_fleet_switch_core::Crud::update(&repo, p).await {
+            match desktop_core::Crud::update(&repo, p).await {
                 Ok(updated) => (
                     StatusCode::OK,
                     Json(serde_json::to_value(&updated).unwrap_or_default()),
@@ -417,7 +417,7 @@ async fn delete_provider(
             .into_response();
     };
     let repo = token_fleet_switch_storage::SqliteProviderRepo::new(state.local_pool.clone());
-    match token_fleet_switch_core::Crud::delete(&repo, uuid).await {
+    match desktop_core::Crud::delete(&repo, uuid).await {
         Ok(()) => (StatusCode::OK, Json(serde_json::json!({"ok": true}))).into_response(),
         Err(e) => (
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -477,7 +477,7 @@ async fn create_model_handler(
             .into_response();
     };
     let repo = token_fleet_switch_storage::SqliteModelRepo::new(state.local_pool.clone());
-    let mut m = match token_fleet_switch_core::Model::new(client_name, pid) {
+    let mut m = match desktop_core::Model::new(client_name, pid) {
         Ok(m) => m,
         Err(e) => {
             return (
@@ -502,7 +502,7 @@ async fn create_model_handler(
     {
         m.context_window = v;
     }
-    match token_fleet_switch_core::Crud::create(&repo, m).await {
+    match desktop_core::Crud::create(&repo, m).await {
         Ok(created) => (
             StatusCode::CREATED,
             Json(serde_json::to_value(&created).unwrap_or_default()),
@@ -565,7 +565,7 @@ async fn update_model_handler(
     {
         updated.context_window = v;
     }
-    match token_fleet_switch_core::Crud::update(&repo, updated).await {
+    match desktop_core::Crud::update(&repo, updated).await {
         Ok(u) => (
             StatusCode::OK,
             Json(serde_json::to_value(&u).unwrap_or_default()),
@@ -591,7 +591,7 @@ async fn delete_model_handler(
         )
             .into_response();
     };
-    match token_fleet_switch_core::Crud::delete(&repo, uuid).await {
+    match desktop_core::Crud::delete(&repo, uuid).await {
         Ok(()) => (StatusCode::OK, Json(serde_json::json!({"ok": true}))).into_response(),
         Err(e) => (
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -683,7 +683,7 @@ async fn update_channel(
         )
         .await
         .map_err(|e| match &e {
-            StorageError::NotFound(_) => AppError {
+            proxy_storage::Error::NotFound(_) => AppError {
                 status: StatusCode::NOT_FOUND,
                 message: format!("channel not found: {id}"),
             },
@@ -745,7 +745,7 @@ async fn delete_channel(
         .delete_channel(&id)
         .await
         .map_err(|e| match &e {
-            StorageError::NotFound(_) => AppError {
+            proxy_storage::Error::NotFound(_) => AppError {
                 status: StatusCode::NOT_FOUND,
                 message: format!("channel not found: {id}"),
             },
@@ -1158,7 +1158,7 @@ async fn set_channel_api_key(
 
 async fn list_model_mappings(
     State(state): State<AdminState>,
-) -> ApiResult<Vec<agent_proxy_rust_storage::ModelMapping>> {
+) -> ApiResult<Vec<proxy_storage::ModelMapping>> {
     let mappings = state.storage.list_all_mappings().await?;
     Ok(Json(mappings))
 }
@@ -1322,7 +1322,7 @@ async fn delete_model_mapping(
         .delete_mapping(&id)
         .await
         .map_err(|e| match &e {
-            StorageError::NotFound(_) => AppError {
+            proxy_storage::Error::NotFound(_) => AppError {
                 status: StatusCode::NOT_FOUND,
                 message: format!("mapping not found: {id}"),
             },
@@ -1336,15 +1336,15 @@ async fn delete_model_mapping(
 
 async fn list_model_aliases(
     State(state): State<AdminState>,
-) -> ApiResult<Vec<agent_proxy_rust_storage::ModelAlias>> {
+) -> ApiResult<Vec<proxy_storage::ModelAlias>> {
     let aliases = state.storage.list_model_aliases().await?;
     Ok(Json(aliases))
 }
 
 async fn create_model_alias(
     State(state): State<AdminState>,
-    Json(request): Json<agent_proxy_rust_storage::ModelAliasRequest>,
-) -> ApiResult<agent_proxy_rust_storage::ModelAlias> {
+    Json(request): Json<proxy_storage::ModelAliasRequest>,
+) -> ApiResult<proxy_storage::ModelAlias> {
     let alias = state.storage.upsert_model_alias(&request).await?;
     Ok(Json(alias))
 }
@@ -1358,7 +1358,7 @@ async fn delete_model_alias_handler(
         .delete_model_alias(id)
         .await
         .map_err(|e| match &e {
-            StorageError::NotFound(_) => AppError {
+            proxy_storage::Error::NotFound(_) => AppError {
                 status: StatusCode::NOT_FOUND,
                 message: format!("alias not found: {id}"),
             },
@@ -1593,12 +1593,11 @@ mod tests {
         clippy::unwrap_used,
         reason = "test code uses expect/unwrap for assertions"
     )]
-    use agent_proxy_rust_storage::SeedManager;
-    use agent_proxy_rust_storage_sqlite::SqliteStorage;
     use axum::{
         body::Body,
         http::{Method, Request},
     };
+    use proxy_storage::{SeedManager, sqlite::SqliteStorage};
     use serde_json::Value;
     use tempfile::TempDir;
     use tower::ServiceExt;

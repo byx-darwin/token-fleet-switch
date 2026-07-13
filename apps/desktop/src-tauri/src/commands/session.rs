@@ -2,12 +2,12 @@
 
 use std::{io::Write, sync::Arc};
 
+use desktop_core::{
+    AgentType, Crud, SessionMeta, SessionMetaRepo, session_scanner::ScannedSession,
+};
 use r2d2::Pool;
 use r2d2_sqlite::SqliteConnectionManager;
 use tauri::State;
-use token_fleet_switch_core::{
-    AgentType, Crud, SessionMeta, SessionMetaRepo, session_scanner::ScannedSession,
-};
 use token_fleet_switch_storage::SqliteSessionMetaRepo;
 use uuid::Uuid;
 

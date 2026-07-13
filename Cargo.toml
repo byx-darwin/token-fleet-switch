@@ -1,5 +1,18 @@
 [workspace]
-members = ["crates/*", "apps/desktop/src-tauri", "apps/server"]
+members = [
+    "crates/storage",
+    "crates/proxy-core",
+    "crates/proxy-storage",
+    "crates/proxy-router",
+    "crates/proxy-bridge",
+    "crates/proxy-compress",
+    "crates/proxy-cost",
+    "crates/proxy-resilience",
+    "crates/desktop-core",
+    "crates/desktop-config",
+    "apps/desktop/src-tauri",
+    "apps/server",
+]
 resolver = "3"
 
 [workspace.package]
@@ -17,11 +30,21 @@ readme = "README.md"
 anyhow = "1.0.102"
 arc-swap = "1"
 async-trait = "0.1"
+bytes = "1"
 chrono = { version = "0.4", features = ["serde"] }
 dashmap = "6"
 dirs = "6"
+futures = "0.3"
+http = "1"
+llm-bridge-core = "0.5.0"
 rand = "0.8"
+rstest = "0.26"
 rusqlite = { version = "0.32", features = ["bundled"] }
+r2d2 = "0.8"
+r2d2_sqlite = "0.25"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "blocking", "json"] }
+hex = "0.4"
+serial_test = "3"
 rust_decimal = { version = "1", features = ["serde"] }
 secrecy = { version = "0.10", features = ["serde"] }
 serde = { version = "1.0.228", features = ["derive"] }
@@ -30,6 +53,8 @@ sha2 = "0.10"
 tempfile = "3"
 thiserror = "2.0.18"
 tokio = { version = "1.52.1", features = ["rt", "rt-multi-thread", "macros", "time", "signal", "io-util", "process"] }
+tokio-stream = "0.1"
+tokenless-schema = "1.2"
 toml = "0.8.23"
 ureq = { version = "2", features = ["json"] }
 tracing = "0.1.41"
@@ -53,19 +78,21 @@ tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.6", features = ["cors"] }
 
 # workspace crates
-token-fleet-switch-core = { path = "crates/core" }
 token-fleet-switch-storage = { path = "crates/storage" }
-token-fleet-switch-agent-config = { path = "crates/agent-config" }
 exception-collector = "0.1"
 
-# agent-proxy-rust crates — embedded via git dependency (replaces sidecar process)
-agent-proxy-rust-core = { git = "https://github.com/TokenFleet-AI/agent-proxy-rust", tag = "v1.2.1" }
-agent-proxy-rust-storage = { git = "https://github.com/TokenFleet-AI/agent-proxy-rust", tag = "v1.2.1" }
-agent-proxy-rust-storage-sqlite = { git = "https://github.com/TokenFleet-AI/agent-proxy-rust", tag = "v1.2.1" }
-agent-proxy-rust-cost = { git = "https://github.com/TokenFleet-AI/agent-proxy-rust", tag = "v1.2.1" }
-agent-proxy-rust-model-router = { git = "https://github.com/TokenFleet-AI/agent-proxy-rust", tag = "v1.2.1" }
-agent-proxy-rust-bridge = { git = "https://github.com/TokenFleet-AI/agent-proxy-rust", tag = "v1.2.1" }
-agent-proxy-rust-compress = { git = "https://github.com/TokenFleet-AI/agent-proxy-rust", tag = "v1.2.1" }
+# proxy crates
+proxy-core = { path = "crates/proxy-core" }
+proxy-storage = { path = "crates/proxy-storage" }
+proxy-router = { path = "crates/proxy-router" }
+proxy-bridge = { path = "crates/proxy-bridge" }
+proxy-compress = { path = "crates/proxy-compress" }
+proxy-cost = { path = "crates/proxy-cost" }
+proxy-resilience = { path = "crates/proxy-resilience" }
+
+# desktop crates
+desktop-core = { path = "crates/desktop-core" }
+desktop-config = { path = "crates/desktop-config" }
 
 
 

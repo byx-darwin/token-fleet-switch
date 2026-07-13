@@ -3,12 +3,12 @@
 use std::sync::{Arc, Mutex};
 
 use chrono::Utc;
-use tauri::{Emitter, Manager};
-use token_fleet_switch_agent_config::AgentManager;
-use token_fleet_switch_core::{
+use desktop_config::AgentManager;
+use desktop_core::{
     AgentType,
     session_scanner::{AgentRoot, SessionScanner},
 };
+use tauri::{Emitter, Manager};
 
 use crate::{
     commands,
@@ -132,14 +132,7 @@ pub fn run() {
 
             let admin_url_for_thread = admin_base_url.clone();
             let local_pool_for_thread = local_pool.clone();
-            let proxy_db_path = if let Ok(dev_dir) = std::env::var("TOKENFLEET_DATA_DIR") {
-                std::path::PathBuf::from(dev_dir).join("agent-proxy.db")
-            } else {
-                let home = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default());
-                home.join(".tokenfleet-ai")
-                    .join("token-fleet-switch")
-                    .join("agent-proxy.db")
-            };
+            let proxy_db_path = crate::proxy::resolve_proxy_db_path();
             std::thread::spawn(move || {
                 let rt = tokio::runtime::Builder::new_current_thread()
                     .enable_all()
@@ -191,7 +184,7 @@ pub fn run() {
                 });
             });
 
-            let agent_mgr = token_fleet_switch_agent_config::AgentManager::new();
+            let agent_mgr = desktop_config::AgentManager::new();
             std::thread::spawn(move || {
                 let rt = tokio::runtime::Builder::new_current_thread()
                     .enable_all()
@@ -431,8 +424,9 @@ pub fn run() {
             commands::session::delete_sessions,
             commands::session::resume_session,
             // System
-            commands::system::start_proxy,
-            commands::system::stop_proxy,
+            crate::proxy::start_proxy,
+            crate::proxy::stop_proxy,
+            crate::proxy::proxy_status,
             commands::system::get_proxy_status,
             commands::system::get_cli_deps_status,
             commands::system::download_cli_deps,

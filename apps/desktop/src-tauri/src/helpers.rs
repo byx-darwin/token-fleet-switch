@@ -1,6 +1,6 @@
 //! Shared utility functions for the Tauri backend.
 
-use token_fleet_switch_core::AgentType;
+use desktop_core::AgentType;
 
 use crate::{dtos::AdminCostAggregate, state::AppState};
 
