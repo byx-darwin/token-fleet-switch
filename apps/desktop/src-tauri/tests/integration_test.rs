@@ -7,10 +7,9 @@
 //! 1. **Unified database storage** — the embedded proxy schema ([`SqliteStorage`]) migrates and
 //!    seeds, and the desktop-local pool ([`token_fleet_switch_storage`]) migrates its own schema.
 //! 2. **Embedded proxy server** — [`start_embedded_server`] boots the merged axum application
-//!    (admin API + proxy middleware stack) inside the Tauri process on a loopback port.
-//! 3. **Request routing** — the running server serves its health endpoint, enforces `x-admin-key`
-//!    on `/admin/*`, and enforces `x-api-key` on the `/v1/*` forwarding routes before any upstream
-//!    call is attempted.
+//!    (proxy middleware stack) inside the Tauri process on a loopback port.
+//! 3. **Request routing** — the running server enforces `x-api-key` on the `/v1/*` forwarding
+//!    routes before any upstream call is attempted.
 //!
 //! [`SqliteStorage`]: proxy_storage::sqlite::SqliteStorage
 //! [`start_embedded_server`]: token_fleet_switch_desktop::embedded_server::start_embedded_server
@@ -22,7 +21,7 @@
     reason = "integration test code uses unwrap/expect/panic for assertions"
 )]
 
-use std::{net::TcpListener, sync::Arc, time::Duration};
+use std::{net::TcpListener, time::Duration};
 
 use proxy_storage::{SeedManager, Storage, sqlite::SqliteStorage};
 use tempfile::TempDir;
@@ -56,15 +55,6 @@ async fn wait_until_ready(client: &reqwest::Client, url: &str) {
     panic!("embedded server did not become ready at {url}");
 }
 
-/// Builds a migrated desktop-local pool inside `dir`, matching how the Tauri
-/// app opens its per-user database.
-fn local_pool(dir: &TempDir) -> Arc<r2d2::Pool<r2d2_sqlite::SqliteConnectionManager>> {
-    let pool = token_fleet_switch_storage::open_pool(dir.path().join("local.db"))
-        .expect("open local pool");
-    token_fleet_switch_storage::run_migrations(&pool).expect("migrate local schema");
-    Arc::new(pool)
-}
-
 // ── 1. Unified database initialization ───────────────────────────────────────
 
 #[tokio::test]
@@ -89,7 +79,9 @@ async fn test_should_migrate_and_seed_proxy_database() {
 #[test]
 fn test_should_migrate_local_storage_schema() {
     let dir = TempDir::new().expect("tempdir");
-    let pool = local_pool(&dir);
+    let pool = token_fleet_switch_storage::open_pool(dir.path().join("local.db"))
+        .expect("open local pool");
+    token_fleet_switch_storage::run_migrations(&pool).expect("migrate local schema");
     let conn = pool.get().expect("get pooled connection");
 
     let table_count: i64 = conn
@@ -113,12 +105,10 @@ fn test_should_migrate_local_storage_schema() {
 async fn test_should_start_embedded_server_and_enforce_auth() {
     let dir = TempDir::new().expect("tempdir");
     let db_path = dir.path().join("agent-proxy.db");
-    let pool = local_pool(&dir);
 
-    let admin_key = "integration-admin-key".to_string();
     let port = reserve_free_port();
 
-    let server = start_embedded_server(&db_path, port, admin_key.clone(), pool)
+    let server = start_embedded_server(&db_path, port)
         .await
         .expect("start embedded proxy server");
 
@@ -149,31 +139,6 @@ async fn test_should_start_embedded_server_and_enforce_auth() {
         health_authed.status().is_success(),
         "proxy /health must accept the generated x-api-key, got {}",
         health_authed.status()
-    );
-
-    // Admin surface rejects requests without the admin key.
-    let admin_unauth = client
-        .get(format!("{base}/admin/health"))
-        .send()
-        .await
-        .expect("send unauthenticated admin request");
-    assert_eq!(
-        admin_unauth.status().as_u16(),
-        401,
-        "/admin/* must reject requests missing x-admin-key"
-    );
-
-    // Admin surface accepts the correct admin key.
-    let admin_authed = client
-        .get(format!("{base}/admin/health"))
-        .header("x-admin-key", &admin_key)
-        .send()
-        .await
-        .expect("send authenticated admin request");
-    assert!(
-        admin_authed.status().is_success(),
-        "/admin/health must accept the correct x-admin-key, got {}",
-        admin_authed.status()
     );
 
     // Proxy forwarding route enforces x-api-key before any upstream routing.

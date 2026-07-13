@@ -88,8 +88,8 @@ impl SqliteStorage {
 }
 
 impl SqliteStorage {
-    fn now_unix() -> i64 {
-        chrono::Utc::now().timestamp()
+    fn now_rfc3339() -> String {
+        chrono::Utc::now().to_rfc3339()
     }
 
     fn get_pool(&self) -> Pool<SqliteConnectionManager> {
@@ -596,7 +596,7 @@ impl Storage for SqliteStorage {
         let protocols = channel.protocols.clone();
         let is_builtin = channel.is_builtin;
         let enabled = channel.enabled;
-        let now = Self::now_unix();
+        let now = Self::now_rfc3339();
         let health_status = channel.health_status.clone();
         let billing_type = channel.billing_type.clone();
         let monthly_quota = channel.monthly_quota;
@@ -654,7 +654,7 @@ impl Storage for SqliteStorage {
 
     async fn set_channel_enabled(&self, id: &str, enabled: bool) -> Result<(), Error> {
         let id = id.to_string();
-        let now = Self::now_unix();
+        let now = Self::now_rfc3339();
         let pool = self.get_pool();
 
         tokio::task::spawn_blocking(move || {
@@ -677,7 +677,7 @@ impl Storage for SqliteStorage {
     async fn set_channel_api_key(&self, id: &str, key: &SecretString) -> Result<(), Error> {
         let id = id.to_string();
         let api_key = key.expose_secret().to_string();
-        let now = Self::now_unix();
+        let now = Self::now_rfc3339();
         let pool = self.get_pool();
 
         tokio::task::spawn_blocking(move || {
@@ -717,7 +717,7 @@ impl Storage for SqliteStorage {
         let quota_policy = quota_policy.map(String::from);
         let protocols = protocols.map(String::from);
         let force_protocol = force_protocol.map(String::from);
-        let now = Self::now_unix();
+        let now = Self::now_rfc3339();
         let pool = self.get_pool();
 
         tokio::task::spawn_blocking(move || {
@@ -813,7 +813,7 @@ impl Storage for SqliteStorage {
 
     async fn mark_channel_healthy(&self, id: &str) -> Result<(), Error> {
         let id = id.to_string();
-        let now = Self::now_unix();
+        let now = Self::now_rfc3339();
         let pool = self.get_pool();
 
         tokio::task::spawn_blocking(move || {
@@ -836,7 +836,7 @@ impl Storage for SqliteStorage {
 
     async fn record_channel_failure(&self, id: &str) -> Result<(), Error> {
         let id = id.to_string();
-        let now = Self::now_unix();
+        let now = Self::now_rfc3339();
         let pool = self.get_pool();
 
         tokio::task::spawn_blocking(move || {

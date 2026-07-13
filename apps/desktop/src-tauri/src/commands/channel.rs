@@ -5,7 +5,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use secrecy::SecretString;
+use secrecy::{ExposeSecret, SecretString};
 use tauri::State;
 
 use crate::{
@@ -56,12 +56,6 @@ fn channel_to_frontend_json(ch: &proxy_storage::Channel) -> serde_json::Value {
         // Inject `baseUrl` from the first protocol entry.
         let base_url = extract_base_url(&ch.protocols);
         map.insert("baseUrl".to_string(), serde_json::Value::String(base_url));
-        // Convert `createdAt` from i64 unix timestamp to RFC 3339 string.
-        if let Some(ts) = map.get("createdAt").and_then(serde_json::Value::as_i64) {
-            let rfc3339 = chrono::DateTime::from_timestamp(ts, 0)
-                .map_or_else(|| ts.to_string(), |dt| dt.to_rfc3339());
-            map.insert("createdAt".to_string(), serde_json::Value::String(rfc3339));
-        }
         // Convert protocol from snake_case to PascalCase.
         if let Some(proto) = map
             .get("protocol")
@@ -378,7 +372,7 @@ pub async fn create_channel(
     });
 
     let id = uuid::Uuid::now_v7();
-    let now_ts = chrono::Utc::now().timestamp();
+    let now_ts = chrono::Utc::now().to_rfc3339();
 
     let channel = proxy_storage::Channel {
         id: id.to_string(),
@@ -388,7 +382,7 @@ pub async fn create_channel(
         protocols: protocols_json,
         is_builtin: false,
         enabled: true,
-        created_at: now_ts,
+        created_at: now_ts.clone(),
         updated_at: now_ts,
         health_status: "Healthy".to_string(),
         cooldown_until: None,
@@ -521,7 +515,7 @@ pub async fn update_channel(
         updated.billing_type = bt.clone();
     }
     updated.protocols = updated_protocols;
-    updated.updated_at = chrono::Utc::now().timestamp();
+    updated.updated_at = chrono::Utc::now().to_rfc3339();
 
     state
         .storage
@@ -594,7 +588,7 @@ pub async fn reorder_channels(
         match state.storage.get_channel(cid).await {
             Ok(Some(mut channel)) => {
                 channel.priority = i as u32;
-                channel.updated_at = chrono::Utc::now().timestamp();
+                channel.updated_at = chrono::Utc::now().to_rfc3339();
                 if let Err(e) = state.storage.upsert_channel(&channel).await {
                     errors.push(format!("{cid}: {e}"));
                 }
@@ -986,65 +980,162 @@ pub async fn create_channel_model(
 
 // ── Connection Test ─────────────────────────────────────────────────
 
-/// Tests connectivity to a channel's upstream API via the embedded proxy server.
+/// Tests connectivity to a channel's upstream API by probing directly via
+/// [`Storage`] and an outbound HTTP request.
 ///
-/// Probes the channel by sending a minimal API request and interpreting the
-/// HTTP status and response body.
+/// Fetches the channel configuration from storage, selects the cheapest
+/// enabled model binding, builds a minimal API request, and interprets the
+/// upstream response.
 ///
 /// # Errors
 ///
-/// Returns an error string if the proxy server is unreachable or returns an
-/// invalid response.
+/// Returns an error string if the channel is not found, no models/protocols
+/// are configured, or the HTTP client cannot be built.
 #[tauri::command(rename_all = "camelCase")]
 pub async fn test_channel_connection(
     id: String,
     state: State<'_, AppState>,
 ) -> Result<ConnectionTestResult, String> {
-    let port = state.port;
-    let url = format!("http://127.0.0.1:{port}/admin/channels/{id}/probe");
-
-    let client = reqwest::Client::builder()
-        .connect_timeout(std::time::Duration::from_secs(5))
-        .read_timeout(std::time::Duration::from_secs(30))
-        .build()
-        .map_err(|e| format!("failed to build HTTP client: {e}"))?;
-
-    let resp = client
-        .post(&url)
-        .send()
+    let channel = state
+        .storage
+        .get_channel(&id)
         .await
-        .map_err(|e| format!("Proxy unreachable: {e}"))?;
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("channel not found: {id}"))?;
 
-    let status = resp.status();
-
-    let body_text = resp
-        .text()
-        .await
-        .map_err(|e| format!("invalid probe response: {e}"))?;
-
-    let body: serde_json::Value = serde_json::from_str(&body_text).map_err(|e| {
-        format!(
-            "invalid probe response (HTTP {status}): {e} — body: {}",
-            &body_text[..body_text.len().min(200)]
-        )
-    })?;
-
-    let result = body
-        .get("result")
+    // Parse protocols to extract base URL and the first protocol type.
+    let protocols: Vec<serde_json::Value> =
+        serde_json::from_str(&channel.protocols).unwrap_or_default();
+    let Some(first) = protocols.first() else {
+        return Ok(ConnectionTestResult {
+            success: false,
+            latency_ms: 0,
+            message: "No protocols configured for this channel".into(),
+        });
+    };
+    let base_url = first
+        .get("baseUrl")
         .and_then(serde_json::Value::as_str)
-        .unwrap_or("unknown");
-    let latency_ms = body
-        .get("latencyMs")
-        .and_then(serde_json::Value::as_u64)
-        .unwrap_or(0);
-    let http_status = body
-        .get("httpStatus")
-        .and_then(serde_json::Value::as_u64)
-        .unwrap_or(0);
-    let model = body
-        .get("model")
+        .unwrap_or("")
+        .trim_end_matches('/');
+    if base_url.is_empty() {
+        return Ok(ConnectionTestResult {
+            success: false,
+            latency_ms: 0,
+            message: "No base URL configured for this channel".into(),
+        });
+    }
+    let protocol_str = first
+        .get("protocol")
         .and_then(serde_json::Value::as_str)
         .unwrap_or("");
+
+    // Find the cheapest enabled model mapping.
+    let mappings = state
+        .storage
+        .list_mappings(&id)
+        .await
+        .map_err(|e| e.to_string())?;
+    let enabled_mappings: Vec<_> = mappings.iter().filter(|m| m.enabled).collect();
+    if enabled_mappings.is_empty() {
+        return Ok(ConnectionTestResult {
+            success: false,
+            latency_ms: 0,
+            message: "No models bound to this channel".into(),
+        });
+    }
+    let all_models = state
+        .storage
+        .list_models(None)
+        .await
+        .map_err(|e| e.to_string())?;
+    let cheapest = enabled_mappings
+        .iter()
+        .filter_map(|mapping| {
+            all_models
+                .iter()
+                .find(|m| m.client_name == mapping.client_name)
+                .map(|model| {
+                    (
+                        model.price_input + model.price_output,
+                        mapping.upstream_name.as_str(),
+                    )
+                })
+        })
+        .min_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+    let Some((_cost, upstream_name)) = cheapest else {
+        return Ok(ConnectionTestResult {
+            success: false,
+            latency_ms: 0,
+            message: "No models bound to this channel".into(),
+        });
+    };
+
+    // Build probe request URL and body based on protocol.
+    let (url, body) = match protocol_str {
+        "openai_chat" => (
+            format!("{base_url}/v1/chat/completions"),
+            serde_json::json!({"model": upstream_name, "max_tokens": 1, "messages": [{"role": "user", "content": "hi"}]}),
+        ),
+        "anthropic_messages" => (
+            format!("{base_url}/v1/messages"),
+            serde_json::json!({"model": upstream_name, "max_tokens": 1, "messages": [{"role": "user", "content": "hi"}]}),
+        ),
+        "openai_responses" => (
+            format!("{base_url}/v1/responses"),
+            serde_json::json!({"model": upstream_name, "input": "hi"}),
+        ),
+        _ => {
+            return Ok(ConnectionTestResult {
+                success: false,
+                latency_ms: 0,
+                message: format!(
+                    "Unsupported protocol: {protocol_str} (probe model: {upstream_name})"
+                ),
+            });
+        }
+    };
+
+    // Retrieve API key from the channel (loaded by get_channel from DB).
+    let api_key = channel.api_key.expose_secret().to_string();
+
+    let start = std::time::Instant::now();
+    let client = reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(5))
+        .read_timeout(std::time::Duration::from_secs(10))
+        .http1_only()
+        .build()
+        .map_err(|e| format!("failed to build probe client: {e}"))?;
+
+    let mut req = client
+        .post(&url)
+        .header("Content-Type", "application/json")
+        .body(body.to_string());
+
+    if !api_key.is_empty() {
+        if protocol_str == "anthropic_messages" {
+            req = req
+                .header("x-api-key", &api_key)
+                .header("anthropic-version", "2023-06-01");
+        } else {
+            req = req.header("Authorization", format!("Bearer {api_key}"));
+        }
+    }
+
+    let (result, http_status, latency_ms) = if let Ok(resp) = req.send().await {
+        let status = resp.status().as_u16();
+        let latency = start.elapsed().as_millis() as u64;
+        let probe_result = match status {
+            200..=299 => "healthy",
+            401 | 403 => "invalid_key",
+            429 => "rate_limited",
+            _ => "unknown",
+        };
+        (probe_result, status, latency)
+    } else {
+        let latency = start.elapsed().as_millis() as u64;
+        ("unreachable", 0, latency)
+    };
 
     let (success, message) = match result {
         "healthy" => (true, format!("Healthy — HTTP {http_status}")),
@@ -1057,16 +1148,10 @@ pub async fn test_channel_connection(
             format!("Invalid or expired API key — HTTP {http_status}"),
         ),
         "unreachable" => (false, "Upstream unreachable".into()),
-        "no_models" => (false, "No models bound to this channel".into()),
-        "no_protocols" => (false, "No protocols configured for this channel".into()),
         _ => (false, format!("Unexpected status — HTTP {http_status}")),
     };
 
-    let message = if model.is_empty() {
-        message
-    } else {
-        format!("{message} (probe model: {model})")
-    };
+    let message = format!("{message} (probe model: {upstream_name})");
 
     Ok(ConnectionTestResult {
         success,

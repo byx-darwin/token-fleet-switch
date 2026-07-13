@@ -7,61 +7,16 @@
     reason = "shared test helpers are not all used by every test binary"
 )]
 
-use std::sync::{Arc, atomic::AtomicBool};
-
-use arc_swap::ArcSwap;
 use axum::{Router, body::Body, http::Method};
-use dashmap::DashMap;
-use proxy_storage::{SeedManager, Storage, sqlite::SqliteStorage};
 use serde_json::Value;
-use tempfile::TempDir;
 use tower::ServiceExt;
 
-/// Builds an admin router backed by in-memory `SQLite` with seed data.
-///
-/// Uses a known admin key (`"test-admin-key"`) so tests can authenticate.
-///
-/// # Panics
-///
-/// Panics if `SQLite` initialization, migration, or seed fails.
-pub async fn build_admin_app() -> Router {
-    build_admin_app_with_key("test-admin-key").await
-}
-
-/// Builds an admin router backed by in-memory `SQLite` with seed data,
-/// using the specified admin key.
-///
-/// # Panics
-///
-/// Panics if `SQLite` initialization, migration, or seed fails.
-pub async fn build_admin_app_with_key(admin_key: &str) -> Router {
-    let storage = SqliteStorage::new_in_memory().expect("in-memory SQLite");
-    storage.migrate().await.expect("migrate");
-    storage.seed_init().await.expect("seed");
-    let seed: Arc<dyn SeedManager> = Arc::new(storage.clone());
-    let dir = TempDir::new().expect("tempdir");
-    let local_pool = Arc::new(
-        token_fleet_switch_storage::open_pool(dir.path().join("test.db")).expect("open local pool"),
-    );
-    token_fleet_switch_storage::run_migrations(&local_pool).expect("migrate local");
-    token_fleet_switch_desktop::admin::admin_routes(
-        Arc::new(storage) as Arc<dyn Storage>,
-        seed,
-        Some(admin_key.into()),
-        Arc::new(DashMap::new()),
-        Arc::new(DashMap::new()),
-        Arc::new(AtomicBool::new(true)),
-        Arc::new(ArcSwap::from_pointee(Vec::new())),
-        local_pool,
-    )
-}
-
-/// Builds an authenticated GET request with the default test admin key.
+/// Builds an authenticated GET request with the default test api key.
 pub fn authed_get(uri: &str) -> axum::http::Request<Body> {
     authed_request(Method::GET, uri, None)
 }
 
-/// Builds an authenticated request with the default test admin key.
+/// Builds an authenticated request with the default test api key.
 ///
 /// For `GET`/`DELETE`, pass `None` for body. For `PUT`/`POST`, pass
 /// `Some(value)`.
@@ -69,7 +24,7 @@ pub fn authed_request(method: Method, uri: &str, body: Option<Value>) -> axum::h
     let builder = axum::http::Request::builder()
         .method(method)
         .uri(uri)
-        .header("x-admin-key", "test-admin-key");
+        .header("x-api-key", "test-api-key");
     match body {
         Some(v) => builder
             .header("Content-Type", "application/json")

@@ -31,9 +31,6 @@
               frontend contract"
 )]
 
-pub mod admin;
-pub mod admin_auth;
-pub mod admin_client;
 pub mod app;
 pub mod commands;
 pub mod dtos;

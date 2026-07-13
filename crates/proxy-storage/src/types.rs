@@ -102,10 +102,10 @@ pub struct Channel {
     pub is_builtin: bool,
     /// Whether this channel is active.
     pub enabled: bool,
-    /// When the channel was first created (unix timestamp).
-    pub created_at: i64,
-    /// When the channel was last modified (unix timestamp).
-    pub updated_at: i64,
+    /// When the channel was first created (RFC 3339).
+    pub created_at: String,
+    /// When the channel was last modified (RFC 3339).
+    pub updated_at: String,
     /// Current health status: see [`ChannelHealthStatus`].
     pub health_status: String,
     /// If in cooldown, when it ends (RFC 3339).
@@ -609,14 +609,14 @@ mod tests {
 
     #[test]
     fn test_channel_force_protocol_none_by_default() {
-        let json = r#"{"id":"test","name":"Test","apiKeyRef":"sk-test","protocol":"openai_chat","protocols":"[]","isBuiltin":false,"enabled":true,"createdAt":0,"updatedAt":0,"healthStatus":"Healthy","consecutiveFailures":0,"billingType":"Metered","monthlyQuota":null,"quotaPolicy":"fallback","priority":1}"#;
+        let json = r#"{"id":"test","name":"Test","apiKeyRef":"sk-test","protocol":"openai_chat","protocols":"[]","isBuiltin":false,"enabled":true,"createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z","healthStatus":"Healthy","consecutiveFailures":0,"billingType":"Metered","monthlyQuota":null,"quotaPolicy":"fallback","priority":1}"#;
         let ch: Channel = serde_json::from_str(json).unwrap();
         assert_eq!(ch.force_protocol, None);
     }
 
     #[test]
     fn test_channel_force_protocol_some() {
-        let json = r#"{"id":"test","name":"Test","apiKeyRef":"sk-test","protocol":"anthropic_messages","protocols":"[]","isBuiltin":false,"enabled":true,"createdAt":0,"updatedAt":0,"healthStatus":"Healthy","consecutiveFailures":0,"billingType":"Metered","monthlyQuota":null,"quotaPolicy":"fallback","priority":1,"forceProtocol":"openai_chat"}"#;
+        let json = r#"{"id":"test","name":"Test","apiKeyRef":"sk-test","protocol":"anthropic_messages","protocols":"[]","isBuiltin":false,"enabled":true,"createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z","healthStatus":"Healthy","consecutiveFailures":0,"billingType":"Metered","monthlyQuota":null,"quotaPolicy":"fallback","priority":1,"forceProtocol":"openai_chat"}"#;
         let ch: Channel = serde_json::from_str(json).unwrap();
         assert_eq!(ch.force_protocol, Some("openai_chat".to_string()));
     }
@@ -624,7 +624,7 @@ mod tests {
     #[test]
     fn test_channel_no_base_url_field() {
         // base_url field should NOT exist in Channel anymore
-        let json = r#"{"id":"test","name":"Test","apiKeyRef":"sk-test","protocol":"openai_chat","protocols":"[]","isBuiltin":false,"enabled":true,"createdAt":0,"updatedAt":0,"healthStatus":"Healthy","consecutiveFailures":0,"billingType":"Metered","monthlyQuota":null,"quotaPolicy":"fallback","priority":1}"#;
+        let json = r#"{"id":"test","name":"Test","apiKeyRef":"sk-test","protocol":"openai_chat","protocols":"[]","isBuiltin":false,"enabled":true,"createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z","healthStatus":"Healthy","consecutiveFailures":0,"billingType":"Metered","monthlyQuota":null,"quotaPolicy":"fallback","priority":1}"#;
         let ch: Channel = serde_json::from_str(json).unwrap();
         // Channel deserialization should succeed without base_url
         assert_eq!(ch.id, "test");

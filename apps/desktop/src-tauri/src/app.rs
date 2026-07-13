@@ -84,8 +84,6 @@ pub fn run() {
                 eprintln!("[seed] FAILED: {e}");
             }
 
-            let local_pool = Arc::new(pool.clone());
-
             // Create unified storage from the same DB pool.
             let storage = Arc::new(SqliteStorage::from_pool(pool.clone()))
                 as Arc<dyn proxy_storage::Storage>;
@@ -95,21 +93,6 @@ pub fn run() {
                 .ok()
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(11837);
-            let admin_base_url = format!("http://127.0.0.1:{port}");
-            let admin_key = std::env::var("AGENT_PROXY_ADMIN_KEY")
-                .ok()
-                .filter(|k| !k.is_empty())
-                .unwrap_or_else(|| {
-                    // 未设置环境变量时生成随机 64 字符 hex key，
-                    // 与代理端 resolve_admin_key() 行为一致
-                    let mut key = String::with_capacity(64);
-                    for _ in 0..32 {
-                        use std::fmt::Write;
-                        write!(key, "{:02x}", rand::random::<u8>()).expect("write to String never fails");
-                    }
-                    key
-                });
-            let proxy_admin_key = admin_key.clone();
 
             let server_handle: Arc<Mutex<Option<crate::embedded_server::EmbeddedServer>>> =
                 Arc::new(Mutex::new(None));
@@ -132,8 +115,6 @@ pub fn run() {
                 proxy_key: String::new(),
             });
 
-            let admin_url_for_thread = admin_base_url.clone();
-            let local_pool_for_thread = local_pool.clone();
             let proxy_db_path = crate::proxy::resolve_proxy_db_path();
             std::thread::spawn(move || {
                 let rt = tokio::runtime::Builder::new_current_thread()
@@ -145,11 +126,11 @@ pub fn run() {
                     let listen_port = port;
                     eprintln!("[embedded-server] auto-starting...");
                     let embedded =
-                        match crate::embedded_server::start_embedded_server(&db_path, listen_port, proxy_admin_key.clone(), local_pool_for_thread)
+                        match crate::embedded_server::start_embedded_server(&db_path, listen_port)
                             .await
                         {
                             Ok(embedded) => {
-                                eprintln!("[embedded-server] spawned, waiting for healthy...");
+                                eprintln!("[embedded-server] started");
                                 embedded
                             }
                             Err(e) => {
@@ -157,32 +138,11 @@ pub fn run() {
                                 return;
                             }
                         };
-                    // Store the admin key and proxy key in AppState so the
-                    // frontend can see them via get_proxy_status.
-                    let admin_key = embedded.admin_key.clone();
                     let proxy_key = embedded.proxy_key.clone();
+                    eprintln!("[embedded-server] proxy key: {proxy_key}");
                     *server_handle_for_thread.lock().unwrap() = Some(embedded);
-                    let http = reqwest::Client::new();
-                    let health_url = format!("{admin_url_for_thread}/admin/health");
-                    for i in 0..15 {
-                        match http
-                            .get(&health_url)
-                            .header("x-admin-key", &admin_key)
-                            .timeout(std::time::Duration::from_secs(2))
-                            .send()
-                            .await
-                        {
-                            Ok(r) if r.status().is_success() => {
-                                eprintln!("[embedded-server] healthy after {i}s");
-                                eprintln!("[embedded-server] proxy key: {proxy_key}");
-                                // Keep the runtime alive so the axum server
-                                // continues to run. This future never completes.
-                                std::future::pending::<()>().await;
-                            }
-                            _ => std::thread::sleep(std::time::Duration::from_secs(1)),
-                        }
-                    }
-                    eprintln!("[embedded-server] did not become healthy within 15s");
+                    // Keep the runtime alive so the axum server continues to run.
+                    std::future::pending::<()>().await;
                 });
             });
 
