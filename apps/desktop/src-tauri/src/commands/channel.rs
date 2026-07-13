@@ -25,26 +25,6 @@ fn extract_base_url(protocols_json: &str) -> String {
         .to_string()
 }
 
-/// Convert `snake_case` protocol identifier to `PascalCase` for the frontend.
-fn protocol_snake_to_pascal(s: &str) -> &str {
-    match s {
-        "anthropic_messages" => "AnthropicMessages",
-        "openai_chat" => "OpenaiChat",
-        "openai_responses" => "OpenaiResponses",
-        _ => s,
-    }
-}
-
-/// Convert `PascalCase` protocol identifier to `snake_case` for storage.
-fn protocol_pascal_to_snake(s: &str) -> &str {
-    match s {
-        "AnthropicMessages" => "anthropic_messages",
-        "OpenaiChat" => "openai_chat",
-        "OpenaiResponses" => "openai_responses",
-        _ => s,
-    }
-}
-
 /// Build a frontend-compatible JSON value from a proxy-storage `Channel`.
 fn channel_to_frontend_json(ch: &proxy_storage::Channel) -> serde_json::Value {
     let mut json = serde_json::to_value(ch).unwrap_or_default();
@@ -64,7 +44,7 @@ fn channel_to_frontend_json(ch: &proxy_storage::Channel) -> serde_json::Value {
         {
             map.insert(
                 "protocol".to_string(),
-                serde_json::Value::String(protocol_snake_to_pascal(&proto).to_string()),
+                serde_json::Value::String(crate::helpers::protocol_snake_to_pascal(&proto)),
             );
         }
         // Convert quotaPolicy from storage format to frontend format.
@@ -343,7 +323,7 @@ pub async fn create_channel(
     }
 
     // Normalize protocol to snake_case for storage.
-    let protocol_key = protocol_pascal_to_snake(&protocol);
+    let protocol_key = crate::helpers::protocol_pascal_to_snake(&protocol);
 
     // Validate billing_type.
     if !matches!(billing_type.as_str(), "Metered" | "FlatFee") {
@@ -365,7 +345,7 @@ pub async fn create_channel(
     // Build protocols JSON if not explicitly provided.
     let protocols_json = protocols.unwrap_or_else(|| {
         serde_json::to_string(&[serde_json::json!({
-            "protocol": protocol_key,
+            "protocol": protocol_key.as_str(),
             "baseUrl": trimmed_base_url,
         })])
         .unwrap_or_else(|_| "[]".to_string())
@@ -378,7 +358,7 @@ pub async fn create_channel(
         id: id.to_string(),
         name: trimmed_name,
         api_key: SecretString::new(String::new().into_boxed_str()),
-        protocol: protocol_key.to_string(),
+        protocol: protocol_key,
         protocols: protocols_json,
         is_builtin: false,
         enabled: true,
@@ -477,16 +457,22 @@ pub async fn update_channel(
     let updated_protocols = if let Some(ref new_protocols) = protocols {
         new_protocols.clone()
     } else if let Some(ref new_base_url) = base_url {
-        // Update the first protocol entry's baseUrl.
+        // Update the first protocol entry's baseUrl.  When the protocols array
+        // is empty, create a default entry so the base_url change is not lost.
         let mut entries: Vec<serde_json::Value> =
             serde_json::from_str(&existing.protocols).unwrap_or_default();
-        if let Some(first) = entries.first_mut()
-            && let serde_json::Value::Object(map) = first
-        {
-            map.insert(
-                "baseUrl".to_string(),
-                serde_json::Value::String(new_base_url.clone()),
-            );
+        if let Some(first) = entries.first_mut() {
+            if let serde_json::Value::Object(map) = first {
+                map.insert(
+                    "baseUrl".to_string(),
+                    serde_json::Value::String(new_base_url.clone()),
+                );
+            }
+        } else {
+            entries.push(serde_json::json!({
+                "protocol": "AnthropicMessages",
+                "baseUrl": new_base_url,
+            }));
         }
         serde_json::to_string(&entries).unwrap_or_else(|_| existing.protocols.clone())
     } else {
@@ -603,22 +589,22 @@ pub async fn reorder_channels(
     channel_ids: Vec<String>,
     state: State<'_, AppState>,
 ) -> Result<bool, String> {
-    let mut errors: Vec<String> = Vec::new();
     for (i, cid) in channel_ids.iter().enumerate() {
-        match state.storage.get_channel(cid).await {
-            Ok(Some(mut channel)) => {
-                channel.priority = i as u32;
-                channel.updated_at = chrono::Utc::now().to_rfc3339();
-                if let Err(e) = state.storage.upsert_channel(&channel).await {
-                    errors.push(format!("{cid}: {e}"));
-                }
-            }
-            Ok(None) => errors.push(format!("{cid}: not found")),
-            Err(e) => errors.push(format!("{cid}: {e}")),
-        }
-    }
-    if !errors.is_empty() {
-        return Err(format!("reorder partial failure: {}", errors.join("; ")));
+        let Some(mut channel) = state
+            .storage
+            .get_channel(cid)
+            .await
+            .map_err(|e| format!("{cid}: {e}"))?
+        else {
+            return Err(format!("channel not found: {cid}"));
+        };
+        channel.priority = i as u32;
+        channel.updated_at = chrono::Utc::now().to_rfc3339();
+        state
+            .storage
+            .upsert_channel(&channel)
+            .await
+            .map_err(|e| format!("{cid}: {e}"))?;
     }
 
     // Hot-reload the channel list.
@@ -830,31 +816,17 @@ pub async fn update_channel_model(
         .await
         .map_err(|e| format!("reload: {e}"))?;
 
-    // Resolve the updated binding to return frontend-compatible JSON.
-    let (mappings, models) = tokio::join!(
-        state.storage.list_all_mappings(),
-        state.storage.list_models(None),
-    );
-    let mappings = mappings.map_err(|e| e.to_string())?;
-    let models = models.map_err(|e| e.to_string())?;
-
-    let mappings_json: Vec<serde_json::Value> = mappings
-        .iter()
-        .filter_map(|m| serde_json::to_value(m).ok())
-        .collect();
-    let models_json: Vec<serde_json::Value> = models
-        .iter()
-        .filter_map(|m| serde_json::to_value(m).ok())
-        .collect();
-
-    let bindings = resolve_channel_model_bindings(&mappings_json, &models_json, Some(&channel_id));
-    let binding = bindings
-        .iter()
-        .find(|b| b.model_id == model_id)
-        .map_or_else(
-            || serde_json::json!({"status": "ok"}),
-            |b| serde_json::to_value(b).unwrap_or_default(),
-        );
+    // Construct the response from data already in scope — no need to re-fetch
+    // all mappings just for serialization.
+    let binding = serde_json::json!({
+        "channelId": channel_id,
+        "modelId": model_id,
+        "upstreamName": updated.upstream_name,
+        "protocols": updated.protocols,
+        "priceInput": model.price_input,
+        "priceOutput": model.price_output,
+        "currency": model.currency,
+    });
     Ok(binding)
 }
 
@@ -969,32 +941,17 @@ pub async fn create_channel_model(
         .await
         .map_err(|e| format!("reload: {e}"))?;
 
-    // Resolve the created binding to return frontend-compatible JSON.
-    let (mappings, models) = tokio::join!(
-        state.storage.list_all_mappings(),
-        state.storage.list_models(None),
-    );
-    let mappings = mappings.map_err(|e| e.to_string())?;
-    let models = models.map_err(|e| e.to_string())?;
-
-    let mappings_json: Vec<serde_json::Value> = mappings
-        .iter()
-        .filter_map(|m| serde_json::to_value(m).ok())
-        .collect();
-    let models_json: Vec<serde_json::Value> = models
-        .iter()
-        .filter_map(|m| serde_json::to_value(m).ok())
-        .collect();
-
-    let bindings =
-        resolve_channel_model_bindings(&mappings_json, &models_json, Some(&mapping.channel_id));
-    let binding = bindings
-        .iter()
-        .find(|b| b.model_id == model_id)
-        .map_or_else(
-            || serde_json::json!({"status": "ok"}),
-            |b| serde_json::to_value(b).unwrap_or_default(),
-        );
+    // Construct the response from data already in scope — no need to re-fetch
+    // all mappings just for serialization.
+    let binding = serde_json::json!({
+        "channelId": mapping.channel_id,
+        "modelId": model_id,
+        "upstreamName": mapping.upstream_name,
+        "protocols": mapping.protocols,
+        "priceInput": model.price_input,
+        "priceOutput": model.price_output,
+        "currency": model.currency,
+    });
     Ok(binding)
 }
 

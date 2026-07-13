@@ -13,9 +13,31 @@ use tauri::State;
 use crate::{dtos::ModelCostRecord, helpers::extract_model_from_key, state::AppState};
 
 /// Build a [`TimeRange`] from a project name and day count.
-fn make_time_range(project: &str, days: u32) -> TimeRange {
-    let end = Utc::now().timestamp();
-    let start = end - i64::from(days) * 86_400;
+///
+/// When `tz_offset_minutes` is provided, the start of the range is anchored to
+/// local-time calendar midnight, avoiding the distortion that a pure UTC
+/// rolling window causes for non-UTC users.  The offset is clamped to
+/// `[-720, 840]` (UTC-12 to UTC+14).
+fn make_time_range(project: &str, days: u32, tz_offset_minutes: Option<i32>) -> TimeRange {
+    let now = chrono::Utc::now();
+    let (start, end) = if let Some(offset) = tz_offset_minutes {
+        let offset_clamped = offset.clamp(-720, 840);
+        let local = now + chrono::Duration::minutes(i64::from(offset_clamped));
+        let local_midnight = local
+            .date_naive()
+            .and_hms_opt(0, 0, 0)
+            .unwrap()
+            .and_local_timezone(chrono::Utc)
+            .single()
+            .unwrap_or(now);
+        let start_utc = local_midnight
+            - chrono::Duration::minutes(i64::from(offset_clamped))
+            - chrono::Duration::days(i64::from(days) - 1);
+        (start_utc.timestamp(), now.timestamp())
+    } else {
+        let start = now.timestamp() - i64::from(days) * 86_400;
+        (start, now.timestamp())
+    };
     TimeRange {
         start,
         end,
@@ -60,7 +82,7 @@ pub async fn get_project_report(
     state: State<'_, AppState>,
 ) -> Result<ProjectReport, String> {
     let days = days.unwrap_or(30);
-    let range = make_time_range(&project, days);
+    let range = make_time_range(&project, days, None);
 
     let aggregates = state
         .storage
@@ -102,7 +124,7 @@ pub async fn get_project_report(
     };
 
     // Fetch trend data using Daily grouping.
-    let trend_range = make_time_range(&project, days);
+    let trend_range = make_time_range(&project, days, None);
     let trend_aggregates = state
         .storage
         .aggregate_costs(CostGroupBy::Daily, trend_range)
@@ -149,7 +171,7 @@ pub async fn get_compression_savings(
     state: State<'_, AppState>,
 ) -> Result<desktop_core::CompressionSavings, String> {
     let days = days.unwrap_or(30);
-    let range = make_time_range(&project, days);
+    let range = make_time_range(&project, days, None);
 
     let filter = CostFilter {
         project_path: if project.is_empty() {
@@ -221,7 +243,7 @@ pub async fn get_model_cost_records(
     state: State<'_, AppState>,
 ) -> Result<Vec<ModelCostRecord>, String> {
     let days = days.unwrap_or(30);
-    let range = make_time_range(&project, days);
+    let range = make_time_range(&project, days, None);
 
     let filter = CostFilter {
         project_path: if project.is_empty() {
@@ -279,7 +301,7 @@ pub async fn get_cost_trend(
 ) -> Result<Vec<TrendPoint>, String> {
     let days = days.unwrap_or(30);
     let gb = group_by.unwrap_or_else(|| "hourly".to_string());
-    let range = make_time_range(&project, days);
+    let range = make_time_range(&project, days, None);
 
     let cost_group_by = match gb.as_str() {
         "daily" => CostGroupBy::Daily,

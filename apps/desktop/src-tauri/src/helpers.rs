@@ -65,6 +65,17 @@ pub fn protocol_pascal_to_snake(protocol: &str) -> String {
     }
 }
 
+/// Maps a `snake_case` protocol identifier to `PascalCase` for the frontend.
+#[must_use]
+pub fn protocol_snake_to_pascal(protocol: &str) -> String {
+    match protocol {
+        "anthropic_messages" => "AnthropicMessages".to_string(),
+        "openai_chat" => "OpenaiChat".to_string(),
+        "openai_responses" => "OpenaiResponses".to_string(),
+        other => other.to_string(),
+    }
+}
+
 /// Builds a settings-table key for agent config storage.
 #[must_use]
 pub fn agent_config_key(agent_type: &str, mode: &str, field: &str) -> String {
