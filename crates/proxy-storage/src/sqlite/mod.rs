@@ -10,7 +10,7 @@ use r2d2::Pool;
 use r2d2_sqlite::SqliteConnectionManager;
 use rusqlite::{OptionalExtension, params};
 use secrecy::{ExposeSecret, SecretString};
-use tracing::{debug, warn};
+use tracing::debug;
 
 use crate::{
     AvailableChannelInfo, AvailableModelInfo, Channel, ChannelHealthStatus, CostAggregate,
@@ -77,6 +77,14 @@ impl SqliteStorage {
         debug!("SQLite in-memory database opened");
         Ok(Self { pool })
     }
+
+    /// Wraps an existing `r2d2` pool. The caller is responsible for
+    /// opening the file, setting pragmas, and running migrations.
+    #[must_use]
+    pub fn from_pool(pool: Pool<SqliteConnectionManager>) -> Self {
+        debug!("SQLite storage wrapping existing pool");
+        Self { pool }
+    }
 }
 
 impl SqliteStorage {
@@ -140,18 +148,7 @@ impl Storage for SqliteStorage {
                     Ok(Provider {
                         id: row.get(0)?,
                         name: row.get(1)?,
-                        created_at: row.get::<_, i64>(2).map_or_else(
-                            |_| String::new(),
-                            |ts| {
-                                chrono::DateTime::from_timestamp(ts, 0).map_or_else(
-                                    || {
-                                        warn!(timestamp = ts, "invalid created_at timestamp");
-                                        String::new()
-                                    },
-                                    |dt| dt.to_rfc3339(),
-                                )
-                            },
-                        ),
+                        created_at: row.get::<_, String>(2).unwrap_or_default(),
                     })
                 })
                 .map_err(|e| Error::Backend(e.to_string()))?;
@@ -178,18 +175,7 @@ impl Storage for SqliteStorage {
                     Ok(Provider {
                         id: row.get(0)?,
                         name: row.get(1)?,
-                        created_at: row.get::<_, i64>(2).map_or_else(
-                            |_| String::new(),
-                            |ts| {
-                                chrono::DateTime::from_timestamp(ts, 0).map_or_else(
-                                    || {
-                                        warn!(timestamp = ts, "invalid created_at timestamp");
-                                        String::new()
-                                    },
-                                    |dt| dt.to_rfc3339(),
-                                )
-                            },
-                        ),
+                        created_at: row.get::<_, String>(2).unwrap_or_default(),
                     })
                 })
                 .map_err(|e| Error::Backend(e.to_string()))?;
@@ -243,18 +229,7 @@ impl Storage for SqliteStorage {
                         price_output: row.get(4)?,
                         currency: row.get(5)?,
                         context_window: row.get(6)?,
-                        created_at: row
-                            .get::<_, i64>(7)
-                            .map(|ts| {
-                                chrono::DateTime::from_timestamp(ts, 0).map_or_else(
-                                    || {
-                                        warn!(timestamp = ts, "invalid created_at timestamp");
-                                        String::new()
-                                    },
-                                    |dt| dt.to_rfc3339(),
-                                )
-                            })
-                            .unwrap_or_default(),
+                        created_at: row.get::<_, String>(7).unwrap_or_default(),
                         channel_count: row.get(8)?,
                     })
                 })
@@ -292,18 +267,7 @@ impl Storage for SqliteStorage {
                         price_output: row.get(4)?,
                         currency: row.get(5)?,
                         context_window: row.get(6)?,
-                        created_at: row
-                            .get::<_, i64>(7)
-                            .map(|ts| {
-                                chrono::DateTime::from_timestamp(ts, 0).map_or_else(
-                                    || {
-                                        warn!(timestamp = ts, "invalid created_at timestamp");
-                                        String::new()
-                                    },
-                                    |dt| dt.to_rfc3339(),
-                                )
-                            })
-                            .unwrap_or_default(),
+                        created_at: row.get::<_, String>(7).unwrap_or_default(),
                         channel_count: row.get(8)?,
                     })
                 })
@@ -313,6 +277,243 @@ impl Storage for SqliteStorage {
                 Some(Err(e)) => Err(Error::Backend(e.to_string())),
                 None => Ok(None),
             }
+        })
+        .await
+        .map_err(|e| Error::Backend(format!("join error: {e}")))?
+    }
+
+    // ── Provider Write ──────────────────────────────────────────────────
+
+    async fn create_provider(&self, name: &str) -> Result<Provider, Error> {
+        let id = uuid::Uuid::now_v7().to_string();
+        let created_at = chrono::Utc::now().to_rfc3339();
+        let name = name.trim().to_string();
+        if name.is_empty() {
+            return Err(Error::InvalidInput(
+                "provider name must not be empty".into(),
+            ));
+        }
+        let pool = self.get_pool();
+        let id_clone = id.clone();
+        let name_clone = name.clone();
+        let created_at_clone = created_at.clone();
+        tokio::task::spawn_blocking(move || {
+            let conn = pool.get().map_err(|e| Error::Connection(e.to_string()))?;
+            conn.execute(
+                "INSERT INTO providers (id, name, created_at) VALUES (?1, ?2, ?3)",
+                params![id_clone, name_clone, created_at_clone],
+            )
+            .map_err(|e| Error::Backend(e.to_string()))?;
+            Ok(())
+        })
+        .await
+        .map_err(|e| Error::Backend(format!("join error: {e}")))??;
+        Ok(Provider {
+            id,
+            name,
+            created_at,
+        })
+    }
+
+    async fn update_provider(&self, id: &str, name: &str) -> Result<Provider, Error> {
+        let name = name.trim().to_string();
+        if name.is_empty() {
+            return Err(Error::InvalidInput(
+                "provider name must not be empty".into(),
+            ));
+        }
+        let pool = self.get_pool();
+        let id_owned = id.to_string();
+        let name_clone = name.clone();
+        tokio::task::spawn_blocking(move || {
+            let conn = pool.get().map_err(|e| Error::Connection(e.to_string()))?;
+            let affected = conn
+                .execute(
+                    "UPDATE providers SET name=?1 WHERE id=?2",
+                    params![name_clone, id_owned],
+                )
+                .map_err(|e| Error::Backend(e.to_string()))?;
+            if affected == 0 {
+                return Err(Error::NotFound(format!("provider not found: {id_owned}")));
+            }
+            Ok(())
+        })
+        .await
+        .map_err(|e| Error::Backend(format!("join error: {e}")))??;
+        self.get_provider(id)
+            .await?
+            .ok_or_else(|| Error::NotFound(format!("provider not found: {id}")))
+    }
+
+    async fn delete_provider(&self, id: &str) -> Result<(), Error> {
+        let pool = self.get_pool();
+        let id_owned = id.to_string();
+        tokio::task::spawn_blocking(move || {
+            let conn = pool.get().map_err(|e| Error::Connection(e.to_string()))?;
+            conn.execute("DELETE FROM providers WHERE id=?1", params![id_owned])
+                .map_err(|e| Error::Backend(e.to_string()))?;
+            Ok(())
+        })
+        .await
+        .map_err(|e| Error::Backend(format!("join error: {e}")))?
+    }
+
+    // ── Model Write ─────────────────────────────────────────────────────
+
+    async fn create_model(&self, provider_id: &str, client_name: &str) -> Result<Model, Error> {
+        let id = uuid::Uuid::now_v7().to_string();
+        let created_at = chrono::Utc::now().to_rfc3339();
+        let client_name = client_name.trim().to_string();
+        if client_name.is_empty() {
+            return Err(Error::InvalidInput("client_name must not be empty".into()));
+        }
+        let pool = self.get_pool();
+        let id_clone = id.clone();
+        let provider_id_owned = provider_id.to_string();
+        let client_name_clone = client_name.clone();
+        let created_at_clone = created_at.clone();
+        tokio::task::spawn_blocking(move || {
+            let conn = pool.get().map_err(|e| Error::Connection(e.to_string()))?;
+            conn.execute(
+                "INSERT INTO models (id, provider_id, client_name, created_at) VALUES (?1, ?2, \
+                 ?3, ?4)",
+                params![
+                    id_clone,
+                    provider_id_owned,
+                    client_name_clone,
+                    created_at_clone
+                ],
+            )
+            .map_err(|e| Error::Backend(e.to_string()))?;
+            Ok(())
+        })
+        .await
+        .map_err(|e| Error::Backend(format!("join error: {e}")))??;
+        Ok(Model {
+            id,
+            provider_id: provider_id.to_string(),
+            client_name,
+            price_input: 0.0,
+            price_output: 0.0,
+            currency: "USD".into(),
+            context_window: 0,
+            created_at,
+            channel_count: 0,
+        })
+    }
+
+    #[allow(clippy::too_many_arguments, reason = "model has many optional fields")]
+    async fn update_model(
+        &self,
+        id: &str,
+        client_name: Option<&str>,
+        price_input: Option<f64>,
+        price_output: Option<f64>,
+        currency: Option<&str>,
+        context_window: Option<u64>,
+    ) -> Result<Model, Error> {
+        if client_name.is_none()
+            && price_input.is_none()
+            && price_output.is_none()
+            && currency.is_none()
+            && context_window.is_none()
+        {
+            return self
+                .get_model(id)
+                .await?
+                .ok_or_else(|| Error::NotFound(format!("model not found: {id}")));
+        }
+
+        let id_owned = id.to_string();
+        let client_name = client_name.map(String::from);
+        let currency = currency.map(String::from);
+        let pool = self.get_pool();
+
+        tokio::task::spawn_blocking(move || {
+            let conn = pool.get().map_err(|e| Error::Connection(e.to_string()))?;
+
+            let mut sets: Vec<String> = Vec::new();
+            let mut param_values: Vec<Box<dyn rusqlite::types::ToSql>> = Vec::new();
+
+            if let Some(ref v) = client_name {
+                sets.push(format!("client_name = ?{}", param_values.len() + 1));
+                param_values.push(Box::new(v.clone()));
+            }
+            if let Some(v) = price_input {
+                sets.push(format!("price_input = ?{}", param_values.len() + 1));
+                param_values.push(Box::new(v));
+            }
+            if let Some(v) = price_output {
+                sets.push(format!("price_output = ?{}", param_values.len() + 1));
+                param_values.push(Box::new(v));
+            }
+            if let Some(ref v) = currency {
+                sets.push(format!("currency = ?{}", param_values.len() + 1));
+                param_values.push(Box::new(v.clone()));
+            }
+            if let Some(v) = context_window {
+                sets.push(format!("context_window = ?{}", param_values.len() + 1));
+                #[allow(
+                    clippy::cast_possible_wrap,
+                    reason = "context_window won't exceed i64::MAX in practice"
+                )]
+                param_values.push(Box::new(v as i64));
+            }
+
+            let id_param_idx = param_values.len() + 1;
+            param_values.push(Box::new(id_owned.clone()));
+
+            let sql = format!(
+                "UPDATE models SET {} WHERE id = ?{id_param_idx}",
+                sets.join(", "),
+            );
+
+            let params_refs: Vec<&dyn rusqlite::types::ToSql> =
+                param_values.iter().map(AsRef::as_ref).collect();
+
+            let affected = conn
+                .execute(&sql, params_refs.as_slice())
+                .map_err(|e| Error::Backend(e.to_string()))?;
+            if affected == 0 {
+                return Err(Error::NotFound(format!("model not found: {id_owned}")));
+            }
+
+            // Fetch and return updated model
+            let mut stmt = conn
+                .prepare(
+                    "SELECT m.id, m.provider_id, m.client_name, m.price_input, m.price_output, \
+                     m.currency, m.context_window, m.created_at, COALESCE((SELECT COUNT(*) FROM \
+                     model_mappings WHERE client_name = m.client_name), 0) as channel_count FROM \
+                     models m WHERE m.id = ?1",
+                )
+                .map_err(|e| Error::Backend(e.to_string()))?;
+            stmt.query_row(params![id_owned], |row| {
+                Ok(Model {
+                    id: row.get(0)?,
+                    provider_id: row.get(1)?,
+                    client_name: row.get(2)?,
+                    price_input: row.get(3)?,
+                    price_output: row.get(4)?,
+                    currency: row.get(5)?,
+                    context_window: row.get(6)?,
+                    created_at: row.get(7)?,
+                    channel_count: row.get(8)?,
+                })
+            })
+            .map_err(|e| Error::Backend(e.to_string()))
+        })
+        .await
+        .map_err(|e| Error::Backend(format!("join error: {e}")))?
+    }
+
+    async fn delete_model(&self, id: &str) -> Result<(), Error> {
+        let pool = self.get_pool();
+        let id_owned = id.to_string();
+        tokio::task::spawn_blocking(move || {
+            let conn = pool.get().map_err(|e| Error::Connection(e.to_string()))?;
+            conn.execute("DELETE FROM models WHERE id=?1", params![id_owned])
+                .map_err(|e| Error::Backend(e.to_string()))?;
+            Ok(())
         })
         .await
         .map_err(|e| Error::Backend(format!("join error: {e}")))?
