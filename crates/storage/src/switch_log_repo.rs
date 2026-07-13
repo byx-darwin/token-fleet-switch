@@ -167,7 +167,8 @@ mod tests {
     fn setup() -> (Arc<Pool<SqliteConnectionManager>>, TempDir) {
         let dir = TempDir::new().unwrap();
         let p = Arc::new(crate::open_pool(dir.path().join("t.db")).unwrap());
-        crate::run_migrations(&p).unwrap();
+        let conn = p.get().unwrap();
+        proxy_storage::sqlite::migrations::run_migrations(&conn).unwrap();
         (p, dir)
     }
 

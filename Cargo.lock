@@ -5144,6 +5144,7 @@ dependencies = [
  "async-trait",
  "chrono",
  "desktop-core",
+ "proxy-storage",
  "r2d2",
  "r2d2_sqlite",
  "rusqlite",
