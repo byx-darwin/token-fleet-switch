@@ -11,6 +11,7 @@ use r2d2::Pool;
 use r2d2_sqlite::SqliteConnectionManager;
 
 /// Shared application state managed by Tauri.
+#[derive(Debug)]
 pub struct AppState {
     /// SQLite connection pool.
     pub db: Arc<Pool<SqliteConnectionManager>>,
