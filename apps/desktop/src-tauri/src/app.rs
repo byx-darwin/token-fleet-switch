@@ -9,7 +9,7 @@ use desktop_core::{
     AgentType,
     session_scanner::{AgentRoot, SessionScanner},
 };
-use proxy_storage::sqlite::SqliteStorage;
+use proxy_storage::{SeedManager, Storage, sqlite::SqliteStorage};
 use tauri::{Emitter, Manager};
 
 use crate::{commands, state::AppState};
@@ -78,10 +78,27 @@ pub fn run() {
             let pool = token_fleet_switch_storage::open_pool(db_dir.join("token-fleet-switch.db"))
                 .unwrap_or_else(|_| token_fleet_switch_storage::open_pool(":memory:").unwrap());
             if let Err(e) = token_fleet_switch_storage::run_migrations(&pool) {
-                eprintln!("[migrations] FAILED: {e}");
+                tracing::error!(error = %e, "[migrations] FAILED");
             }
             if let Err(e) = token_fleet_switch_storage::run_seed(&pool) {
-                eprintln!("[seed] FAILED: {e}");
+                tracing::error!(error = %e, "[seed] FAILED");
+            }
+
+            // Run proxy migrations on the unified DB (creates providers/models/channels etc.)
+            {
+                let proxy_storage_for_migration = SqliteStorage::from_pool(pool.clone());
+                let rt_migrate = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .expect("tokio runtime for proxy migration");
+                rt_migrate.block_on(async {
+                    if let Err(e) = proxy_storage_for_migration.migrate().await {
+                        tracing::error!(error = %e, "[proxy-migrations] FAILED");
+                    }
+                    if let Err(e) = proxy_storage_for_migration.seed_init().await {
+                        tracing::error!(error = %e, "[proxy-seed] FAILED");
+                    }
+                });
             }
 
             // Create unified storage from the same DB pool.
@@ -115,7 +132,8 @@ pub fn run() {
                 proxy_key: String::new(),
             });
 
-            let proxy_db_path = crate::proxy::resolve_proxy_db_path();
+            // Use the same unified DB for the proxy server
+            let proxy_db_path = db_dir.join("token-fleet-switch.db");
             std::thread::spawn(move || {
                 let rt = tokio::runtime::Builder::new_current_thread()
                     .enable_all()
@@ -124,22 +142,27 @@ pub fn run() {
                 rt.block_on(async {
                     let db_path = proxy_db_path;
                     let listen_port = port;
-                    eprintln!("[embedded-server] auto-starting...");
+                    tracing::info!("[embedded-server] auto-starting...");
                     let embedded =
                         match crate::embedded_server::start_embedded_server(&db_path, listen_port)
                             .await
                         {
-                            Ok(embedded) => {
-                                eprintln!("[embedded-server] started");
-                                embedded
-                            }
+                            Ok(embedded) => embedded,
                             Err(e) => {
-                                eprintln!("[embedded-server] auto-start failed: {e}");
+                                tracing::error!(error = %e, "[embedded-server] auto-start failed");
                                 return;
                             }
                         };
-                    let proxy_key = embedded.proxy_key.clone();
-                    eprintln!("[embedded-server] proxy key: {proxy_key}");
+                    tracing::info!("[embedded-server] started with proxy key configured");
+
+                    // Quick health check: after a short delay, verify the server handle is alive.
+                    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                    if embedded.handle.is_finished() {
+                        tracing::error!("[embedded-server] FAILED to start — handle finished immediately");
+                        return;
+                    }
+                    tracing::info!("[embedded-server] started successfully");
+
                     *server_handle_for_thread.lock().unwrap() = Some(embedded);
                     // Keep the runtime alive so the axum server continues to run.
                     std::future::pending::<()>().await;

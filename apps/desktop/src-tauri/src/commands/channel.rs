@@ -416,6 +416,14 @@ pub async fn create_channel(
                 "failed to set API key for new channel"
             );
         }
+        // New channel with a fresh API key should always be marked healthy.
+        if let Err(e) = state.storage.mark_channel_healthy(&id.to_string()).await {
+            tracing::warn!(
+                error = %e,
+                channel_id = %id,
+                "failed to mark new channel healthy"
+            );
+        }
     }
 
     // Fetch the persisted channel so the response reflects stored state.
@@ -512,6 +520,9 @@ pub async fn update_channel(
         updated.quota_policy = qp.clone();
     }
     if let Some(ref bt) = billing_type {
+        if !matches!(bt.as_str(), "Metered" | "FlatFee") {
+            return Err(format!("invalid billingType: {bt}"));
+        }
         updated.billing_type = bt.clone();
     }
     updated.protocols = updated_protocols;
@@ -533,6 +544,15 @@ pub async fn update_channel(
             .set_channel_api_key(&id, &secret)
             .await
             .map_err(|e| format!("api key save failed: {e}"))?;
+        // Reset cooldown/health when API key is updated — the old key may have
+        // caused the channel to be marked unhealthy.
+        if let Err(e) = state.storage.mark_channel_healthy(&id).await {
+            tracing::warn!(
+                error = %e,
+                channel_id = %id,
+                "failed to mark channel healthy after API key update"
+            );
+        }
     }
 
     // Hot-reload the channel list.

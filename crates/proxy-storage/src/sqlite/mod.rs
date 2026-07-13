@@ -350,8 +350,12 @@ impl Storage for SqliteStorage {
         let id_owned = id.to_string();
         tokio::task::spawn_blocking(move || {
             let conn = pool.get().map_err(|e| Error::Connection(e.to_string()))?;
-            conn.execute("DELETE FROM providers WHERE id=?1", params![id_owned])
+            let affected = conn
+                .execute("DELETE FROM providers WHERE id=?1", params![id_owned])
                 .map_err(|e| Error::Backend(e.to_string()))?;
+            if affected == 0 {
+                return Err(Error::NotFound(format!("provider not found: {id_owned}")));
+            }
             Ok(())
         })
         .await
@@ -511,8 +515,12 @@ impl Storage for SqliteStorage {
         let id_owned = id.to_string();
         tokio::task::spawn_blocking(move || {
             let conn = pool.get().map_err(|e| Error::Connection(e.to_string()))?;
-            conn.execute("DELETE FROM models WHERE id=?1", params![id_owned])
+            let affected = conn
+                .execute("DELETE FROM models WHERE id=?1", params![id_owned])
                 .map_err(|e| Error::Backend(e.to_string()))?;
+            if affected == 0 {
+                return Err(Error::NotFound(format!("model not found: {id_owned}")));
+            }
             Ok(())
         })
         .await
