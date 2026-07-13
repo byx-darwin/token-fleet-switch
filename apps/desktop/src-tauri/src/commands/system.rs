@@ -4,6 +4,9 @@
 //! `proxy_status`) have been moved to [`crate::proxy`].  This module
 //! retains the health-checking variant [`get_proxy_status`] and
 //! CLI-dependency management commands.
+//!
+//! [`get_proxy_status`] now checks DB health and channel stats directly
+//! via the unified [`Storage`] trait instead of the HTTP admin API.
 
 use tauri::State;
 
@@ -14,14 +17,12 @@ use crate::{
 
 /// Returns the current embedded proxy server status with health-check data.
 ///
-/// Issues a GET `/admin/health` request to the proxy's admin API to
-/// collect live channel-health statistics.  For a lightweight status
-/// check that only inspects the task handle, use
-/// [`crate::proxy::proxy_status`].
+/// Checks database health and channel statistics directly via the Storage
+/// trait instead of the HTTP admin health endpoint.
 ///
 /// # Errors
 ///
-/// Returns an error string if the database or HTTP operation fails.
+/// Returns an error string if the storage operation fails.
 #[tauri::command]
 pub async fn get_proxy_status(state: State<'_, AppState>) -> Result<ProxyStatus, String> {
     let running = {
@@ -46,39 +47,23 @@ pub async fn get_proxy_status(state: State<'_, AppState>) -> Result<ProxyStatus,
         });
     }
 
-    let admin_key = {
-        state
-            .server_handle
-            .lock()
-            .ok()
-            .and_then(|lock| lock.as_ref().map(|es| es.admin_key.clone()))
-            .unwrap_or_else(|| state.active_admin_key())
-    };
+    // Check DB health and channel stats directly via Storage.
+    let db_healthy = state.storage.health_check().await.unwrap_or(false);
 
-    let health_url = format!("{}/admin/health", state.admin_base_url);
-    let (healthy, total) = match state
-        .http
-        .get(&health_url)
-        .header("x-admin-key", &admin_key)
-        .timeout(std::time::Duration::from_secs(2))
-        .send()
-        .await
-    {
-        Ok(resp) => match resp.json::<serde_json::Value>().await {
-            Ok(json) => {
-                let h = json
-                    .get("healthyChannels")
-                    .and_then(serde_json::Value::as_u64)
-                    .unwrap_or(0) as u32;
-                let t = json
-                    .get("totalChannels")
-                    .and_then(serde_json::Value::as_u64)
-                    .unwrap_or(0) as u32;
+    let (healthy, total) = if db_healthy {
+        match state.storage.list_channels(None).await {
+            Ok(channels) => {
+                let t = channels.len() as u32;
+                let h = channels
+                    .iter()
+                    .filter(|c| c.enabled && c.health_status == "Healthy")
+                    .count() as u32;
                 (h, t)
             }
             Err(_) => (0, 0),
-        },
-        Err(_) => (0, 0),
+        }
+    } else {
+        (0, 0)
     };
 
     Ok(ProxyStatus {
@@ -96,7 +81,7 @@ pub async fn get_proxy_status(state: State<'_, AppState>) -> Result<ProxyStatus,
 ///
 /// # Errors
 ///
-/// Returns an error string if the database or HTTP operation fails.
+/// Returns an error string if the environment check fails.
 #[tauri::command]
 pub async fn get_cli_deps_status(
     _state: State<'_, AppState>,
@@ -120,7 +105,7 @@ pub async fn get_cli_deps_status(
 ///
 /// # Errors
 ///
-/// Returns an error string if the database or HTTP operation fails.
+/// Returns an error string if the download operation fails.
 #[tauri::command]
 pub async fn download_cli_deps(state: State<'_, AppState>) -> Result<String, String> {
     state

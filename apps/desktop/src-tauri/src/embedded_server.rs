@@ -2,12 +2,10 @@
 //!
 //! 在 Tauri 应用内通过 `tokio::spawn` 启动，监听 `127.0.0.1:{port}`。
 //! 端口由 `TOKENFLEET_PROXY_PORT` 环境变量控制，默认 `11837`。
-//! 将 `agent-proxy-rust` 的代理中间件栈和 admin API 合并为单一 axum 应用，
+//! 将 `agent-proxy-rust` 的代理中间件栈合并为单一 axum 应用，
 //! 实现单进程、单二进制部署。
 //!
-//! 启动时自动生成两组随机密钥：
-//! - `x-admin-key` — 保护 `/admin/*` 管理接口
-//! - `x-api-key`  — 保护 `/v1/*` 代理转发接口
+//! 启动时自动生成 `x-api-key` 保护 `/v1/*` 代理转发接口。
 
 use std::{collections::HashMap, sync::Arc};
 
@@ -19,18 +17,12 @@ use proxy_core::{
 use proxy_cost::CostMiddleware;
 use proxy_router::ModelRouterMiddleware;
 use proxy_storage::{SeedManager, Storage, sqlite::SqliteStorage};
-use r2d2::Pool;
-use r2d2_sqlite::SqliteConnectionManager;
-
-use crate::admin::admin_routes;
 
 /// 嵌入式服务器的启动结果。
 #[derive(Debug)]
 pub struct EmbeddedServer {
     /// axum 服务任务的句柄，`.abort()` 可停止。
     pub handle: tokio::task::JoinHandle<()>,
-    /// 随机生成的 admin key，用于 `x-admin-key` 头访问 `/admin/*`。
-    pub admin_key: String,
     /// 随机生成的代理 key，用于 `x-api-key` 头访问 `/v1/*`。
     pub proxy_key: String,
 }
@@ -82,7 +74,7 @@ pub fn load_or_create_proxy_key(db_dir: &std::path::Path) -> String {
 
 /// 构建并启动嵌入式 axum server。
 ///
-/// 在 `127.0.0.1:{port}` 上监听，合并代理中间件栈和 admin API 路由。
+/// 在 `127.0.0.1:{port}` 上监听，构建代理中间件栈。
 /// `port` 由调用方从 `TOKENFLEET_PROXY_PORT` 环境变量读取后传入，默认 `11837`。
 ///
 /// # Errors
@@ -91,8 +83,6 @@ pub fn load_or_create_proxy_key(db_dir: &std::path::Path) -> String {
 pub async fn start_embedded_server(
     db_path: &std::path::Path,
     port: u16,
-    admin_key: String,
-    local_pool: Arc<Pool<SqliteConnectionManager>>,
 ) -> anyhow::Result<EmbeddedServer> {
     let db_dir = db_path.parent().unwrap_or(std::path::Path::new("."));
     if db_dir != std::path::Path::new(".") {
@@ -107,9 +97,8 @@ pub async fn start_embedded_server(
     let proxy_key = load_or_create_proxy_key(db_dir);
 
     eprintln!("╔══════════════════════════════════════════════════════════╗");
-    eprintln!("║  嵌入式代理密钥 (Embedded Proxy Keys)                   ║");
+    eprintln!("║  嵌入式代理密钥 (Embedded Proxy Key)                    ║");
     eprintln!("╠══════════════════════════════════════════════════════════╣");
-    eprintln!("║  x-admin-key: {admin_key:<44}║");
     if proxy_key.len() == 64 {
         eprintln!("║  x-api-key:   {proxy_key:<44}║");
     } else {
@@ -131,26 +120,9 @@ pub async fn start_embedded_server(
     }
 
     let storage: Arc<dyn Storage> = Arc::new(db_storage.clone());
-    let seed: Arc<dyn SeedManager> = Arc::new(db_storage);
     let model_router = ModelRouterMiddleware::from_storage(storage.clone()).await?;
 
-    let health_map = Arc::clone(model_router.health_map());
-    let api_key_map = Arc::clone(model_router.api_key_map());
-    let channels_swap = model_router.channels_swap();
-
     let compress = CompressMiddleware::new();
-    let compress_enabled = compress.enabled_flag();
-
-    let admin = admin_routes(
-        storage.clone(),
-        seed,
-        Some(admin_key.clone()),
-        health_map,
-        api_key_map,
-        compress_enabled,
-        channels_swap,
-        local_pool,
-    );
 
     let listen_addr = proxy_listen_addr(port);
     let config = ProxyConfig {
@@ -178,7 +150,7 @@ pub async fn start_embedded_server(
         .collect();
     let model_alias = ModelAliasMiddleware::new(alias_map);
 
-    let proxy = AgentProxyBuilder::default()
+    let app = AgentProxyBuilder::default()
         .config(config)
         .cost_recorder(cost_middleware)
         .middleware(compress)
@@ -188,7 +160,6 @@ pub async fn start_embedded_server(
         .build()?
         .into_router()?;
 
-    let app = admin.merge(proxy);
     let listener = tokio::net::TcpListener::bind(listen_addr).await?;
 
     let handle = tokio::spawn(async move {
@@ -198,11 +169,7 @@ pub async fn start_embedded_server(
         }
     });
 
-    Ok(EmbeddedServer {
-        handle,
-        admin_key,
-        proxy_key,
-    })
+    Ok(EmbeddedServer { handle, proxy_key })
 }
 
 /// Parses port into a loopback `SocketAddr` for binding the embedded proxy server.

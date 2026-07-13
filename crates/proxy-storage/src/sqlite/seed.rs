@@ -155,6 +155,10 @@ impl SeedOps {
         chrono::Utc::now().timestamp()
     }
 
+    fn now_rfc3339() -> String {
+        chrono::Utc::now().to_rfc3339()
+    }
+
     // ── Public API ──────────────────────────────────────────────
 
     /// Initialize seed data from embedded JSON fallback.
@@ -413,7 +417,16 @@ impl SeedOps {
         name: &str,
         json: &str,
     ) -> Result<(), Error> {
-        let now = Self::now_unix();
+        let now_unix = Self::now_unix();
+        let now_rfc = Self::now_rfc3339();
+
+        // Helper: convert a unix timestamp from seed JSON to RFC 3339,
+        // using the current time when the seed value is 0 or in the past.
+        let ts_to_rfc = |ts: i64| -> String {
+            let effective = ts.max(now_unix);
+            chrono::DateTime::from_timestamp(effective, 0)
+                .map_or_else(|| now_rfc.clone(), |dt| dt.to_rfc3339())
+        };
 
         match name {
             "providers" => {
@@ -423,7 +436,7 @@ impl SeedOps {
                     conn.execute(
                         "INSERT OR IGNORE INTO providers (id, name, created_at) VALUES (?1, ?2, \
                          ?3)",
-                        rusqlite::params![p.id, p.name, p.created_at.max(now)],
+                        rusqlite::params![p.id, p.name, ts_to_rfc(p.created_at)],
                     )
                     .map_err(|e| Error::Backend(e.to_string()))?;
                 }
@@ -444,7 +457,7 @@ impl SeedOps {
                             m.price_output,
                             m.currency,
                             m.context_window,
-                            m.created_at.max(now),
+                            ts_to_rfc(m.created_at),
                         ],
                     )
                     .map_err(|e| Error::Backend(e.to_string()))?;
@@ -472,8 +485,8 @@ impl SeedOps {
                             ch.protocols,
                             ch.is_builtin,
                             ch.enabled,
-                            now,
-                            now,
+                            now_rfc,
+                            now_rfc,
                             ch.billing_type,
                             ch.monthly_quota,
                             ch.quota_policy,

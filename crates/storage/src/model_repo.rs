@@ -183,7 +183,8 @@ mod tests {
     fn setup() -> (Arc<Pool<SqliteConnectionManager>>, TempDir, uuid::Uuid) {
         let dir = TempDir::new().unwrap();
         let p = Arc::new(crate::open_pool(dir.path().join("t.db")).unwrap());
-        crate::run_migrations(&p).unwrap();
+        let c = p.get().unwrap();
+        proxy_storage::sqlite::migrations::run_migrations(&c).unwrap();
         // Insert a prerequisite provider.
         let pid = uuid::Uuid::now_v7();
         conn(&p)

@@ -70,17 +70,12 @@ pub async fn start_proxy(
 
     info!("Starting proxy server on port {port}...");
 
-    let embedded = embedded_server::start_embedded_server(
-        &db_path,
-        port,
-        state.admin_key.clone(),
-        state.db.clone(),
-    )
-    .await
-    .map_err(|e| {
-        error!("Failed to start proxy server: {e}");
-        format!("Failed to start proxy server: {e}")
-    })?;
+    let embedded = embedded_server::start_embedded_server(&db_path, port)
+        .await
+        .map_err(|e| {
+            error!("Failed to start proxy server: {e}");
+            format!("Failed to start proxy server: {e}")
+        })?;
 
     let proxy_key = embedded.proxy_key.clone();
 

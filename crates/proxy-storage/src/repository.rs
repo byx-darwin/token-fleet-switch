@@ -33,6 +33,15 @@ pub trait Storage: Send + Sync + Debug {
     /// Get a single provider by ID.
     async fn get_provider(&self, id: &str) -> Result<Option<Provider>, Error>;
 
+    /// Create a new provider.
+    async fn create_provider(&self, name: &str) -> Result<Provider, Error>;
+
+    /// Update a provider's name.
+    async fn update_provider(&self, id: &str, name: &str) -> Result<Provider, Error>;
+
+    /// Delete a provider by ID.
+    async fn delete_provider(&self, id: &str) -> Result<(), Error>;
+
     // ── Model ───────────────────────────────────────────────
 
     /// List models, optionally filtered by provider.
@@ -40,6 +49,24 @@ pub trait Storage: Send + Sync + Debug {
 
     /// Get a single model by ID.
     async fn get_model(&self, id: &str) -> Result<Option<Model>, Error>;
+
+    /// Create a new model for a provider.
+    async fn create_model(&self, provider_id: &str, client_name: &str) -> Result<Model, Error>;
+
+    /// Update model fields. Returns the updated model.
+    #[allow(clippy::too_many_arguments, reason = "model has many optional fields")]
+    async fn update_model(
+        &self,
+        id: &str,
+        client_name: Option<&str>,
+        price_input: Option<f64>,
+        price_output: Option<f64>,
+        currency: Option<&str>,
+        context_window: Option<u64>,
+    ) -> Result<Model, Error>;
+
+    /// Delete a model by ID.
+    async fn delete_model(&self, id: &str) -> Result<(), Error>;
 
     // ── Channel ─────────────────────────────────────────────
 

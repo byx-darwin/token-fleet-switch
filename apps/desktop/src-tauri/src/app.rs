@@ -2,18 +2,17 @@
 
 use std::sync::{Arc, Mutex};
 
+use arc_swap::ArcSwap;
 use chrono::Utc;
 use desktop_config::AgentManager;
 use desktop_core::{
     AgentType,
     session_scanner::{AgentRoot, SessionScanner},
 };
+use proxy_storage::{SeedManager, Storage, sqlite::SqliteStorage};
 use tauri::{Emitter, Manager};
 
-use crate::{
-    commands,
-    state::{AppState, DataCache},
-};
+use crate::{commands, state::AppState};
 
 /// Runs the Tauri 2 application.
 ///
@@ -79,33 +78,38 @@ pub fn run() {
             let pool = token_fleet_switch_storage::open_pool(db_dir.join("token-fleet-switch.db"))
                 .unwrap_or_else(|_| token_fleet_switch_storage::open_pool(":memory:").unwrap());
             if let Err(e) = token_fleet_switch_storage::run_migrations(&pool) {
-                eprintln!("[migrations] FAILED: {e}");
+                tracing::error!(error = %e, "[migrations] FAILED");
             }
             if let Err(e) = token_fleet_switch_storage::run_seed(&pool) {
-                eprintln!("[seed] FAILED: {e}");
+                tracing::error!(error = %e, "[seed] FAILED");
             }
 
-            let local_pool = Arc::new(pool.clone());
+            // Run proxy migrations on the unified DB (creates providers/models/channels etc.)
+            {
+                let proxy_storage_for_migration = SqliteStorage::from_pool(pool.clone());
+                let rt_migrate = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .expect("tokio runtime for proxy migration");
+                rt_migrate.block_on(async {
+                    if let Err(e) = proxy_storage_for_migration.migrate().await {
+                        tracing::error!(error = %e, "[proxy-migrations] FAILED");
+                    }
+                    if let Err(e) = proxy_storage_for_migration.seed_init().await {
+                        tracing::error!(error = %e, "[proxy-seed] FAILED");
+                    }
+                });
+            }
+
+            // Create unified storage from the same DB pool.
+            let storage = Arc::new(SqliteStorage::from_pool(pool.clone()))
+                as Arc<dyn proxy_storage::Storage>;
+            let channels_swap = Arc::new(ArcSwap::new(Arc::new(vec![])));
 
             let port: u16 = std::env::var("TOKENFLEET_PROXY_PORT")
                 .ok()
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(11837);
-            let admin_base_url = format!("http://127.0.0.1:{port}");
-            let admin_key = std::env::var("AGENT_PROXY_ADMIN_KEY")
-                .ok()
-                .filter(|k| !k.is_empty())
-                .unwrap_or_else(|| {
-                    // 未设置环境变量时生成随机 64 字符 hex key，
-                    // 与代理端 resolve_admin_key() 行为一致
-                    let mut key = String::with_capacity(64);
-                    for _ in 0..32 {
-                        use std::fmt::Write;
-                        write!(key, "{:02x}", rand::random::<u8>()).expect("write to String never fails");
-                    }
-                    key
-                });
-            let proxy_admin_key = admin_key.clone();
 
             let server_handle: Arc<Mutex<Option<crate::embedded_server::EmbeddedServer>>> =
                 Arc::new(Mutex::new(None));
@@ -113,6 +117,8 @@ pub fn run() {
 
             app.manage(AppState {
                 db: Arc::new(pool),
+                storage,
+                channels_swap,
                 agent_manager: AgentManager::new(),
                 scanner: {
                     let home = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default());
@@ -123,16 +129,11 @@ pub fn run() {
                 },
                 server_handle,
                 port,
-                admin_base_url: admin_base_url.clone(),
-                admin_key: admin_key.clone(),
                 proxy_key: String::new(),
-                http: reqwest::Client::new(),
-                data_cache: Arc::new(DataCache::default()),
             });
 
-            let admin_url_for_thread = admin_base_url.clone();
-            let local_pool_for_thread = local_pool.clone();
-            let proxy_db_path = crate::proxy::resolve_proxy_db_path();
+            // Use the same unified DB for the proxy server
+            let proxy_db_path = db_dir.join("token-fleet-switch.db");
             std::thread::spawn(move || {
                 let rt = tokio::runtime::Builder::new_current_thread()
                     .enable_all()
@@ -141,46 +142,30 @@ pub fn run() {
                 rt.block_on(async {
                     let db_path = proxy_db_path;
                     let listen_port = port;
-                    eprintln!("[embedded-server] auto-starting...");
+                    tracing::info!("[embedded-server] auto-starting...");
                     let embedded =
-                        match crate::embedded_server::start_embedded_server(&db_path, listen_port, proxy_admin_key.clone(), local_pool_for_thread)
+                        match crate::embedded_server::start_embedded_server(&db_path, listen_port)
                             .await
                         {
-                            Ok(embedded) => {
-                                eprintln!("[embedded-server] spawned, waiting for healthy...");
-                                embedded
-                            }
+                            Ok(embedded) => embedded,
                             Err(e) => {
-                                eprintln!("[embedded-server] auto-start failed: {e}");
+                                tracing::error!(error = %e, "[embedded-server] auto-start failed");
                                 return;
                             }
                         };
-                    // Store the admin key and proxy key in AppState so the
-                    // frontend can see them via get_proxy_status.
-                    let admin_key = embedded.admin_key.clone();
-                    let proxy_key = embedded.proxy_key.clone();
-                    *server_handle_for_thread.lock().unwrap() = Some(embedded);
-                    let http = reqwest::Client::new();
-                    let health_url = format!("{admin_url_for_thread}/admin/health");
-                    for i in 0..15 {
-                        match http
-                            .get(&health_url)
-                            .header("x-admin-key", &admin_key)
-                            .timeout(std::time::Duration::from_secs(2))
-                            .send()
-                            .await
-                        {
-                            Ok(r) if r.status().is_success() => {
-                                eprintln!("[embedded-server] healthy after {i}s");
-                                eprintln!("[embedded-server] proxy key: {proxy_key}");
-                                // Keep the runtime alive so the axum server
-                                // continues to run. This future never completes.
-                                std::future::pending::<()>().await;
-                            }
-                            _ => std::thread::sleep(std::time::Duration::from_secs(1)),
-                        }
+                    tracing::info!("[embedded-server] started with proxy key configured");
+
+                    // Quick health check: after a short delay, verify the server handle is alive.
+                    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                    if embedded.handle.is_finished() {
+                        tracing::error!("[embedded-server] FAILED to start — handle finished immediately");
+                        return;
                     }
-                    eprintln!("[embedded-server] did not become healthy within 15s");
+                    tracing::info!("[embedded-server] started successfully");
+
+                    *server_handle_for_thread.lock().unwrap() = Some(embedded);
+                    // Keep the runtime alive so the axum server continues to run.
+                    std::future::pending::<()>().await;
                 });
             });
 

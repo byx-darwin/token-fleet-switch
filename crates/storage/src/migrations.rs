@@ -25,52 +25,8 @@ pub fn run(conn: &Connection) -> Result<(), rusqlite::Error> {
 }
 
 const MIGRATIONS: &[&str] = &[
-    "CREATE TABLE IF NOT EXISTS providers (
-        id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL
-    );
-    CREATE TABLE IF NOT EXISTS models (
-        id TEXT PRIMARY KEY, provider_id TEXT NOT NULL REFERENCES providers(id) ON DELETE CASCADE,
-        client_name TEXT NOT NULL UNIQUE,
-        price_input REAL NOT NULL DEFAULT 0, price_output REAL NOT NULL DEFAULT 0,
-        currency TEXT NOT NULL DEFAULT 'USD', context_window INTEGER NOT NULL DEFAULT 0, \
-     created_at TEXT NOT NULL
-    );
-    CREATE TABLE IF NOT EXISTS channels (
-        id TEXT PRIMARY KEY,
-        name TEXT NOT NULL,
-        api_key_ref TEXT NOT NULL DEFAULT '', base_url TEXT NOT NULL,
-        protocol TEXT NOT NULL DEFAULT 'AnthropicMessages',
-        protocols TEXT NOT NULL DEFAULT '[]',
-        billing_type TEXT NOT NULL DEFAULT 'Metered', priority INTEGER NOT NULL DEFAULT 0,
-        enabled INTEGER NOT NULL DEFAULT 1, health_status TEXT NOT NULL DEFAULT 'Healthy',
-        cooldown_until TEXT, consecutive_failures INTEGER NOT NULL DEFAULT 0,
-        monthly_quota INTEGER, quota_policy TEXT NOT NULL DEFAULT 'FallbackToMetered',
-        created_at TEXT NOT NULL
-    );
-    CREATE TABLE IF NOT EXISTS channel_models (
-        channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
-        model_id TEXT NOT NULL REFERENCES models(id) ON DELETE CASCADE,
-        upstream_name TEXT NOT NULL DEFAULT '',
-        protocols TEXT NOT NULL DEFAULT '[]',
-        price_input REAL NOT NULL DEFAULT 0,
-        price_output REAL NOT NULL DEFAULT 0,
-        currency TEXT NOT NULL DEFAULT 'USD',
-        PRIMARY KEY (channel_id, model_id)
-    );
-    CREATE TABLE IF NOT EXISTS cost_records (
-        id TEXT PRIMARY KEY, channel_id TEXT NOT NULL REFERENCES channels(id),
-        project TEXT NOT NULL DEFAULT '', user_id TEXT NOT NULL DEFAULT '',
-        agent_type TEXT NOT NULL DEFAULT '', input_tokens INTEGER NOT NULL DEFAULT 0,
-        output_tokens INTEGER NOT NULL DEFAULT 0, cost REAL NOT NULL DEFAULT 0,
-        schema_saved_tokens INTEGER NOT NULL DEFAULT 0,
-        response_saved_tokens INTEGER NOT NULL DEFAULT 0,
-        rtk_saved_tokens INTEGER NOT NULL DEFAULT 0, timestamp TEXT NOT NULL
-    );
-    CREATE TABLE IF NOT EXISTS switch_logs (
-        id TEXT PRIMARY KEY, from_channel_id TEXT NOT NULL, to_channel_id TEXT NOT NULL,
-        reason TEXT NOT NULL, cost_record_id TEXT, created_at TEXT NOT NULL
-    );
-    CREATE TABLE IF NOT EXISTS agent_configs (
+    // V1: Desktop-only tables (shared tables are in proxy-storage V1)
+    "CREATE TABLE IF NOT EXISTS agent_configs (
         id TEXT PRIMARY KEY, agent_type TEXT NOT NULL, project_path TEXT NOT NULL DEFAULT '',
         hooks_installed INTEGER NOT NULL DEFAULT 0,
         model_mapping TEXT NOT NULL DEFAULT '[]', created_at TEXT NOT NULL,
@@ -82,14 +38,11 @@ const MIGRATIONS: &[&str] = &[
         file_path TEXT NOT NULL DEFAULT '', message_count INTEGER NOT NULL DEFAULT 0,
         last_active_at TEXT NOT NULL
     );
-    CREATE INDEX IF NOT EXISTS idx_channels_health ON channels(enabled, health_status);
-    CREATE INDEX IF NOT EXISTS idx_cost_project ON cost_records(project, timestamp);
-    CREATE INDEX IF NOT EXISTS idx_cost_channel ON cost_records(channel_id, timestamp);
     CREATE INDEX IF NOT EXISTS idx_sessions_agent ON sessions(agent_type, last_active_at);
     CREATE VIRTUAL TABLE IF NOT EXISTS sessions_fts USING fts5(title, content='sessions', \
      content_rowid='rowid');
     ",
-    // V5: Add summary / total_tokens / tags / created_at, rebuild FTS5 with summary.
+    // V5: sessions 扩展列 + FTS5 重建
     "ALTER TABLE sessions ADD COLUMN summary TEXT NOT NULL DEFAULT '';
     ALTER TABLE sessions ADD COLUMN total_tokens INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE sessions ADD COLUMN tags TEXT NOT NULL DEFAULT '[]';
@@ -111,13 +64,12 @@ const MIGRATIONS: &[&str] = &[
         INSERT INTO sessions_fts(rowid, title, summary) VALUES (new.rowid, new.title, new.summary);
     END;
     ",
-    // V6: Settings key-value store.
+    // V6: Settings
     "CREATE TABLE IF NOT EXISTS settings (
         key TEXT PRIMARY KEY,
         value TEXT NOT NULL DEFAULT '',
         updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-    );
-    ",
+    );",
 ];
 
 fn apply_migrations(tx: &rusqlite::Transaction, current: i32) -> Result<(), rusqlite::Error> {

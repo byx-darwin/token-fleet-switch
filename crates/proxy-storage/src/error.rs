@@ -5,6 +5,10 @@ use thiserror::Error;
 /// Storage error type covering all backend failure modes.
 #[derive(Debug, Clone, Error)]
 pub enum Error {
+    /// Invalid input provided to a storage operation.
+    #[error("invalid input: {0}")]
+    InvalidInput(String),
+
     /// A generic backend operation failed.
     #[error("backend error: {0}")]
     Backend(String),
