@@ -25,7 +25,7 @@ fn extract_base_url(protocols_json: &str) -> String {
         .to_string()
 }
 
-/// Convert snake_case protocol identifier to PascalCase for the frontend.
+/// Convert `snake_case` protocol identifier to `PascalCase` for the frontend.
 fn protocol_snake_to_pascal(s: &str) -> &str {
     match s {
         "anthropic_messages" => "AnthropicMessages",
@@ -35,7 +35,7 @@ fn protocol_snake_to_pascal(s: &str) -> &str {
     }
 }
 
-/// Convert PascalCase protocol identifier to snake_case for storage.
+/// Convert `PascalCase` protocol identifier to `snake_case` for storage.
 fn protocol_pascal_to_snake(s: &str) -> &str {
     match s {
         "AnthropicMessages" => "anthropic_messages",
@@ -57,17 +57,16 @@ fn channel_to_frontend_json(ch: &proxy_storage::Channel) -> serde_json::Value {
         let base_url = extract_base_url(&ch.protocols);
         map.insert("baseUrl".to_string(), serde_json::Value::String(base_url));
         // Convert `createdAt` from i64 unix timestamp to RFC 3339 string.
-        if let Some(ts) = map.get("createdAt").and_then(|v| v.as_i64()) {
+        if let Some(ts) = map.get("createdAt").and_then(serde_json::Value::as_i64) {
             let rfc3339 = chrono::DateTime::from_timestamp(ts, 0)
-                .map(|dt| dt.to_rfc3339())
-                .unwrap_or_else(|| ts.to_string());
+                .map_or_else(|| ts.to_string(), |dt| dt.to_rfc3339());
             map.insert("createdAt".to_string(), serde_json::Value::String(rfc3339));
         }
         // Convert protocol from snake_case to PascalCase.
         if let Some(proto) = map
             .get("protocol")
             .and_then(serde_json::Value::as_str)
-            .map(|s| s.to_string())
+            .map(str::to_string)
         {
             map.insert(
                 "protocol".to_string(),
@@ -314,10 +313,7 @@ pub async fn list_channels(
         .list_channels(model_id.as_deref())
         .await
         .map_err(|e| e.to_string())?;
-    Ok(channels
-        .iter()
-        .map(|ch| channel_to_frontend_json(ch))
-        .collect())
+    Ok(channels.iter().map(channel_to_frontend_json).collect())
 }
 
 /// Creates a new channel in storage and hot-reloads the router.
@@ -841,8 +837,10 @@ pub async fn update_channel_model(
     let binding = bindings
         .iter()
         .find(|b| b.model_id == model_id)
-        .map(|b| serde_json::to_value(b).unwrap_or_default())
-        .unwrap_or_else(|| serde_json::json!({"status": "ok"}));
+        .map_or_else(
+            || serde_json::json!({"status": "ok"}),
+            |b| serde_json::to_value(b).unwrap_or_default(),
+        );
     Ok(binding)
 }
 
@@ -979,8 +977,10 @@ pub async fn create_channel_model(
     let binding = bindings
         .iter()
         .find(|b| b.model_id == model_id)
-        .map(|b| serde_json::to_value(b).unwrap_or_default())
-        .unwrap_or_else(|| serde_json::json!({"status": "ok"}));
+        .map_or_else(
+            || serde_json::json!({"status": "ok"}),
+            |b| serde_json::to_value(b).unwrap_or_default(),
+        );
     Ok(binding)
 }
 

@@ -2,18 +2,17 @@
 
 use std::sync::{Arc, Mutex};
 
+use arc_swap::ArcSwap;
 use chrono::Utc;
 use desktop_config::AgentManager;
 use desktop_core::{
     AgentType,
     session_scanner::{AgentRoot, SessionScanner},
 };
+use proxy_storage::sqlite::SqliteStorage;
 use tauri::{Emitter, Manager};
 
-use crate::{
-    commands,
-    state::{AppState, DataCache},
-};
+use crate::{commands, state::AppState};
 
 /// Runs the Tauri 2 application.
 ///
@@ -87,6 +86,11 @@ pub fn run() {
 
             let local_pool = Arc::new(pool.clone());
 
+            // Create unified storage from the same DB pool.
+            let storage = Arc::new(SqliteStorage::from_pool(pool.clone()))
+                as Arc<dyn proxy_storage::Storage>;
+            let channels_swap = Arc::new(ArcSwap::new(Arc::new(vec![])));
+
             let port: u16 = std::env::var("TOKENFLEET_PROXY_PORT")
                 .ok()
                 .and_then(|v| v.parse().ok())
@@ -113,6 +117,8 @@ pub fn run() {
 
             app.manage(AppState {
                 db: Arc::new(pool),
+                storage,
+                channels_swap,
                 agent_manager: AgentManager::new(),
                 scanner: {
                     let home = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default());
@@ -123,11 +129,7 @@ pub fn run() {
                 },
                 server_handle,
                 port,
-                admin_base_url: admin_base_url.clone(),
-                admin_key: admin_key.clone(),
                 proxy_key: String::new(),
-                http: reqwest::Client::new(),
-                data_cache: Arc::new(DataCache::default()),
             });
 
             let admin_url_for_thread = admin_base_url.clone();

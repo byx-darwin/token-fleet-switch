@@ -1,23 +1,27 @@
 //! Claude and Codex configuration commands, plus model alias management.
+//!
+//! Model alias commands now read/write directly via the unified [`Storage`] trait
+//! instead of making HTTP admin API calls.
 
 use desktop_config::{
     ClaudeConfigMode, ClaudeConfigResponse, ClaudeSettingsError,
     codex_config::{write_codex_direct, write_codex_proxy},
     read_claude_settings, write_claude_settings,
 };
+use proxy_storage::ModelAliasRequest;
+use secrecy::ExposeSecret;
 use tauri::State;
 
 use crate::{
     commands::settings::persist_agent_config,
     dtos::{AuthKeyStatus, CodexCurrentConfig},
-    helpers::protocol_pascal_to_snake,
     state::AppState,
 };
 
 /// Reads the current Claude Code `~/.claude/settings.json` configuration.
 ///
 /// # Errors
-/// Returns an error string if the database or HTTP operation fails.
+/// Returns an error string if the file read or parse fails.
 #[tauri::command(rename_all = "camelCase")]
 pub async fn get_claude_current_settings(
     _state: State<'_, AppState>,
@@ -36,7 +40,7 @@ pub async fn get_claude_current_settings(
 /// Applies proxy mode configuration to `~/.claude/settings.json`.
 ///
 /// # Errors
-/// Returns an error string if the database or HTTP operation fails.
+/// Returns an error string if the settings write fails.
 #[tauri::command(rename_all = "camelCase")]
 pub async fn apply_proxy_config(
     model: String,
@@ -90,8 +94,12 @@ pub async fn apply_proxy_config(
 
 /// Applies direct connect mode to `~/.claude/settings.json`.
 ///
+/// Fetches channel and model mapping data directly from Storage instead of
+/// the admin HTTP API.
+///
 /// # Errors
-/// Returns an error string if the database or HTTP operation fails.
+/// Returns an error string if the channel is not found, is disabled, or the
+/// settings write fails.
 #[tauri::command(rename_all = "camelCase")]
 pub async fn apply_direct_config(
     channel_id: String,
@@ -108,77 +116,59 @@ pub async fn apply_direct_config(
         return Err("model name is required".to_string());
     }
 
-    let base = &state.admin_base_url;
-    let key = state.active_admin_key();
-    let ch_url = format!("{base}/admin/channels/{channel_id}");
-    let ch_resp = state
-        .http
-        .get(&ch_url)
-        .header("x-admin-key", &key)
-        .send()
+    // Fetch channel from Storage.
+    let ch = state
+        .storage
+        .get_channel(&channel_id)
         .await
-        .map_err(|e| format!("Admin API: {e}"))?;
-    let ch: serde_json::Value = ch_resp.json().await.map_err(|e| format!("JSON: {e}"))?;
+        .map_err(|e| format!("Storage error: {e}"))?
+        .ok_or_else(|| format!("channel not found: {channel_id}"))?;
 
-    let enabled = ch
-        .get("enabled")
-        .and_then(serde_json::Value::as_bool)
-        .unwrap_or(true);
-    if !enabled {
-        return Err(format!(
-            "channel '{}' is disabled",
-            ch.get("name").and_then(|v| v.as_str()).unwrap_or("unknown")
-        ));
+    if !ch.enabled {
+        return Err(format!("channel '{}' is disabled", ch.name));
     }
 
-    let mp_url = format!("{base}/admin/model-mappings");
-    let mp_resp = state
-        .http
-        .get(&mp_url)
-        .header("x-admin-key", &key)
-        .send()
+    // Fetch all model mappings and find the matching one.
+    let all_mappings = state
+        .storage
+        .list_all_mappings()
         .await
-        .map_err(|e| format!("Admin API: {e}"))?;
-    let mappings: Vec<serde_json::Value> = mp_resp.json().await.unwrap_or_default();
+        .map_err(|e| format!("Storage error: {e}"))?;
 
-    let binding = mappings.iter().find(|m| {
-        m["channelId"].as_str() == Some(&channel_id)
-            && (m["clientName"].as_str() == Some(&model)
-                || m["upstreamName"].as_str() == Some(&model))
+    let binding = all_mappings.iter().find(|m| {
+        m.channel_id == channel_id && (m.client_name == model || m.upstream_name == model)
     });
 
     let model_name = binding
-        .and_then(|m| m["upstreamName"].as_str())
-        .unwrap_or(&model)
+        .map_or(model.as_str(), |m| m.upstream_name.as_str())
         .to_string();
 
-    let binding_protocol = binding
-        .and_then(|m| m["protocols"].as_str())
-        .and_then(|p| serde_json::from_str::<serde_json::Value>(p).ok())
-        .and_then(|v| v.as_array().cloned())
-        .and_then(|arr| {
-            arr.into_iter()
-                .find(|v| v.get("protocol").and_then(|p| p.as_str()) == Some("AnthropicMessages"))
-        });
+    // Extract protocol info from the binding's protocols JSON.
+    let (path, binding_proto_name) = binding
+        .and_then(|m| {
+            let parsed: Option<serde_json::Value> = serde_json::from_str(&m.protocols).ok();
+            let arr = parsed.and_then(|v| v.as_array().cloned())?;
+            let entry = arr.into_iter().find(|v| {
+                v.get("protocol").and_then(|p| p.as_str()) == Some("AnthropicMessages")
+            })?;
+            let p = entry
+                .get("path")
+                .and_then(|p| p.as_str().map(String::from))
+                .unwrap_or_default();
+            let name = entry
+                .get("protocol")
+                .and_then(|p| p.as_str())
+                .unwrap_or("AnthropicMessages")
+                .to_string();
+            Some((p, name))
+        })
+        .unwrap_or_else(|| (String::new(), "AnthropicMessages".to_string()));
 
-    let path = binding_protocol
-        .as_ref()
-        .and_then(|v| v.get("path").and_then(|p| p.as_str().map(String::from)))
-        .unwrap_or_default();
+    let proto_snake = crate::helpers::protocol_pascal_to_snake(&binding_proto_name);
 
-    let binding_proto_name = binding_protocol
-        .as_ref()
-        .and_then(|v| v.get("protocol").and_then(|p| p.as_str()))
-        .unwrap_or("AnthropicMessages");
-
-    let proto_snake = protocol_pascal_to_snake(binding_proto_name);
-
-    let channel_protocols: Vec<serde_json::Value> = ch
-        .get("protocols")
-        .and_then(|v| v.as_str())
-        .and_then(|p| serde_json::from_str::<serde_json::Value>(p).ok())
-        .and_then(|v| v.as_array().cloned())
-        .unwrap_or_default();
+    // Extract base URL from channel protocols.
+    let channel_protocols: Vec<serde_json::Value> =
+        serde_json::from_str(&ch.protocols).unwrap_or_default();
 
     let base_url = channel_protocols
         .iter()
@@ -187,18 +177,9 @@ pub async fn apply_direct_config(
         .and_then(|v| v.get("baseUrl").and_then(|u| u.as_str()))
         .unwrap_or_default();
 
-    let full_base_url = if base_url.is_empty() {
-        let legacy = ch
-            .get("baseUrl")
-            .and_then(|v| v.as_str())
-            .or_else(|| ch.get("url").and_then(|v| v.as_str()))
-            .unwrap_or("");
-        format!("{legacy}{path}")
-    } else {
-        format!("{base_url}{path}")
-    };
+    let full_base_url = format!("{base_url}{path}");
 
-    let api_key = crate::helpers::extract_channel_api_key(&ch)?;
+    let api_key = ch.api_key.expose_secret().to_string();
 
     persist_agent_config(
         &state,
@@ -230,7 +211,7 @@ pub async fn apply_direct_config(
 /// Also checks if the auth key in `auth.json` matches the proxy's current key.
 ///
 /// # Errors
-/// Returns an error string if the database or HTTP operation fails.
+/// Returns an error string if the file read or parse fails.
 #[tauri::command(rename_all = "camelCase")]
 pub async fn get_codex_config(state: State<'_, AppState>) -> Result<CodexCurrentConfig, String> {
     let home = std::env::var("HOME")
@@ -329,7 +310,7 @@ fn check_codex_auth_key_status(codex_dir: &std::path::Path, state: &AppState) ->
 /// Applies Codex configuration to `~/.codex/`.
 ///
 /// # Errors
-/// Returns an error string if the database or HTTP operation fails.
+/// Returns an error string if the settings write fails.
 #[tauri::command(rename_all = "camelCase")]
 pub async fn apply_codex_config(
     mode: String,
@@ -416,110 +397,107 @@ pub async fn apply_codex_config(
     }
 }
 
-/// Sync model aliases to Admin API — replace-all: delete existing, create new.
+/// Sync model aliases — delete existing, create new via Storage.
 async fn sync_model_aliases(state: &AppState, aliases: &[serde_json::Value]) -> Result<(), String> {
-    let base = &state.admin_base_url;
-    let key = state.active_admin_key();
-
-    let existing: Vec<serde_json::Value> = state
-        .http
-        .get(format!("{base}/admin/model-aliases"))
-        .header("x-admin-key", &key)
-        .send()
+    // Delete all existing aliases.
+    let existing = state
+        .storage
+        .list_model_aliases()
         .await
-        .map_err(|e| format!("fetch aliases: {e}"))?
-        .json()
-        .await
-        .unwrap_or_default();
+        .map_err(|e| format!("fetch aliases: {e}"))?;
 
     for a in &existing {
-        if let Some(id) = a["id"].as_i64() {
-            let _ = state
-                .http
-                .delete(format!("{base}/admin/model-aliases/{id}"))
-                .header("x-admin-key", &key)
-                .send()
-                .await;
+        if let Err(e) = state.storage.delete_model_alias(a.id).await {
+            tracing::warn!(alias_id = a.id, error = %e, "failed to delete alias during sync");
         }
     }
 
+    // Create new aliases.
     for a in aliases {
-        let _ = state
-            .http
-            .post(format!("{base}/admin/model-aliases"))
-            .header("x-admin-key", &key)
-            .header("Content-Type", "application/json")
-            .json(a)
-            .send()
-            .await;
+        let request: ModelAliasRequest =
+            serde_json::from_value(a.clone()).map_err(|e| format!("invalid alias JSON: {e}"))?;
+        if let Err(e) = state.storage.upsert_model_alias(&request).await {
+            tracing::warn!(?request, error = %e, "failed to upsert alias during sync");
+        }
+    }
+
+    // Hot-reload so model alias changes take effect.
+    if let Err(e) =
+        proxy_router::reload_channels_from_storage(state.storage.as_ref(), &state.channels_swap)
+            .await
+    {
+        tracing::warn!(error = %e, "failed to reload channels after alias sync");
     }
 
     Ok(())
 }
 
-/// Fetch model aliases from the Admin API.
+/// Fetch model aliases from Storage.
 ///
 /// # Errors
-/// Returns an error string if the database or HTTP operation fails.
+/// Returns an error string if the storage operation fails.
 #[tauri::command]
 pub async fn list_model_aliases(
     state: State<'_, AppState>,
-) -> Result<Vec<serde_json::Value>, String> {
-    let url = format!("{}/admin/model-aliases", state.admin_base_url);
+) -> Result<Vec<proxy_storage::ModelAlias>, String> {
     state
-        .http
-        .get(&url)
-        .header("x-admin-key", &state.active_admin_key())
-        .send()
+        .storage
+        .list_model_aliases()
         .await
-        .map_err(|e| format!("Admin API unreachable: {e}"))?
-        .json()
-        .await
-        .map_err(|e| format!("JSON parse: {e}"))
+        .map_err(|e| format!("list aliases failed: {e}"))
 }
 
-/// Create or update a model alias via the Admin API.
+/// Create or update a model alias via Storage.
 ///
 /// # Errors
-/// Returns an error string if the database or HTTP operation fails.
+/// Returns an error string if the storage operation fails.
 #[tauri::command(rename_all = "camelCase")]
 pub async fn create_model_alias(
     request: serde_json::Value,
     state: State<'_, AppState>,
 ) -> Result<serde_json::Value, String> {
-    let url = format!("{}/admin/model-aliases", state.admin_base_url);
-    state
-        .http
-        .post(&url)
-        .header("x-admin-key", &state.active_admin_key())
-        .header("Content-Type", "application/json")
-        .json(&request)
-        .send()
+    let alias_request: ModelAliasRequest =
+        serde_json::from_value(request).map_err(|e| format!("invalid alias request: {e}"))?;
+
+    let alias = state
+        .storage
+        .upsert_model_alias(&alias_request)
         .await
-        .map_err(|e| format!("Admin API unreachable: {e}"))?
-        .json()
-        .await
-        .map_err(|e| format!("JSON parse: {e}"))
+        .map_err(|e| format!("create alias failed: {e}"))?;
+
+    // Hot-reload so alias changes take effect.
+    if let Err(e) =
+        proxy_router::reload_channels_from_storage(state.storage.as_ref(), &state.channels_swap)
+            .await
+    {
+        tracing::warn!(error = %e, "failed to reload channels after alias create");
+    }
+
+    serde_json::to_value(alias).map_err(|e| format!("serialize alias: {e}"))
 }
 
-/// Delete a model alias by ID via the Admin API.
+/// Delete a model alias by ID via Storage.
 ///
 /// # Errors
-/// Returns an error string if the database or HTTP operation fails.
+/// Returns an error string if the storage operation fails.
 #[tauri::command]
 pub async fn delete_model_alias(
     id: i64,
     state: State<'_, AppState>,
 ) -> Result<serde_json::Value, String> {
-    let url = format!("{}/admin/model-aliases/{id}", state.admin_base_url);
     state
-        .http
-        .delete(&url)
-        .header("x-admin-key", &state.active_admin_key())
-        .send()
+        .storage
+        .delete_model_alias(id)
         .await
-        .map_err(|e| format!("Admin API unreachable: {e}"))?
-        .json()
-        .await
-        .map_err(|e| format!("JSON parse: {e}"))
+        .map_err(|e| format!("delete alias failed: {e}"))?;
+
+    // Hot-reload so alias changes take effect.
+    if let Err(e) =
+        proxy_router::reload_channels_from_storage(state.storage.as_ref(), &state.channels_swap)
+            .await
+    {
+        tracing::warn!(error = %e, "failed to reload channels after alias delete");
+    }
+
+    Ok(serde_json::json!({"deleted": true, "id": id}))
 }

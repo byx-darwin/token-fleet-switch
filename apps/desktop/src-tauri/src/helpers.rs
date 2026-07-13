@@ -2,8 +2,6 @@
 
 use desktop_core::AgentType;
 
-use crate::{dtos::AdminCostAggregate, state::AppState};
-
 /// Parses a string to an [`AgentType`], returning [`AgentType::ClaudeCode`] on failure.
 #[must_use]
 pub fn parse_agent_type(s: &str) -> AgentType {
@@ -43,75 +41,6 @@ pub fn agent_type_display_name(at: AgentType) -> &'static str {
         AgentType::Codex => "Codex",
         AgentType::Openclaw => "Openclaw",
     }
-}
-
-/// Helper: fetches JSON from the Admin API.
-///
-/// # Errors
-///
-/// Returns an error string on HTTP client build failure, network request failure,
-/// or JSON deserialization failure.
-#[allow(
-    dead_code,
-    reason = "admin_get is used via Tauri command registration but clippy does not detect this"
-)]
-pub async fn admin_get<T: serde::de::DeserializeOwned>(
-    state: &AppState,
-    path: &str,
-) -> Result<T, String> {
-    let url = format!("{}{path}", state.admin_base_url);
-    let client = reqwest::Client::builder()
-        .connect_timeout(std::time::Duration::from_millis(500))
-        .build()
-        .map_err(|e| format!("Failed to build HTTP client: {e}"))?;
-    client
-        .get(&url)
-        .send()
-        .await
-        .map_err(|e| format!("Admin API request failed: {e}"))?
-        .json::<T>()
-        .await
-        .map_err(|e| format!("Admin API parse failed: {e}"))
-}
-
-/// Returns the local timezone offset in minutes east of UTC.
-#[must_use]
-pub fn local_tz_offset_minutes() -> i32 {
-    chrono::Local::now().offset().local_minus_utc() / 60
-}
-
-/// Helper: fetches cost report aggregates from Admin API.
-///
-/// # Errors
-///
-/// Returns an error string on network request failure or JSON deserialization failure.
-pub async fn fetch_cost_report(
-    state: &AppState,
-    project: &str,
-    days: u32,
-) -> Result<Vec<AdminCostAggregate>, String> {
-    let tz = local_tz_offset_minutes();
-    let url = if project.is_empty() {
-        format!(
-            "{}/admin/cost-records/report?days={days}&tz_offset={tz}",
-            state.admin_base_url
-        )
-    } else {
-        format!(
-            "{}/admin/cost-records/report?project={project}&days={days}&tz_offset={tz}",
-            state.admin_base_url
-        )
-    };
-    state
-        .http
-        .get(&url)
-        .header("x-admin-key", &state.active_admin_key())
-        .send()
-        .await
-        .map_err(|e| format!("Admin API unreachable: {e}"))?
-        .json::<Vec<AdminCostAggregate>>()
-        .await
-        .map_err(|e| format!("JSON parse: {e}"))
 }
 
 /// Extracts the model name from a `group_key` like "project|model-name|2026-06".

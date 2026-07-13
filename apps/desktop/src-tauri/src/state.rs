@@ -13,7 +13,7 @@ use r2d2_sqlite::SqliteConnectionManager;
 /// Shared application state managed by Tauri.
 #[derive(Debug)]
 pub struct AppState {
-    /// SQLite connection pool.
+    /// `SQLite` connection pool.
     pub db: Arc<Pool<SqliteConnectionManager>>,
     /// Unified storage backend (replaces HTTP admin API calls).
     pub storage: Arc<dyn Storage>,

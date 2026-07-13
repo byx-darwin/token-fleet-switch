@@ -70,17 +70,26 @@ pub async fn start_proxy(
 
     info!("Starting proxy server on port {port}...");
 
-    let embedded = embedded_server::start_embedded_server(
-        &db_path,
-        port,
-        state.admin_key.clone(),
-        state.db.clone(),
-    )
-    .await
-    .map_err(|e| {
-        error!("Failed to start proxy server: {e}");
-        format!("Failed to start proxy server: {e}")
-    })?;
+    // Generate admin key (same logic as auto-start in app.rs).
+    let admin_key = std::env::var("AGENT_PROXY_ADMIN_KEY")
+        .ok()
+        .filter(|k| !k.is_empty())
+        .unwrap_or_else(|| {
+            let mut key = String::with_capacity(64);
+            for _ in 0..32 {
+                use std::fmt::Write;
+                write!(key, "{:02x}", rand::random::<u8>()).expect("write to String never fails");
+            }
+            key
+        });
+
+    let embedded =
+        embedded_server::start_embedded_server(&db_path, port, admin_key, state.db.clone())
+            .await
+            .map_err(|e| {
+                error!("Failed to start proxy server: {e}");
+                format!("Failed to start proxy server: {e}")
+            })?;
 
     let proxy_key = embedded.proxy_key.clone();
 
