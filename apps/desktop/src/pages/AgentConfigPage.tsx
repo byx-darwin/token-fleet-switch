@@ -1,8 +1,9 @@
 import { useTranslation } from "react-i18next";
-import { useEffect, useState, useCallback, useMemo } from "react";
+import { useEffect, useRef, useState, useCallback, useMemo } from "react";
 import { useQuery, useQueries, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
+  Check,
   CheckCircle2,
   AlertTriangle,
   XCircle,
@@ -14,6 +15,7 @@ import {
   ArrowRightLeft,
   Code2,
   Terminal,
+  ChevronDown,
 } from "lucide-react";
 import {
   ACTIVE_AGENTS,
@@ -25,6 +27,7 @@ import {
   applyDirectConfig,
   listChannelModels,
   listModels,
+  listProviders,
   downloadCliDeps,
   loadAgentConfig,
   applyCodexConfig,
@@ -64,6 +67,146 @@ function maskJsonContent(json: string): string {
   return json.replace(
     /"ANTHROPIC_AUTH_TOKEN"\s*:\s*"[^"]*"/g,
     '"ANTHROPIC_AUTH_TOKEN": "[REDACTED]"',
+  );
+}
+
+/** Two-column model picker: left = providers, right = models for selected provider. */
+function ModelPicker({
+  value,
+  onChange,
+  providers,
+  models,
+  availableModels,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  providers: { id: string; name: string }[];
+  models: { providerId: string; clientName: string }[];
+  availableModels: string[];
+}): React.JSX.Element {
+  const [open, setOpen] = useState(false);
+  const [activeProvider, setActiveProvider] = useState<string | null>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  // Build provider -> model names map (only models in availableModels)
+  const availableSet = useMemo(
+    () => new Set(availableModels),
+    [availableModels],
+  );
+  const providerModels = useMemo(() => {
+    const map = new Map<string, string[]>();
+    for (const m of models) {
+      if (!availableSet.has(m.clientName)) continue;
+      if (!map.has(m.providerId)) map.set(m.providerId, []);
+      map.get(m.providerId)!.push(m.clientName);
+    }
+    for (const arr of map.values()) arr.sort();
+    return map;
+  }, [models, availableSet]);
+
+  // Only show providers that have available models
+  const filteredProviders = useMemo(
+    () => providers.filter((p) => (providerModels.get(p.id)?.length ?? 0) > 0),
+    [providers, providerModels],
+  );
+
+  // Set first provider as active when opening
+  useEffect(() => {
+    if (open && !activeProvider && filteredProviders.length > 0) {
+      setActiveProvider(filteredProviders[0].id);
+    }
+  }, [open, activeProvider, filteredProviders]);
+
+  // Close on outside click
+  useEffect(() => {
+    if (!open) return;
+    const handler = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [open]);
+
+  const currentModels = activeProvider
+    ? providerModels.get(activeProvider) ?? []
+    : [];
+
+  return (
+    <div ref={containerRef} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        className="w-full h-7 px-2 text-xs font-mono bg-background border rounded-md
+                   flex items-center justify-between hover:border-foreground/30
+                   transition-colors text-left"
+      >
+        <span className={value ? "" : "text-muted-foreground"}>
+          {value || "选择模型"}
+        </span>
+        <ChevronDown className="size-3 shrink-0 opacity-50" />
+      </button>
+
+      {open && (
+        <div
+          className="absolute z-50 mt-1 w-[420px] h-[280px] bg-popover border rounded-md
+                     shadow-lg flex overflow-hidden"
+        >
+          {/* Left: provider list */}
+          <div className="w-[140px] border-r overflow-y-auto shrink-0 bg-muted/30">
+            {filteredProviders.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                className={`w-full text-left px-2.5 py-1.5 text-xs truncate transition-colors
+                  ${activeProvider === p.id
+                    ? "bg-accent text-accent-foreground font-medium"
+                    : "hover:bg-accent/50 text-muted-foreground"
+                  }`}
+                onMouseEnter={() => setActiveProvider(p.id)}
+                onClick={() => setActiveProvider(p.id)}
+              >
+                {p.name}
+                <span className="ml-1 text-[10px] opacity-50">
+                  {providerModels.get(p.id)?.length ?? 0}
+                </span>
+              </button>
+            ))}
+          </div>
+
+          {/* Right: model list */}
+          <div className="flex-1 overflow-y-auto">
+            {currentModels.length === 0 ? (
+              <div className="flex items-center justify-center h-full text-xs text-muted-foreground">
+                无可用模型
+              </div>
+            ) : (
+              currentModels.map((name) => (
+                <button
+                  key={name}
+                  type="button"
+                  className={`w-full text-left px-2.5 py-1.5 text-xs font-mono truncate transition-colors
+                    ${value === name
+                      ? "bg-primary/10 text-primary font-medium"
+                      : "hover:bg-accent/50"
+                    }`}
+                  onClick={() => {
+                    onChange(name);
+                    setOpen(false);
+                  }}
+                >
+                  {name}
+                  {value === name && (
+                    <Check className="size-3 inline-block ml-1" />
+                  )}
+                </button>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -323,6 +466,12 @@ export default function AgentConfigPage(): React.JSX.Element {
     () => models.map((m) => m.clientName).sort(),
     [models],
   );
+
+  // Providers (for model grouping)
+  const { data: providers = [] } = useQuery({
+    queryKey: queryKeys.providers.all,
+    queryFn: listProviders,
+  });
 
   // ── Protocol helpers ─────────────────────────────────────────────────
 
@@ -701,7 +850,7 @@ export default function AgentConfigPage(): React.JSX.Element {
                                 {t("agents.currentPort")}:
                               </span>
                               <span className="font-mono text-muted-foreground">
-                                {claudeConfig.proxyPort ?? "--"}
+                                {proxyPort}
                               </span>
                             </div>
                             <div className="flex items-center gap-1">
@@ -798,25 +947,17 @@ export default function AgentConfigPage(): React.JSX.Element {
                         <label className="text-xs text-muted-foreground">
                           {mapping.label}
                         </label>
-                        <Select
+                        <ModelPicker
                           value={mapping.value}
-                          onValueChange={(v) => {
+                          onChange={(v) => {
                             const next = [...modelMappings];
                             next[i] = { ...next[i], value: v };
                             setModelMappings(next);
                           }}
-                        >
-                          <SelectTrigger className="w-full h-7 text-xs font-mono">
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {availableModels.map((name) => (
-                              <SelectItem key={name} value={name}>
-                                {name}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
+                          providers={providers}
+                          models={models}
+                          availableModels={availableModels}
+                        />
                       </div>
                     ))}
                   </div>
@@ -1013,35 +1154,22 @@ export default function AgentConfigPage(): React.JSX.Element {
                             {a.aliasName}
                           </span>
                           <span className="text-muted-foreground text-xs">→</span>
-                          <Select
-                            value={a.targetModel}
-                            onValueChange={(v) => {
-                              const next = [...modelAliases];
-                              next[i] = { ...next[i], targetModel: v };
-                              // Update via query cache for consistency
-                              queryClient.setQueryData(
-                                queryKeys.agents.modelAliases,
-                                next,
-                              );
-                            }}
-                          >
-                            <SelectTrigger
-                              className={`flex-1 h-7 text-xs font-mono ${
-                                a.targetModel
-                                  ? ""
-                                  : "border-amber-700"
-                              }`}
-                            >
-                              <SelectValue placeholder="(选择目标模型)" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {availableModels.map((n) => (
-                                <SelectItem key={n} value={n}>
-                                  {n}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
+                          <div className="flex-1">
+                            <ModelPicker
+                              value={a.targetModel}
+                              onChange={(v) => {
+                                const next = [...modelAliases];
+                                next[i] = { ...next[i], targetModel: v };
+                                queryClient.setQueryData(
+                                  queryKeys.agents.modelAliases,
+                                  next,
+                                );
+                              }}
+                              providers={providers}
+                              models={models}
+                              availableModels={availableModels}
+                            />
+                          </div>
                         </div>
                       ))}
                     </div>
