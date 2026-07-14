@@ -468,11 +468,11 @@ impl SeedOps {
                     .map_err(|e| Error::Backend(format!("invalid channels: {e}")))?;
                 for ch in &channels {
                     conn.execute(
-                        "INSERT INTO channels (id, name, api_key, protocol, protocols, \
+                        "INSERT INTO channels (id, name, api_key, base_url, protocol, protocols, \
                          is_builtin, enabled, created_at, updated_at, billing_type, \
                          monthly_quota, quota_policy, priority) VALUES (?1, ?2, ?3, ?4, ?5, ?6, \
-                         ?7, ?8, ?9, ?10, ?11, ?12, ?13) ON CONFLICT(id) DO UPDATE SET name = \
-                         excluded.name, protocol = excluded.protocol, protocols = \
+                         ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14) ON CONFLICT(id) DO UPDATE SET name \
+                         = excluded.name, protocol = excluded.protocol, protocols = \
                          excluded.protocols, is_builtin = excluded.is_builtin, updated_at = \
                          excluded.updated_at, billing_type = excluded.billing_type, monthly_quota \
                          = excluded.monthly_quota, quota_policy = excluded.quota_policy, priority \
@@ -481,6 +481,7 @@ impl SeedOps {
                             ch.id,
                             ch.name,
                             ch.api_key,
+                            "", // base_url: legacy column, now sourced from protocols JSON
                             ch.protocol,
                             ch.protocols,
                             ch.is_builtin,
