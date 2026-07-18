@@ -13,7 +13,7 @@
     },
     "channels": {
       "file": "channels.json",
-      "sha256": "c386c169c82b7b789bc4d79041fae9e512a6b87ce4be3110a0656f00f37e12c6"
+      "sha256": "3a1d6ad7da63d1ad1c554bdb13d1e318badc574054c7733966daad5104d198aa"
     },
     "modelMappings": {
       "file": "model_mappings.json",
