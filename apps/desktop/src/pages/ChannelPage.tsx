@@ -316,7 +316,7 @@ export default function ChannelPage(): React.JSX.Element {
     apiKeyRef: "",
     baseUrl: "",
     billingType: "Metered" as BillingType,
-    selectedProtocol: "" as string,
+    selectedProtocols: [] as string[],
   });
 
   // Binding editing (from model tab -> channel detail)
@@ -325,7 +325,7 @@ export default function ChannelPage(): React.JSX.Element {
     priceInput: "",
     priceOutput: "",
     currency: "",
-    protocol: "OpenaiChat" as Protocol,
+    selectedProtocols: [] as string[],
     path: "",
     upstreamName: "",
   });
@@ -345,7 +345,7 @@ export default function ChannelPage(): React.JSX.Element {
     priceInput: "",
     priceOutput: "",
     currency: "USD",
-    protocol: "OpenaiChat" as Protocol,
+    selectedProtocols: [] as string[],
     path: "/v1/chat/completions",
   });
   const [deletingChannelBindingId, setDeletingChannelBindingId] = useState<string | null>(null);
@@ -552,13 +552,13 @@ export default function ChannelPage(): React.JSX.Element {
 
   const handleStartEditChannel = useCallback(() => {
     if (!selectedChannel) return;
-    // Parse protocols JSON — pick the first protocol for single-select
-    let firstProtocol = "";
+    // Parse protocols JSON into array
+    let parsedProtocols: string[] = [];
     try {
       const prots = JSON.parse(selectedChannel.protocols || "[]") as {
         protocol: string;
       }[];
-      firstProtocol = prots[0]?.protocol ?? "";
+      parsedProtocols = prots.map((p) => p.protocol);
     } catch {
       /* use empty */
     }
@@ -573,15 +573,15 @@ export default function ChannelPage(): React.JSX.Element {
       apiKeyRef: selectedChannel.apiKeyRef,
       baseUrl: extractBaseUrl(selectedChannel.protocols, selectedChannel.baseUrl),
       billingType: selectedChannel.billingType,
-      selectedProtocol: firstProtocol,
+      selectedProtocols: parsedProtocols,
     });
     setEditingChannel(true);
   }, [selectedChannel]);
 
   const handleSaveChannel = useCallback(async () => {
     if (!selectedChannel) return;
-    if (!channelEditForm.selectedProtocol) {
-      toast.error(t("channels.saveFailed") ?? "A protocol is required");
+    if (channelEditForm.selectedProtocols.length === 0) {
+      toast.error(t("channels.saveFailed") ?? "At least one protocol is required");
       return;
     }
     const priority =
@@ -590,13 +590,13 @@ export default function ChannelPage(): React.JSX.Element {
       ? parseInt(channelEditForm.monthlyQuota, 10)
       : undefined;
     try {
-      // Build protocols JSON from selected protocol (using baseUrl from form)
-      const protocolsJson = JSON.stringify([
-        {
-          protocol: channelEditForm.selectedProtocol,
+      // Build protocols JSON from selected protocols (using baseUrl from form)
+      const protocolsJson = JSON.stringify(
+        channelEditForm.selectedProtocols.map((p) => ({
+          protocol: p,
           baseUrl: channelEditForm.baseUrl || extractBaseUrl(selectedChannel?.protocols || "", selectedChannel?.baseUrl),
-        },
-      ]);
+        })),
+      );
       await updateChannel.mutateAsync({
         id: selectedChannel.id,
         name: channelEditForm.name.trim() || selectedChannel.name,
@@ -633,9 +633,12 @@ export default function ChannelPage(): React.JSX.Element {
     if (!selectedChannel || !focusModelBinding) return;
     const pi = parseFloat(bindingEditForm.priceInput);
     const po = parseFloat(bindingEditForm.priceOutput);
-    const newProtocols = JSON.stringify([
-      { protocol: bindingEditForm.protocol, path: bindingEditForm.path },
-    ]);
+    const protocolsToSave = bindingEditForm.selectedProtocols.length > 0
+      ? bindingEditForm.selectedProtocols
+      : [bindingEditForm.path ? "openai_chat" : "openai_chat"];
+    const newProtocols = JSON.stringify(
+      protocolsToSave.map((p) => ({ protocol: p, path: bindingEditForm.path || "/v1/chat/completions" })),
+    );
     try {
       await updateBinding.mutateAsync({
         channelId: selectedChannel.id,
@@ -692,13 +695,13 @@ export default function ChannelPage(): React.JSX.Element {
     protocols: string;
   }) => {
     setChannelBindingEditingId(cm.modelId);
-    // Parse protocols to get current protocol and path
-    let protocol: Protocol = "OpenaiChat";
+    // Parse protocols to get current protocols and path
+    let protocols: string[] = [];
     let path = "/v1/chat/completions";
     try {
       const prots = JSON.parse(cm.protocols || "[]") as { protocol: string; path: string }[];
       if (prots.length > 0) {
-        protocol = prots[0].protocol as Protocol;
+        protocols = prots.map((p) => p.protocol);
         path = prots[0].path || path;
       }
     } catch { /* use defaults */ }
@@ -707,7 +710,7 @@ export default function ChannelPage(): React.JSX.Element {
       priceInput: String(cm.priceInput),
       priceOutput: String(cm.priceOutput),
       currency: cm.currency,
-      protocol,
+      selectedProtocols: protocols,
       path,
     });
   }, []);
@@ -716,9 +719,12 @@ export default function ChannelPage(): React.JSX.Element {
     if (!selectedChannel || !channelBindingEditingId) return;
     const pi = parseFloat(channelBindingEditForm.priceInput);
     const po = parseFloat(channelBindingEditForm.priceOutput);
-    const newProtocols = JSON.stringify([
-      { protocol: channelBindingEditForm.protocol, path: channelBindingEditForm.path },
-    ]);
+    const newProtocols = JSON.stringify(
+      channelBindingEditForm.selectedProtocols.map((p) => ({
+        protocol: p,
+        path: channelBindingEditForm.path,
+      })),
+    );
     try {
       await updateBinding.mutateAsync({
         channelId: selectedChannel.id,
@@ -1062,29 +1068,6 @@ export default function ChannelPage(): React.JSX.Element {
       toast.error(`${t("channels.deleteFailed") ?? "Delete failed"}: ${String(e)}`);
     }
   }, [deletingModelId, deleteModelMutation, t, selectedModelId]);
-
-  // ── Dirty check for channel edit form ──
-  const isChannelDirty = useMemo(() => {
-    if (!selectedChannel) return false;
-    const f = channelEditForm;
-    const origBaseUrl = extractBaseUrl(selectedChannel.protocols, selectedChannel.baseUrl);
-    let origProtocol = "";
-    try {
-      const prots = JSON.parse(selectedChannel.protocols || "[]") as { protocol: string }[];
-      origProtocol = prots[0]?.protocol ?? "";
-    } catch { /* use empty */ }
-    return (
-      f.name !== selectedChannel.name ||
-      f.priority !== String(selectedChannel.priority) ||
-      f.enabled !== selectedChannel.enabled ||
-      f.monthlyQuota !== (selectedChannel.monthlyQuota ? String(selectedChannel.monthlyQuota) : "") ||
-      f.quotaPolicy !== selectedChannel.quotaPolicy ||
-      f.apiKeyRef !== selectedChannel.apiKeyRef ||
-      f.baseUrl !== origBaseUrl ||
-      f.billingType !== selectedChannel.billingType ||
-      f.selectedProtocol !== origProtocol
-    );
-  }, [selectedChannel, channelEditForm]);
 
   // ── Render helpers ──
 
@@ -1545,21 +1528,18 @@ export default function ChannelPage(): React.JSX.Element {
             variant="ghost"
             size="icon-xs"
             onClick={() => {
-              const p = (() => {
+              const parsed = (() => {
                 try {
                   const arr = JSON.parse(
                     focusModelBinding.protocols || "[]",
-                  ) as { protocol: Protocol; path: string }[];
-                  const r = arr[0];
-                  return r
-                    ? { protocol: r.protocol, path: r.path }
-                    : {
-                        protocol: "OpenaiChat" as Protocol,
-                        path: "/v1/chat/completions",
-                      };
+                  ) as { protocol: string; path: string }[];
+                  return {
+                    protocols: arr.map((x) => x.protocol),
+                    path: arr[0]?.path ?? "/v1/chat/completions",
+                  };
                 } catch {
                   return {
-                    protocol: "OpenaiChat" as Protocol,
+                    protocols: ["openai_chat"] as string[],
                     path: "/v1/chat/completions",
                   };
                 }
@@ -1568,8 +1548,8 @@ export default function ChannelPage(): React.JSX.Element {
                 priceInput: String(focusModelBinding.priceInput),
                 priceOutput: String(focusModelBinding.priceOutput),
                 currency: focusModelBinding.currency,
-                protocol: p.protocol,
-                path: p.path,
+                selectedProtocols: parsed.protocols,
+                path: parsed.path,
                 upstreamName:
                   focusModelBinding.upstreamName || focusModel.clientName,
               });
@@ -1642,10 +1622,10 @@ export default function ChannelPage(): React.JSX.Element {
             </Field>
             <Field label={t("channels.protocolLabel")}>
               {(() => {
-                const chProts: { protocol: Protocol; path: string }[] = (() => {
+                const chProts: { protocol: string; path: string }[] = (() => {
                   try {
                     return JSON.parse(selectedChannel.protocols || "[]") as {
-                      protocol: Protocol;
+                      protocol: string;
                       path: string;
                     }[];
                   } catch {
@@ -1655,29 +1635,27 @@ export default function ChannelPage(): React.JSX.Element {
                 if (chProts.length === 0)
                   return <Input readOnly value="--" />;
                 return (
-                  <Select
-                    value={bindingEditForm.protocol}
-                    onValueChange={(v) => {
-                      const proto = v as Protocol;
-                      const match = chProts.find((p) => p.protocol === proto);
-                      setBindingEditForm((f) => ({
-                        ...f,
-                        protocol: proto,
-                        path: match?.path ?? "",
-                      }));
-                    }}
-                  >
-                    <SelectTrigger className="w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {chProts.map((p, i) => (
-                        <SelectItem key={i} value={p.protocol}>
-                          {tProtocol(p.protocol, t)} ({p.path})
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  <div className="space-y-1.5">
+                    {chProts.map((p, i) => (
+                      <label
+                        key={i}
+                        className="flex items-center gap-2 cursor-pointer text-sm"
+                      >
+                        <Checkbox
+                          checked={bindingEditForm.selectedProtocols.includes(p.protocol)}
+                          onCheckedChange={(checked) => {
+                            setBindingEditForm((f) => ({
+                              ...f,
+                              selectedProtocols: checked
+                                ? [...f.selectedProtocols, p.protocol]
+                                : f.selectedProtocols.filter((v) => v !== p.protocol),
+                            }));
+                          }}
+                        />
+                        <span>{tProtocol(p.protocol, t)} ({p.path})</span>
+                      </label>
+                    ))}
+                  </div>
                 );
               })()}
             </Field>
@@ -1833,20 +1811,32 @@ export default function ChannelPage(): React.JSX.Element {
                 </SelectContent>
               </Select>
             </Field>
-            <Field label={t("channels.protocolLabel") ?? "Protocol"}>
-              <Select
-                value={channelEditForm.selectedProtocol}
-                onValueChange={(v) =>
-                  setChannelEditForm((f) => ({ ...f, selectedProtocol: v }))
-                }
-              >
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="anthropic_messages">Anthropic Messages</SelectItem>
-                  <SelectItem value="openai_chat">OpenAI Chat</SelectItem>
-                  <SelectItem value="openai_responses">OpenAI Responses</SelectItem>
-                </SelectContent>
-              </Select>
+            <Field label={t("channels.protocolLabel") ?? "Protocols"}>
+              <div className="space-y-1.5">
+                {([
+                  { value: "anthropic_messages", label: "Anthropic Messages" },
+                  { value: "openai_chat", label: "OpenAI Chat" },
+                  { value: "openai_responses", label: "OpenAI Responses" },
+                ] as const).map((p) => (
+                  <label
+                    key={p.value}
+                    className="flex items-center gap-2 cursor-pointer text-sm"
+                  >
+                    <Checkbox
+                      checked={channelEditForm.selectedProtocols.includes(p.value)}
+                      onCheckedChange={(checked) => {
+                        setChannelEditForm((f) => ({
+                          ...f,
+                          selectedProtocols: checked
+                            ? [...f.selectedProtocols, p.value]
+                            : f.selectedProtocols.filter((v) => v !== p.value),
+                        }));
+                      }}
+                    />
+                    {p.label}
+                  </label>
+                ))}
+              </div>
             </Field>
             <div className="grid grid-cols-2 gap-3">
               <Field label={t("channels.priority")}>
@@ -1961,7 +1951,7 @@ export default function ChannelPage(): React.JSX.Element {
             <Button
               size="sm"
               onClick={handleSaveChannel}
-              disabled={updateChannel.isPending || !isChannelDirty}
+              disabled={updateChannel.isPending}
             >
               <Save className="h-3.5 w-3.5" />
               {t("common.save")}
@@ -2347,7 +2337,10 @@ export default function ChannelPage(): React.JSX.Element {
                   })();
                   const fallbackProts = channelProts.length > 0
                     ? channelProts
-                    : [{ protocol: "OpenaiChat", path: "/v1/chat/completions" }, { protocol: "AnthropicMessages", path: "/v1/messages" }];
+                    : [
+                        { protocol: "anthropic_messages", path: "/v1/messages" },
+                        { protocol: "openai_chat", path: "/v1/chat/completions" },
+                      ];
                   return (
                     <div className="space-y-1.5 rounded border border-border p-3">
                       {fallbackProts.map((p, i) => {
@@ -2514,20 +2507,48 @@ export default function ChannelPage(): React.JSX.Element {
                               </SelectContent>
                             </Select>
                           </Field>
-                          <Field label={t("channels.protocolLabel") ?? "Protocol"}>
-                            <Select
-                              value={channelBindingEditForm.protocol}
-                              onValueChange={(v) =>
-                                setChannelBindingEditForm((f) => ({ ...f, protocol: v as Protocol }))
-                              }
-                            >
-                              <SelectTrigger><SelectValue /></SelectTrigger>
-                              <SelectContent>
-                                <SelectItem value="AnthropicMessages">AnthropicMessages</SelectItem>
-                                <SelectItem value="OpenaiChat">OpenaiChat</SelectItem>
-                                <SelectItem value="OpenaiResponses">OpenaiResponses</SelectItem>
-                              </SelectContent>
-                            </Select>
+                          <Field label={t("channels.protocolLabel") ?? "Protocols"}>
+                            {(() => {
+                              const channelProts: { protocol: string; path: string }[] = (() => {
+                                try {
+                                  return JSON.parse(selectedChannel?.protocols || "[]") as {
+                                    protocol: string;
+                                    path: string;
+                                  }[];
+                                } catch {
+                                  return [];
+                                }
+                              })();
+                              const opts = channelProts.length > 0
+                                ? channelProts
+                                : [
+                                    { protocol: "anthropic_messages", path: "/v1/messages" },
+                                    { protocol: "openai_chat", path: "/v1/chat/completions" },
+                                  ];
+                              return (
+                                <div className="space-y-1.5">
+                                  {opts.map((p, i) => (
+                                    <label
+                                      key={i}
+                                      className="flex items-center gap-2 cursor-pointer text-sm"
+                                    >
+                                      <Checkbox
+                                        checked={channelBindingEditForm.selectedProtocols.includes(p.protocol)}
+                                        onCheckedChange={(checked) => {
+                                          setChannelBindingEditForm((f) => ({
+                                            ...f,
+                                            selectedProtocols: checked
+                                              ? [...f.selectedProtocols, p.protocol]
+                                              : f.selectedProtocols.filter((v) => v !== p.protocol),
+                                          }));
+                                        }}
+                                      />
+                                      <span>{tProtocol(p.protocol, t)}</span>
+                                    </label>
+                                  ))}
+                                </div>
+                              );
+                            })()}
                           </Field>
                         </div>
                         <div className="flex justify-end gap-2 pt-1">

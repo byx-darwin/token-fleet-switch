@@ -670,16 +670,36 @@ pub fn resolve_channel_model_bindings(
             let model = models
                 .iter()
                 .find(|mo| mo["clientName"].as_str() == Some(client_name));
-            let price_input = model
-                .and_then(|mo| mo["priceInput"].as_f64())
+
+            // Read per-binding pricing overrides from the mapping's `pricing_json`
+            // field first; fall back to the model's base prices when not set.
+            let pricing: serde_json::Value = m["pricingJson"]
+                .as_str()
+                .and_then(|s| serde_json::from_str(s).ok())
+                .or_else(|| {
+                    m["pricing_json"]
+                        .as_str()
+                        .and_then(|s| serde_json::from_str(s).ok())
+                })
+                .unwrap_or(serde_json::Value::Null);
+
+            let price_input = pricing.get("input")
+                .and_then(serde_json::Value::as_f64)
+                .or_else(|| model.and_then(|mo| mo["priceInput"].as_f64()))
                 .unwrap_or(0.0);
-            let price_output = model
-                .and_then(|mo| mo["priceOutput"].as_f64())
+            let price_output = pricing.get("output")
+                .and_then(serde_json::Value::as_f64)
+                .or_else(|| model.and_then(|mo| mo["priceOutput"].as_f64()))
                 .unwrap_or(0.0);
-            let currency = model
-                .and_then(|mo| mo["currency"].as_str())
-                .unwrap_or("CNY")
-                .to_string();
+            let currency = pricing.get("currency")
+                .and_then(|v| v.as_str())
+                .map(ToString::to_string)
+                .or_else(|| {
+                    model
+                        .and_then(|mo| mo["currency"].as_str())
+                        .map(ToString::to_string)
+                })
+                .unwrap_or_else(|| "CNY".to_string());
             Some(ChannelModelBinding {
                 channel_id: ch_id.to_string(),
                 model_id,
