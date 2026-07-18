@@ -608,6 +608,12 @@ async fn forward_to_upstream(
         .filter(|p| !p.is_empty())
         .unwrap_or(&proxy_req.path);
     let url = format!("{}{}", channel.url.trim_end_matches('/'), path);
+    tracing::info!(
+        upstream_url = %url,
+        rewrite_path = ?channel.rewrite_path,
+        original_path = %proxy_req.path,
+        "forwarding to upstream"
+    );
 
     let mut req_builder = client
         .request(proxy_req.method.clone(), &url)
