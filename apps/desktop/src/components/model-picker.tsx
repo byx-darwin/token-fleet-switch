@@ -1,4 +1,5 @@
-import { useState, useRef, useEffect, useMemo } from "react";
+import { useState, useRef, useEffect, useMemo, useLayoutEffect } from "react";
+import { createPortal } from "react-dom";
 import { ChevronDown, Check } from "lucide-react";
 
 /**
@@ -49,6 +50,19 @@ export default function ModelPicker({
   const [open, setOpen] = useState(false);
   const [activeProvider, setActiveProvider] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const dropdownRef = useRef<HTMLDivElement>(null);
+  const [dropdownPos, setDropdownPos] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
+
+  // Calculate dropdown position when opening
+  useLayoutEffect(() => {
+    if (open && containerRef.current) {
+      const rect = containerRef.current.getBoundingClientRect();
+      setDropdownPos({
+        top: rect.bottom + 4,
+        left: rect.left,
+      });
+    }
+  }, [open]);
 
   // Build the available set for filtering
   const availableSet = useMemo(() => {
@@ -102,9 +116,13 @@ export default function ModelPicker({
   useEffect(() => {
     if (!open) return;
     const handler = (e: MouseEvent) => {
+      const target = e.target as Node;
+      // Check if click is outside both the trigger and the portal dropdown
       if (
         containerRef.current &&
-        !containerRef.current.contains(e.target as Node)
+        !containerRef.current.contains(target) &&
+        dropdownRef.current &&
+        !dropdownRef.current.contains(target)
       ) {
         setOpen(false);
       }
@@ -118,24 +136,28 @@ export default function ModelPicker({
     : [];
 
   return (
-    <div ref={containerRef} className="relative">
-      <button
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        className="w-full h-7 px-2 text-xs font-mono bg-background border rounded-md
-                   flex items-center justify-between hover:border-foreground/30
-                   transition-colors text-left"
-      >
-        <span className={displayValue ? "" : "text-muted-foreground"}>
-          {displayValue || placeholder}
-        </span>
-        <ChevronDown className="size-3 shrink-0 opacity-50" />
-      </button>
+    <>
+      <div ref={containerRef} className="relative">
+        <button
+          type="button"
+          onClick={() => setOpen((o) => !o)}
+          className="w-full h-7 px-2 text-xs font-mono bg-background border rounded-md
+                     flex items-center justify-between hover:border-foreground/30
+                     transition-colors text-left"
+        >
+          <span className={displayValue ? "" : "text-muted-foreground"}>
+            {displayValue || placeholder}
+          </span>
+          <ChevronDown className="size-3 shrink-0 opacity-50" />
+        </button>
+      </div>
 
-      {open && (
+      {open && createPortal(
         <div
-          className="absolute z-50 mt-1 w-[420px] h-[280px] bg-popover border rounded-md
+          ref={dropdownRef}
+          className="fixed z-[9999] w-[420px] h-[280px] bg-popover border rounded-md
                      shadow-lg flex overflow-hidden"
+          style={{ top: dropdownPos.top, left: dropdownPos.left }}
         >
           {/* Left: provider list */}
           <div className="w-[140px] border-r overflow-y-auto shrink-0 bg-muted/30">
@@ -200,8 +222,9 @@ export default function ModelPicker({
               })
             )}
           </div>
-        </div>
+        </div>,
+        document.body
       )}
-    </div>
+    </>
   );
 }
