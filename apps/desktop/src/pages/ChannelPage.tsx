@@ -37,7 +37,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Spinner } from "@/components/Spinner";
 import { EmptyState } from "@/components/EmptyState";
@@ -210,6 +209,40 @@ function healthBadgeVariant(
 
 // ── Page Component ─────────────────────────────────────────────────────────────
 
+/** Compact key-value row for detail panels. */
+function DetailItem({
+  label,
+  children,
+}: {
+  label: string;
+  children: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <div className="flex items-start justify-between gap-4">
+      <span className="text-xs text-muted-foreground shrink-0">{label}</span>
+      <span className="text-xs text-foreground text-right">{children}</span>
+    </div>
+  );
+}
+
+/** Inline form field wrapper. */
+function Field({
+  label,
+  children,
+}: {
+  label: string;
+  children: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <label className="flex flex-col gap-1">
+      <span className="text-xs font-medium text-muted-foreground">
+        {label}
+      </span>
+      {children}
+    </label>
+  );
+}
+
 export default function ChannelPage(): React.JSX.Element {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -282,7 +315,7 @@ export default function ChannelPage(): React.JSX.Element {
     apiKeyRef: "",
     baseUrl: "",
     billingType: "Metered" as BillingType,
-    selectedProtocols: [] as string[],
+    selectedProtocol: "" as string,
   });
 
   // Binding editing (from model tab -> channel detail)
@@ -518,13 +551,13 @@ export default function ChannelPage(): React.JSX.Element {
 
   const handleStartEditChannel = useCallback(() => {
     if (!selectedChannel) return;
-    // Parse protocols JSON into array
-    let parsedProtocols: string[] = [];
+    // Parse protocols JSON — pick the first protocol for single-select
+    let firstProtocol = "";
     try {
       const prots = JSON.parse(selectedChannel.protocols || "[]") as {
         protocol: string;
       }[];
-      parsedProtocols = prots.map((p) => p.protocol);
+      firstProtocol = prots[0]?.protocol ?? "";
     } catch {
       /* use empty */
     }
@@ -539,15 +572,15 @@ export default function ChannelPage(): React.JSX.Element {
       apiKeyRef: selectedChannel.apiKeyRef,
       baseUrl: extractBaseUrl(selectedChannel.protocols, selectedChannel.baseUrl),
       billingType: selectedChannel.billingType,
-      selectedProtocols: parsedProtocols,
+      selectedProtocol: firstProtocol,
     });
     setEditingChannel(true);
   }, [selectedChannel]);
 
   const handleSaveChannel = useCallback(async () => {
     if (!selectedChannel) return;
-    if (channelEditForm.selectedProtocols.length === 0) {
-      toast.error(t("channels.saveFailed") ?? "At least one protocol is required");
+    if (!channelEditForm.selectedProtocol) {
+      toast.error(t("channels.saveFailed") ?? "A protocol is required");
       return;
     }
     const priority =
@@ -556,13 +589,13 @@ export default function ChannelPage(): React.JSX.Element {
       ? parseInt(channelEditForm.monthlyQuota, 10)
       : undefined;
     try {
-      // Build protocols JSON from selected protocols (using baseUrl from form)
-      const protocolsJson = JSON.stringify(
-        channelEditForm.selectedProtocols.map((p) => ({
-          protocol: p,
+      // Build protocols JSON from selected protocol (using baseUrl from form)
+      const protocolsJson = JSON.stringify([
+        {
+          protocol: channelEditForm.selectedProtocol,
           baseUrl: channelEditForm.baseUrl || extractBaseUrl(selectedChannel?.protocols || "", selectedChannel?.baseUrl),
-        })),
-      );
+        },
+      ]);
       await updateChannel.mutateAsync({
         id: selectedChannel.id,
         name: channelEditForm.name.trim() || selectedChannel.name,
@@ -1029,41 +1062,30 @@ export default function ChannelPage(): React.JSX.Element {
     }
   }, [deletingModelId, deleteModelMutation, t, selectedModelId]);
 
+  // ── Dirty check for channel edit form ──
+  const isChannelDirty = useMemo(() => {
+    if (!selectedChannel) return false;
+    const f = channelEditForm;
+    const origBaseUrl = extractBaseUrl(selectedChannel.protocols, selectedChannel.baseUrl);
+    let origProtocol = "";
+    try {
+      const prots = JSON.parse(selectedChannel.protocols || "[]") as { protocol: string }[];
+      origProtocol = prots[0]?.protocol ?? "";
+    } catch { /* use empty */ }
+    return (
+      f.name !== selectedChannel.name ||
+      f.priority !== String(selectedChannel.priority) ||
+      f.enabled !== selectedChannel.enabled ||
+      f.monthlyQuota !== (selectedChannel.monthlyQuota ? String(selectedChannel.monthlyQuota) : "") ||
+      f.quotaPolicy !== selectedChannel.quotaPolicy ||
+      f.apiKeyRef !== selectedChannel.apiKeyRef ||
+      f.baseUrl !== origBaseUrl ||
+      f.billingType !== selectedChannel.billingType ||
+      f.selectedProtocol !== origProtocol
+    );
+  }, [selectedChannel, channelEditForm]);
+
   // ── Render helpers ──
-
-  /** Compact key-value row for detail panels. */
-  function DetailItem({
-    label,
-    children,
-  }: {
-    label: string;
-    children: React.ReactNode;
-  }): React.JSX.Element {
-    return (
-      <div className="flex items-start justify-between gap-4">
-        <span className="text-xs text-muted-foreground shrink-0">{label}</span>
-        <span className="text-xs text-foreground text-right">{children}</span>
-      </div>
-    );
-  }
-
-  /** Inline form field wrapper. */
-  function Field({
-    label,
-    children,
-  }: {
-    label: string;
-    children: React.ReactNode;
-  }): React.JSX.Element {
-    return (
-      <label className="flex flex-col gap-1">
-        <span className="text-xs font-medium text-muted-foreground">
-          {label}
-        </span>
-        {children}
-      </label>
-    );
-  }
 
   // ── Render: Model Detail Panel ──
 
@@ -1810,32 +1832,20 @@ export default function ChannelPage(): React.JSX.Element {
                 </SelectContent>
               </Select>
             </Field>
-            <Field label={t("channels.protocolLabel") ?? "Protocols"}>
-              <div className="space-y-1.5">
-                {([
-                  { value: "anthropic_messages", label: "Anthropic Messages" },
-                  { value: "openai_chat", label: "OpenAI Chat" },
-                  { value: "openai_responses", label: "OpenAI Responses" },
-                ] as const).map((p) => (
-                  <label
-                    key={p.value}
-                    className="flex items-center gap-2 cursor-pointer text-sm"
-                  >
-                    <Checkbox
-                      checked={channelEditForm.selectedProtocols.includes(p.value)}
-                      onCheckedChange={(checked) => {
-                        setChannelEditForm((f) => ({
-                          ...f,
-                          selectedProtocols: checked
-                            ? [...f.selectedProtocols, p.value]
-                            : f.selectedProtocols.filter((v) => v !== p.value),
-                        }));
-                      }}
-                    />
-                    {p.label}
-                  </label>
-                ))}
-              </div>
+            <Field label={t("channels.protocolLabel") ?? "Protocol"}>
+              <Select
+                value={channelEditForm.selectedProtocol}
+                onValueChange={(v) =>
+                  setChannelEditForm((f) => ({ ...f, selectedProtocol: v }))
+                }
+              >
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="anthropic_messages">Anthropic Messages</SelectItem>
+                  <SelectItem value="openai_chat">OpenAI Chat</SelectItem>
+                  <SelectItem value="openai_responses">OpenAI Responses</SelectItem>
+                </SelectContent>
+              </Select>
             </Field>
             <div className="grid grid-cols-2 gap-3">
               <Field label={t("channels.priority")}>
@@ -1950,7 +1960,7 @@ export default function ChannelPage(): React.JSX.Element {
             <Button
               size="sm"
               onClick={handleSaveChannel}
-              disabled={updateChannel.isPending}
+              disabled={updateChannel.isPending || !isChannelDirty}
             >
               <Save className="h-3.5 w-3.5" />
               {t("common.save")}
