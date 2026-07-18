@@ -683,15 +683,18 @@ pub fn resolve_channel_model_bindings(
                 })
                 .unwrap_or(serde_json::Value::Null);
 
-            let price_input = pricing.get("input")
+            let price_input = pricing
+                .get("input")
                 .and_then(serde_json::Value::as_f64)
                 .or_else(|| model.and_then(|mo| mo["priceInput"].as_f64()))
                 .unwrap_or(0.0);
-            let price_output = pricing.get("output")
+            let price_output = pricing
+                .get("output")
                 .and_then(serde_json::Value::as_f64)
                 .or_else(|| model.and_then(|mo| mo["priceOutput"].as_f64()))
                 .unwrap_or(0.0);
-            let currency = pricing.get("currency")
+            let currency = pricing
+                .get("currency")
                 .and_then(|v| v.as_str())
                 .map(ToString::to_string)
                 .or_else(|| {
