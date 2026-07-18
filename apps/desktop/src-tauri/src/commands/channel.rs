@@ -1029,6 +1029,10 @@ pub async fn test_channel_connection(
         .get("protocol")
         .and_then(serde_json::Value::as_str)
         .unwrap_or("");
+    let rewrite_path = first
+        .get("rewritePath")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("");
 
     // Find the cheapest enabled model mapping.
     let mappings = state
@@ -1072,19 +1076,41 @@ pub async fn test_channel_connection(
     };
 
     // Build probe request URL and body based on protocol.
+    // Use rewritePath if configured, otherwise use default paths.
     let (url, body) = match protocol_str {
-        "openai_chat" => (
-            format!("{base_url}/v1/chat/completions"),
-            serde_json::json!({"model": upstream_name, "max_tokens": 1, "messages": [{"role": "user", "content": "hi"}]}),
-        ),
-        "anthropic_messages" => (
-            format!("{base_url}/v1/messages"),
-            serde_json::json!({"model": upstream_name, "max_tokens": 1, "messages": [{"role": "user", "content": "hi"}]}),
-        ),
-        "openai_responses" => (
-            format!("{base_url}/v1/responses"),
-            serde_json::json!({"model": upstream_name, "input": "hi"}),
-        ),
+        "openai_chat" => {
+            let path = if rewrite_path.is_empty() {
+                "/v1/chat/completions".to_string()
+            } else {
+                rewrite_path.to_string()
+            };
+            (
+                format!("{base_url}{path}"),
+                serde_json::json!({"model": upstream_name, "max_tokens": 1, "messages": [{"role": "user", "content": "hi"}]}),
+            )
+        }
+        "anthropic_messages" => {
+            let path = if rewrite_path.is_empty() {
+                "/v1/messages".to_string()
+            } else {
+                rewrite_path.to_string()
+            };
+            (
+                format!("{base_url}{path}"),
+                serde_json::json!({"model": upstream_name, "max_tokens": 1, "messages": [{"role": "user", "content": "hi"}]}),
+            )
+        }
+        "openai_responses" => {
+            let path = if rewrite_path.is_empty() {
+                "/v1/responses".to_string()
+            } else {
+                rewrite_path.to_string()
+            };
+            (
+                format!("{base_url}{path}"),
+                serde_json::json!({"model": upstream_name, "input": "hi"}),
+            )
+        }
         _ => {
             return Ok(ConnectionTestResult {
                 success: false,
