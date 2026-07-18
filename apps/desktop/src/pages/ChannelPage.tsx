@@ -42,6 +42,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Spinner } from "@/components/Spinner";
 import { EmptyState } from "@/components/EmptyState";
 import { ConfirmDeleteDialog } from "@/components/ConfirmDeleteDialog";
+import ModelPicker from "@/components/model-picker";
 import { toast } from "sonner";
 import {
   useProviders,
@@ -421,6 +422,12 @@ export default function ChannelPage(): React.JSX.Element {
   }, [models, channelBoundModels]);
 
   const hasAvailableModels = availableModels.length > 0;
+
+  // Available model IDs for the ModelPicker filter
+  const availableModelIds = useMemo(
+    () => availableModels.map((m) => m.id),
+    [availableModels],
+  );
 
   const focusModelBinding = focusModelId
     ? (bindings.find(
@@ -2073,21 +2080,15 @@ export default function ChannelPage(): React.JSX.Element {
             <div className="mb-4 rounded-lg border border-primary/30 bg-primary/5 p-4 space-y-4">
               {/* Model selector */}
               <Field label={t("channels.selectModel")}>
-                <Select
+                <ModelPicker
                   value={inlineBindForm.modelId}
-                  onValueChange={handleModelSelect}
-                >
-                  <SelectTrigger>
-                    <SelectValue placeholder={t("channels.selectModelPlaceholder")} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {availableModels.map((m) => (
-                      <SelectItem key={m.id} value={m.id}>
-                        {m.clientName}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                  onChange={handleModelSelect}
+                  providers={providers}
+                  models={models}
+                  availableModels={availableModelIds}
+                  mode="id"
+                  placeholder={t("channels.selectModelPlaceholder")}
+                />
               </Field>
 
               {/* Upstream name */}
