@@ -10,7 +10,7 @@
 consolidate-commits = true
 pre-release-commit-message = "chore: release {{version}}"
 tag-message = "{{version}}"
-tag-prefix = "v"
+tag-prefix = ""
 enable-all-features = true
 publish = true
 shared-version = true
