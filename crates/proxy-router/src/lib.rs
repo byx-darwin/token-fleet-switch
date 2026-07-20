@@ -1360,7 +1360,10 @@ mod tests {
             make_channel(
                 "dashscope-coding",
                 "DashScope Coding Plan",
-                make_protocols(ApiFormat::OpenaiChat, "https://coding.dashscope.aliyuncs.com"),
+                make_protocols(
+                    ApiFormat::OpenaiChat,
+                    "https://coding.dashscope.aliyuncs.com",
+                ),
                 vec![make_mapping_flatfee(
                     "qwen3.7-plus",
                     "qwen3.7-plus",
@@ -1392,7 +1395,10 @@ mod tests {
             make_channel(
                 "dashscope-coding",
                 "DashScope Coding Plan",
-                make_protocols(ApiFormat::OpenaiChat, "https://coding.dashscope.aliyuncs.com"),
+                make_protocols(
+                    ApiFormat::OpenaiChat,
+                    "https://coding.dashscope.aliyuncs.com",
+                ),
                 vec![ResolvedMapping {
                     mapping_id: "dashscope:qwen3.7-plus".into(),
                     client_name: "qwen3.7-plus".into(),
