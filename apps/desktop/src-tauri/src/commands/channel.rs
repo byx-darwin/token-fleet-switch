@@ -529,11 +529,7 @@ pub async fn update_channel(
         } else {
             "metered"
         };
-        if let Err(e) = state
-            .storage
-            .sync_mappings_billing(&id, sync_billing)
-            .await
-        {
+        if let Err(e) = state.storage.sync_mappings_billing(&id, sync_billing).await {
             tracing::warn!(
                 channel = %id,
                 error = %e,
