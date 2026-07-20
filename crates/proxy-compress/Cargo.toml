@@ -2,6 +2,7 @@
 name = "proxy-compress"
 description = "Schema and response compression to reduce token usage for TokenFleet proxy"
 version.workspace = true
+readme = "../../README.md"
 authors.workspace = true
 edition.workspace = true
 rust-version.workspace = true

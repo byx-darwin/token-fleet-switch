@@ -2,6 +2,7 @@
 name = "desktop-core"
 description = "Desktop application core types and utilities for TokenFleet Switch"
 version.workspace = true
+readme = "../../README.md"
 authors.workspace = true
 edition.workspace = true
 rust-version.workspace = true

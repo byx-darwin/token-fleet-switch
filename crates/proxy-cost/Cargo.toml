@@ -2,6 +2,7 @@
 name = "proxy-cost"
 description = "Cost calculation and tracking for TokenFleet proxy"
 version.workspace = true
+readme = "../../README.md"
 authors.workspace = true
 edition.workspace = true
 rust-version.workspace = true

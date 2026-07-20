@@ -2,6 +2,7 @@
 name = "proxy-router"
 description = "Model routing and channel selection strategies for TokenFleet proxy"
 version.workspace = true
+readme = "../../README.md"
 authors.workspace = true
 edition.workspace = true
 rust-version.workspace = true

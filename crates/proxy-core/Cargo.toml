@@ -2,6 +2,7 @@
 name = "proxy-core"
 description = "Core middleware trait, axum server engine, upstream forwarding, and auth for TokenFleet proxy"
 version.workspace = true
+readme = "../../README.md"
 authors.workspace = true
 edition.workspace = true
 rust-version.workspace = true

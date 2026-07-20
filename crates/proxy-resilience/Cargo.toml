@@ -2,6 +2,7 @@
 name = "proxy-resilience"
 description = "Circuit breaker, retry, and failover resilience patterns for TokenFleet proxy"
 version.workspace = true
+readme = "../../README.md"
 authors.workspace = true
 edition.workspace = true
 rust-version.workspace = true

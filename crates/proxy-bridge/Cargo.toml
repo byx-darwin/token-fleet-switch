@@ -2,6 +2,7 @@
 name = "proxy-bridge"
 description = "API protocol bridge for translating between different LLM API formats"
 version.workspace = true
+readme = "../../README.md"
 authors.workspace = true
 edition.workspace = true
 rust-version.workspace = true
