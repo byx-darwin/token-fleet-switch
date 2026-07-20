@@ -43,6 +43,8 @@ import { Spinner } from "@/components/Spinner";
 import { EmptyState } from "@/components/EmptyState";
 import { ConfirmDeleteDialog } from "@/components/ConfirmDeleteDialog";
 import ModelPicker from "@/components/model-picker";
+import ProtocolConfigEditor from "@/components/ProtocolConfigEditor";
+import type { ProtocolConfig } from "@/components/ProtocolConfigEditor";
 import { toast } from "sonner";
 import {
   useProviders,
@@ -316,7 +318,7 @@ export default function ChannelPage(): React.JSX.Element {
     apiKeyRef: "",
     baseUrl: "",
     billingType: "Metered" as BillingType,
-    selectedProtocols: [] as string[],
+    protocolConfigs: [] as ProtocolConfig[],
   });
 
   // Binding editing (from model tab -> channel detail)
@@ -552,13 +554,16 @@ export default function ChannelPage(): React.JSX.Element {
 
   const handleStartEditChannel = useCallback(() => {
     if (!selectedChannel) return;
-    // Parse protocols JSON into array
-    let parsedProtocols: string[] = [];
+    let parsedConfigs: ProtocolConfig[] = [];
     try {
       const prots = JSON.parse(selectedChannel.protocols || "[]") as {
         protocol: string;
+        rewritePath?: string;
       }[];
-      parsedProtocols = prots.map((p) => p.protocol);
+      parsedConfigs = prots.map((p) => ({
+        protocol: p.protocol,
+        rewritePath: p.rewritePath ?? "",
+      }));
     } catch {
       /* use empty */
     }
@@ -573,14 +578,14 @@ export default function ChannelPage(): React.JSX.Element {
       apiKeyRef: selectedChannel.apiKeyRef,
       baseUrl: extractBaseUrl(selectedChannel.protocols, selectedChannel.baseUrl),
       billingType: selectedChannel.billingType,
-      selectedProtocols: parsedProtocols,
+      protocolConfigs: parsedConfigs,
     });
     setEditingChannel(true);
   }, [selectedChannel]);
 
   const handleSaveChannel = useCallback(async () => {
     if (!selectedChannel) return;
-    if (channelEditForm.selectedProtocols.length === 0) {
+    if (channelEditForm.protocolConfigs.length === 0) {
       toast.error(t("channels.saveFailed") ?? "At least one protocol is required");
       return;
     }
@@ -590,11 +595,12 @@ export default function ChannelPage(): React.JSX.Element {
       ? parseInt(channelEditForm.monthlyQuota, 10)
       : undefined;
     try {
-      // Build protocols JSON from selected protocols (using baseUrl from form)
+      const resolvedBaseUrl = channelEditForm.baseUrl || extractBaseUrl(selectedChannel?.protocols || "", selectedChannel?.baseUrl);
       const protocolsJson = JSON.stringify(
-        channelEditForm.selectedProtocols.map((p) => ({
-          protocol: p,
-          baseUrl: channelEditForm.baseUrl || extractBaseUrl(selectedChannel?.protocols || "", selectedChannel?.baseUrl),
+        channelEditForm.protocolConfigs.map((c) => ({
+          protocol: c.protocol,
+          baseUrl: resolvedBaseUrl,
+          ...(c.rewritePath && { rewritePath: c.rewritePath }),
         })),
       );
       await updateChannel.mutateAsync({
@@ -1812,31 +1818,18 @@ export default function ChannelPage(): React.JSX.Element {
               </Select>
             </Field>
             <Field label={t("channels.protocolLabel") ?? "Protocols"}>
-              <div className="space-y-1.5">
-                {([
+              <ProtocolConfigEditor
+                value={channelEditForm.protocolConfigs}
+                onChange={(configs) =>
+                  setChannelEditForm((f) => ({ ...f, protocolConfigs: configs }))
+                }
+                protocols={[
                   { value: "anthropic_messages", label: "Anthropic Messages" },
                   { value: "openai_chat", label: "OpenAI Chat" },
                   { value: "openai_responses", label: "OpenAI Responses" },
-                ] as const).map((p) => (
-                  <label
-                    key={p.value}
-                    className="flex items-center gap-2 cursor-pointer text-sm"
-                  >
-                    <Checkbox
-                      checked={channelEditForm.selectedProtocols.includes(p.value)}
-                      onCheckedChange={(checked) => {
-                        setChannelEditForm((f) => ({
-                          ...f,
-                          selectedProtocols: checked
-                            ? [...f.selectedProtocols, p.value]
-                            : f.selectedProtocols.filter((v) => v !== p.value),
-                        }));
-                      }}
-                    />
-                    {p.label}
-                  </label>
-                ))}
-              </div>
+                ]}
+                showRewritePath
+              />
             </Field>
             <div className="grid grid-cols-2 gap-3">
               <Field label={t("channels.priority")}>
