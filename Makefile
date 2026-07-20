@@ -94,11 +94,22 @@ release: release-push ## Tag and publish a release (step 1: push + tag)
 	@echo "==> 查看 CI 状态: gh run list --limit 1"
 	@echo "==> CI 通过后执行: make release-publish"
 
-release-push: ## Step 1: 创建 tag、生成 CHANGELOG、推送
+release-push: sync-tauri-version ## Step 1: 创建 tag、生成 CHANGELOG、推送
 	@cargo release tag --execute --no-confirm
 	@git cliff -o CHANGELOG.md
 	@git commit -a -n -m "chore: update CHANGELOG.md" || true
 	@git push origin master --tags
+
+sync-tauri-version: ## Sync tauri.conf.json version from workspace Cargo.toml
+	@tauri_ver=$$(grep '^version' Cargo.toml | head -1 | sed 's/.*"\(.*\)".*/\1/'); \
+	conf_file=apps/desktop/src-tauri/tauri.conf.json; \
+	old_ver=$$(grep '"version"' $$conf_file | head -1 | sed 's/.*"\(.*\)".*/\1/'); \
+	if [ "$$tauri_ver" != "$$old_ver" ]; then \
+		echo "==> Syncing tauri.conf.json: $$old_ver → $$tauri_ver"; \
+		sed -i '' 's/"version": "[^"]*"/"version": "'$$tauri_ver'"/' $$conf_file; \
+		git add $$conf_file; \
+		git commit --author="baoyx <baoyx19870908@gmail.com>" -m "chore: sync tauri.conf.json to $$tauri_ver" || true; \
+	fi
 
 release-publish: ## Step 2: 发布到 crates.io（CI 通过后执行）
 	@cargo release push --execute --no-confirm
@@ -106,4 +117,4 @@ release-publish: ## Step 2: 发布到 crates.io（CI 通过后执行）
 .PHONY: help dev dev-isolated build check frontend frontend-build bundle run test test-watch \
         fmt clippy lint audit install-tools watch bench coverage docs \
         release-dry-run update-submodule check-agent-sync release release-push release-publish \
-        run-server
+        run-server sync-tauri-version
