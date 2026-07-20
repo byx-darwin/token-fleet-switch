@@ -124,7 +124,7 @@ pub trait Storage: Send + Sync + Debug {
     /// Called when the parent channel's `billing_type` changes so that
     /// `model_mappings.billing` stays consistent with `channels.billing_type`.
     /// The router reads `model_mappings.billing` to partition candidates into
-    /// FlatFee / Metered buckets — inconsistency breaks FlatFee priority.
+    /// `FlatFee` / `Metered` buckets — inconsistency breaks `FlatFee` priority.
     async fn sync_mappings_billing(&self, channel_id: &str, billing: &str) -> Result<(), Error>;
 
     /// Toggle a model mapping enabled/disabled.
