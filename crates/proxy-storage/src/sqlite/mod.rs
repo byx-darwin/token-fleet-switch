@@ -993,6 +993,24 @@ impl Storage for SqliteStorage {
         .map_err(|e| Error::Backend(format!("join error: {e}")))?
     }
 
+    async fn sync_mappings_billing(&self, channel_id: &str, billing: &str) -> Result<(), Error> {
+        let id = channel_id.to_string();
+        let billing = billing.to_string();
+        let pool = self.get_pool();
+
+        tokio::task::spawn_blocking(move || {
+            let conn = pool.get().map_err(|e| Error::Connection(e.to_string()))?;
+            conn.execute(
+                "UPDATE model_mappings SET billing = ?1 WHERE channel_id = ?2",
+                rusqlite::params![billing, id],
+            )
+            .map_err(|e| Error::Backend(e.to_string()))?;
+            Ok(())
+        })
+        .await
+        .map_err(|e| Error::Backend(format!("join error: {e}")))?
+    }
+
     async fn set_mapping_enabled(&self, id: &str, enabled: bool) -> Result<(), Error> {
         let id = id.to_string();
         let pool = self.get_pool();
