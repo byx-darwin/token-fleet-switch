@@ -2380,4 +2380,93 @@ mod tests {
         let target = storage.get_model_alias_target("gpt-5.5").await.unwrap();
         assert_eq!(target, None, "disabled alias should not be returned");
     }
+
+    #[tokio::test]
+    async fn test_sync_mappings_billing_updates_all_mappings() {
+        let storage = setup_in_memory_async().await;
+
+        let channel = Channel {
+            id: "test-channel".into(),
+            name: "Test Channel".into(),
+            api_key: SecretString::new("sk-test".into()),
+            protocol: "openai_chat".into(),
+            protocols: r#"[{"protocol":"openai_chat","baseUrl":"https://example.com"}]"#.into(),
+            is_builtin: false,
+            enabled: true,
+            created_at: chrono::Utc::now().to_rfc3339(),
+            updated_at: chrono::Utc::now().to_rfc3339(),
+            health_status: "Healthy".into(),
+            cooldown_until: None,
+            consecutive_failures: 0,
+            billing_type: "FlatFee".into(),
+            monthly_quota: None,
+            quota_policy: "fallback".into(),
+            priority: 10,
+            force_protocol: None,
+        };
+        storage.upsert_channel(&channel).await.unwrap();
+
+        for upstream in ["model-a", "model-b"] {
+            let mapping = ModelMapping {
+                id: format!("test-channel:{upstream}"),
+                channel_id: "test-channel".into(),
+                client_name: upstream.into(),
+                upstream_name: upstream.into(),
+                billing: "metered".into(),
+                pricing_json: r#"{"type":"per_token","currency":"USD","input_per_mtok":1.0,"output_per_mtok":2.0}"#.into(),
+                weight: 100,
+                enabled: true,
+                protocols: "[]".into(),
+            };
+            storage.upsert_mapping(&mapping).await.unwrap();
+        }
+
+        let mappings = storage.list_mappings("test-channel").await.unwrap();
+        assert_eq!(mappings.len(), 2);
+        assert!(mappings.iter().all(|m| m.billing == "metered"));
+
+        storage
+            .sync_mappings_billing("test-channel", "flatfee")
+            .await
+            .unwrap();
+
+        let mappings = storage.list_mappings("test-channel").await.unwrap();
+        assert_eq!(mappings.len(), 2);
+        assert!(
+            mappings.iter().all(|m| m.billing == "flatfee"),
+            "all mappings should have billing=flatfee after sync, got: {:?}",
+            mappings.iter().map(|m| &m.billing).collect::<Vec<_>>()
+        );
+    }
+
+    #[tokio::test]
+    async fn test_sync_mappings_billing_no_mappings_is_ok() {
+        let storage = setup_in_memory_async().await;
+
+        let channel = Channel {
+            id: "empty-channel".into(),
+            name: "Empty".into(),
+            api_key: SecretString::new("sk-test".into()),
+            protocol: "openai_chat".into(),
+            protocols: r#"[{"protocol":"openai_chat","baseUrl":"https://example.com"}]"#.into(),
+            is_builtin: false,
+            enabled: true,
+            created_at: chrono::Utc::now().to_rfc3339(),
+            updated_at: chrono::Utc::now().to_rfc3339(),
+            health_status: "Healthy".into(),
+            cooldown_until: None,
+            consecutive_failures: 0,
+            billing_type: "Metered".into(),
+            monthly_quota: None,
+            quota_policy: "fallback".into(),
+            priority: 10,
+            force_protocol: None,
+        };
+        storage.upsert_channel(&channel).await.unwrap();
+
+        storage
+            .sync_mappings_billing("empty-channel", "metered")
+            .await
+            .unwrap();
+    }
 }
