@@ -1,6 +1,6 @@
 {
   "productName": "TokenFleet Switch",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "identifier": "com.tokenfleet.switch",
   "build": {
     "frontendDist": "../dist",
