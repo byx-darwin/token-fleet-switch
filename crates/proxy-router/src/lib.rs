@@ -1351,4 +1351,82 @@ mod tests {
             "fallback should skip empty-key channel"
         );
     }
+
+    #[test]
+    fn test_select_flatfee_priority_after_billing_sync() {
+        // Simulate: DashScope (FlatFee) + DeepSeek (Metered) both serve
+        // "qwen3.7-plus". After fixing billing, FlatFee wins.
+        let mw = make_middleware(vec![
+            make_channel(
+                "dashscope-coding",
+                "DashScope Coding Plan",
+                make_protocols(
+                    ApiFormat::OpenaiChat,
+                    "https://coding.dashscope.aliyuncs.com",
+                ),
+                vec![make_mapping_flatfee(
+                    "qwen3.7-plus",
+                    "qwen3.7-plus",
+                    ExhaustedAction::FallbackToMetered,
+                )],
+            ),
+            make_channel(
+                "deepseek",
+                "DeepSeek Official",
+                make_protocols(ApiFormat::OpenaiChat, "https://api.deepseek.com"),
+                vec![make_mapping_metered("qwen3.7-plus", "deepseek-v4-pro")],
+            ),
+        ]);
+
+        let channels = mw.channels.load();
+        let candidates = ModelRouterMiddleware::find_candidates(&channels, "qwen3.7-plus");
+        let (ch, m) = mw.select_channel(&candidates, "qwen3.7-plus").unwrap();
+
+        assert_eq!(
+            ch.channel_id, "dashscope-coding",
+            "FlatFee channel should be selected first"
+        );
+        assert_eq!(m.upstream_name, "qwen3.7-plus");
+    }
+
+    #[test]
+    fn test_select_fallback_to_metered_when_flatfee_exhausted() {
+        let mw = make_middleware(vec![
+            make_channel(
+                "dashscope-coding",
+                "DashScope Coding Plan",
+                make_protocols(
+                    ApiFormat::OpenaiChat,
+                    "https://coding.dashscope.aliyuncs.com",
+                ),
+                vec![ResolvedMapping {
+                    mapping_id: "dashscope:qwen3.7-plus".into(),
+                    client_name: "qwen3.7-plus".into(),
+                    upstream_name: "qwen3.7-plus".into(),
+                    billing: ChannelBilling::FlatFee {
+                        monthly_cost_hint: None,
+                        quota: Some(Quota::MaxRequests { per_month: 0 }),
+                        on_exhausted: ExhaustedAction::FallbackToMetered,
+                    },
+                    allowed_protocols: Vec::new(),
+                }],
+            ),
+            make_channel(
+                "deepseek",
+                "DeepSeek Official",
+                make_protocols(ApiFormat::OpenaiChat, "https://api.deepseek.com"),
+                vec![make_mapping_metered("qwen3.7-plus", "deepseek-v4-pro")],
+            ),
+        ]);
+
+        let channels = mw.channels.load();
+        let candidates = ModelRouterMiddleware::find_candidates(&channels, "qwen3.7-plus");
+        let (ch, m) = mw.select_channel(&candidates, "qwen3.7-plus").unwrap();
+
+        assert_eq!(
+            ch.channel_id, "deepseek",
+            "should fall back to Metered channel when FlatFee quota exhausted"
+        );
+        assert_eq!(m.upstream_name, "deepseek-v4-pro");
+    }
 }

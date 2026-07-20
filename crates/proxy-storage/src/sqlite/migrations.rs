@@ -40,6 +40,19 @@ pub fn run_migrations(conn: &Connection) -> Result<(), rusqlite::Error> {
          WHERE typeof(created_at) = 'integer';",
     )?;
 
+    // Reconcile model_mappings.billing with parent channels.billing_type.
+    // Historically these could diverge (seed data bug, missing sync on
+    // update). The router reads mapping billing, so inconsistency breaks
+    // FlatFee priority. Fix: align all mappings to match their channel.
+    conn.execute_batch(
+        "UPDATE model_mappings SET billing = 'flatfee'
+         WHERE channel_id IN (SELECT id FROM channels WHERE billing_type = 'FlatFee')
+           AND billing != 'flatfee';
+         UPDATE model_mappings SET billing = 'metered'
+         WHERE channel_id IN (SELECT id FROM channels WHERE billing_type = 'Metered')
+           AND billing != 'metered';",
+    )?;
+
     conn.pragma_update(None, "user_version", 1)?;
     info!("All database migrations up to date");
     Ok(())

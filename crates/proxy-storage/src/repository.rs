@@ -119,6 +119,14 @@ pub trait Storage: Send + Sync + Debug {
     /// Upsert a single model mapping.
     async fn upsert_mapping(&self, mapping: &ModelMapping) -> Result<(), Error>;
 
+    /// Sync the `billing` field of all mappings belonging to a channel.
+    ///
+    /// Called when the parent channel's `billing_type` changes so that
+    /// `model_mappings.billing` stays consistent with `channels.billing_type`.
+    /// The router reads `model_mappings.billing` to partition candidates into
+    /// `FlatFee` / `Metered` buckets — inconsistency breaks `FlatFee` priority.
+    async fn sync_mappings_billing(&self, channel_id: &str, billing: &str) -> Result<(), Error>;
+
     /// Toggle a model mapping enabled/disabled.
     async fn set_mapping_enabled(&self, id: &str, enabled: bool) -> Result<(), Error>;
 
