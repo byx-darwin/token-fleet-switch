@@ -505,6 +505,7 @@ pub async fn update_channel(
     if let Some(ref qp) = quota_policy_normalized {
         updated.quota_policy = qp.clone();
     }
+    let billing_type_changed = billing_type.is_some();
     if let Some(ref bt) = billing_type {
         if !matches!(bt.as_str(), "Metered" | "FlatFee") {
             return Err(format!("invalid billingType: {bt}"));
@@ -519,6 +520,27 @@ pub async fn update_channel(
         .upsert_channel(&updated)
         .await
         .map_err(|e| e.to_string())?;
+
+    // Sync billing type to all mappings so the router's FlatFee/Metered
+    // partitioning stays consistent with the channel's billing_type.
+    if billing_type_changed {
+        let sync_billing = if updated.billing_type == "FlatFee" {
+            "flatfee"
+        } else {
+            "metered"
+        };
+        if let Err(e) = state
+            .storage
+            .sync_mappings_billing(&id, sync_billing)
+            .await
+        {
+            tracing::warn!(
+                channel = %id,
+                error = %e,
+                "failed to sync mapping billing after channel update"
+            );
+        }
+    }
 
     // Handle API key update separately.
     if let Some(ref ak) = api_key_ref
