@@ -279,7 +279,7 @@ export default function Dashboard(): React.JSX.Element {
               <h4 className="mb-3 text-xs font-medium text-muted-foreground">
                 成本趋势 ($)
               </h4>
-              <div className="h-40">
+              <div className="h-48">
                 <ResponsiveContainer width="100%" height="100%">
                   <LineChart
                     data={costTrendData.map((t: TrendPoint) => {
@@ -293,21 +293,21 @@ export default function Dashboard(): React.JSX.Element {
                   >
                     <XAxis
                       dataKey="label"
-                      tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }}
-                      axisLine={{ stroke: "hsl(var(--border))" }}
+                      tick={{ fontSize: 12, fontWeight: 500, fill: "#64748b" }}
+                      axisLine={{ stroke: "#94a3b8" }}
                       tickLine={false}
                     />
                     <YAxis
-                      tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }}
-                      axisLine={{ stroke: "hsl(var(--border))" }}
+                      tick={{ fontSize: 12, fontWeight: 500, fill: "#64748b" }}
+                      axisLine={{ stroke: "#94a3b8" }}
                       tickLine={false}
                       tickFormatter={(v: number) => `$${v.toFixed(2)}`}
-                      width={55}
+                      width={60}
                     />
                     <Tooltip
                       contentStyle={{
                         background: "hsl(var(--card))",
-                        border: "1px solid hsl(var(--border))",
+                        border: "1px solid #94a3b8",
                         borderRadius: 8,
                         fontSize: 12,
                         color: "hsl(var(--card-foreground))",
@@ -320,9 +320,10 @@ export default function Dashboard(): React.JSX.Element {
                     <Line
                       type="monotone"
                       dataKey="cost"
-                      stroke="hsl(var(--primary))"
+                      stroke="#3b82f6"
                       strokeWidth={2}
-                      dot={{ r: 2, fill: "hsl(var(--primary))" }}
+                      dot={{ r: 3, fill: "#3b82f6", strokeWidth: 0 }}
+                      activeDot={{ r: 5, fill: "#3b82f6", strokeWidth: 0 }}
                     />
                   </LineChart>
                 </ResponsiveContainer>
@@ -335,7 +336,7 @@ export default function Dashboard(): React.JSX.Element {
               <h4 className="mb-3 text-xs font-medium text-muted-foreground">
                 Token 趋势
               </h4>
-              <div className="h-40">
+              <div className="h-48">
                 <ResponsiveContainer width="100%" height="100%">
                   <LineChart
                     data={costTrendData.map((t: TrendPoint) => {
@@ -348,13 +349,13 @@ export default function Dashboard(): React.JSX.Element {
                   >
                     <XAxis
                       dataKey="label"
-                      tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }}
-                      axisLine={{ stroke: "hsl(var(--border))" }}
+                      tick={{ fontSize: 12, fontWeight: 500, fill: "#64748b" }}
+                      axisLine={{ stroke: "#94a3b8" }}
                       tickLine={false}
                     />
                     <YAxis
-                      tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }}
-                      axisLine={{ stroke: "hsl(var(--border))" }}
+                      tick={{ fontSize: 12, fontWeight: 500, fill: "#64748b" }}
+                      axisLine={{ stroke: "#94a3b8" }}
                       tickLine={false}
                       tickFormatter={(v: number) =>
                         v >= 1_000_000
@@ -363,12 +364,12 @@ export default function Dashboard(): React.JSX.Element {
                             ? `${(v / 1_000).toFixed(1)}K`
                             : String(v)
                       }
-                      width={55}
+                      width={60}
                     />
                     <Tooltip
                       contentStyle={{
                         background: "hsl(var(--card))",
-                        border: "1px solid hsl(var(--border))",
+                        border: "1px solid #94a3b8",
                         borderRadius: 8,
                         fontSize: 12,
                         color: "hsl(var(--card-foreground))",
@@ -388,9 +389,10 @@ export default function Dashboard(): React.JSX.Element {
                     <Line
                       type="monotone"
                       dataKey="tokens"
-                      stroke="hsl(var(--chart-2))"
+                      stroke="#10b981"
                       strokeWidth={2}
-                      dot={{ r: 2, fill: "hsl(var(--chart-2))" }}
+                      dot={{ r: 3, fill: "#10b981", strokeWidth: 0 }}
+                      activeDot={{ r: 5, fill: "#10b981", strokeWidth: 0 }}
                     />
                   </LineChart>
                 </ResponsiveContainer>
