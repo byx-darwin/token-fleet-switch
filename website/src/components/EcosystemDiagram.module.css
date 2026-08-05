@@ -1,0 +1,51 @@
+.diagram {
+  width: 100%;
+  max-width: 400px;
+  margin: 0 auto;
+}
+
+.svg {
+  width: 100%;
+  height: auto;
+}
+
+.connection {
+  stroke: var(--tf-accent-cyan);
+  stroke-width: 2;
+  stroke-dasharray: 5, 5;
+  animation: dash 20s linear infinite;
+}
+
+@keyframes dash {
+  to {
+    stroke-dashoffset: -1000;
+  }
+}
+
+.node {
+  cursor: pointer;
+  transition: transform 0.2s ease;
+}
+
+.node:hover {
+  transform: scale(1.05);
+}
+
+.nodeCircle {
+  fill: var(--tf-bg-darker);
+  stroke: var(--tf-accent-cyan);
+  stroke-width: 2;
+}
+
+.nodeText {
+  fill: var(--tf-text-bright);
+  font-size: 14px;
+  font-weight: 600;
+  font-family: var(--ifm-heading-font-family);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .connection {
+    animation: none;
+  }
+}

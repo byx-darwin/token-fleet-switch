@@ -1,0 +1,71 @@
+.productCard {
+  display: flex;
+  flex-direction: column;
+  padding: 1.5rem;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+  text-decoration: none;
+  color: inherit;
+  transition: all 0.2s ease;
+}
+
+.productCard:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: var(--tf-accent-cyan);
+  transform: translateY(-3px);
+}
+
+.icon {
+  width: 48px;
+  height: 48px;
+  margin-bottom: 1rem;
+  color: var(--tf-accent-cyan);
+}
+
+.title {
+  font-size: 1.25rem;
+  font-weight: 600;
+  margin-bottom: 0.5rem;
+  color: var(--tf-text-bright);
+}
+
+.description {
+  color: var(--tf-text-dim);
+  font-size: 0.875rem;
+  margin-bottom: 1rem;
+  line-height: 1.5;
+}
+
+.features {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 1rem 0;
+  flex: 1;
+}
+
+.features li {
+  font-size: 0.875rem;
+  color: var(--tf-text-bright);
+  margin-bottom: 0.25rem;
+  padding-left: 1.5rem;
+  position: relative;
+}
+
+.features li::before {
+  content: '→';
+  position: absolute;
+  left: 0;
+  color: var(--tf-accent-cyan);
+}
+
+.link {
+  color: var(--tf-accent-cyan);
+  font-size: 0.875rem;
+  font-weight: 500;
+  transition: color 0.2s ease;
+}
+
+.productCard:hover .link {
+  color: var(--tf-accent-teal);
+}
