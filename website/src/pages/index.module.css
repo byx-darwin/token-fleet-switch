@@ -1,0 +1,261 @@
+/* Homepage Styles */
+
+.main {
+  width: 100%;
+}
+
+/* Hero Section */
+.hero {
+  min-height: 90vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4rem 2rem;
+  position: relative;
+  overflow: hidden;
+}
+
+.heroContent {
+  max-width: 1200px;
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4rem;
+  align-items: center;
+}
+
+.heroLeft {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.kicker {
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--tf-accent-cyan);
+}
+
+.title {
+  font-size: clamp(3rem, 6vw, 5rem);
+  font-weight: 700;
+  line-height: 1;
+  margin: 0;
+  background: linear-gradient(135deg, var(--tf-text-bright) 0%, var(--tf-accent-cyan) 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+.subtitle {
+  font-size: 1.25rem;
+  line-height: 1.6;
+  color: var(--tf-text-dim);
+  margin: 0;
+}
+
+.heroActions {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  margin-top: 1rem;
+}
+
+.heroButtons {
+  display: flex;
+  gap: 1rem;
+}
+
+.button {
+  padding: 0.75rem 1.5rem;
+  border-radius: var(--ifm-global-radius);
+  font-weight: 600;
+  text-decoration: none;
+  transition: all 0.2s ease;
+  display: inline-block;
+}
+
+.button {
+  background: var(--tf-accent-cyan);
+  color: var(--tf-bg-darker);
+}
+
+.button:hover {
+  background: var(--tf-accent-teal);
+  transform: translateY(-2px);
+}
+
+.buttonSecondary {
+  background: transparent;
+  border: 1px solid var(--tf-accent-cyan);
+  color: var(--tf-accent-cyan);
+}
+
+.buttonSecondary:hover {
+  background: rgba(6, 182, 212, 0.1);
+}
+
+.heroRight {
+  display: flex;
+  flex-direction: column;
+  gap: 2rem;
+}
+
+/* Section Styles */
+.sectionTitle {
+  font-size: clamp(2rem, 4vw, 3rem);
+  text-align: center;
+  margin-bottom: 1rem;
+}
+
+.sectionSubtitle {
+  text-align: center;
+  color: var(--tf-text-dim);
+  font-size: 1.125rem;
+  margin-bottom: 3rem;
+}
+
+/* Products Section */
+.products {
+  padding: 6rem 2rem;
+  max-width: 1200px;
+  margin: 0 auto;
+}
+
+.productGrid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2rem;
+}
+
+/* Features Section */
+.features {
+  padding: 6rem 2rem;
+  max-width: 1200px;
+  margin: 0 auto;
+}
+
+.featureGrid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: auto auto;
+  gap: 2rem;
+}
+
+.featureLarge {
+  grid-column: 1 / 3;
+  grid-row: 1 / 3;
+  padding: 2rem;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+}
+
+.featureSmall {
+  padding: 1.5rem;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+}
+
+.featureLarge h3,
+.featureSmall h3 {
+  font-size: 1.5rem;
+  margin-bottom: 1rem;
+  color: var(--tf-accent-cyan);
+}
+
+.featureLarge p,
+.featureSmall p {
+  color: var(--tf-text-dim);
+  line-height: 1.6;
+}
+
+/* Stats Section */
+.stats {
+  padding: 3rem 0;
+  background: rgba(6, 182, 212, 0.05);
+  border-top: 1px solid rgba(6, 182, 212, 0.2);
+  border-bottom: 1px solid rgba(6, 182, 212, 0.2);
+  overflow: hidden;
+}
+
+.statsMarquee {
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.statsTrack {
+  display: inline-flex;
+  gap: 3rem;
+  animation: marquee 30s linear infinite;
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: var(--tf-accent-cyan);
+}
+
+@keyframes marquee {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+/* Quick Start Section */
+.quickStart {
+  padding: 6rem 2rem;
+  max-width: 800px;
+  margin: 0 auto;
+}
+
+/* Install Section */
+.install {
+  padding: 6rem 2rem;
+  text-align: center;
+  background: linear-gradient(180deg, transparent 0%, rgba(6, 182, 212, 0.05) 100%);
+}
+
+.installTitle {
+  font-size: clamp(2rem, 4vw, 3rem);
+  margin-bottom: 1rem;
+}
+
+.installSubtitle {
+  color: var(--tf-text-dim);
+  font-size: 1.25rem;
+  margin-bottom: 2rem;
+}
+
+.installCommand {
+  font-size: 1.125rem;
+  padding: 1rem 1.5rem;
+}
+
+/* Responsive */
+@media (max-width: 900px) {
+  .heroContent {
+    grid-template-columns: 1fr;
+    gap: 3rem;
+  }
+
+  .productGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .featureGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .featureLarge {
+    grid-column: 1;
+    grid-row: auto;
+  }
+
+  .heroButtons {
+    flex-direction: column;
+  }
+}
