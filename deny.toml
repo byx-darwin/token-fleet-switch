@@ -70,6 +70,10 @@ feature-depth = 1
 # A list of advisory IDs to ignore. Note that ignored advisories will still
 # output a note when they are encountered.
 ignore = [
+  # rkyv 0.7.46 — RUSTSEC-2026-0235: archive validation OOB reads. rkyv is a
+  # feature-gated optional dependency never activated in this workspace (verified
+  # `cargo tree -i rkyv --all-features` = nothing); dependents pin ^0.7 at latest.
+  "RUSTSEC-2026-0235",
   # Tauri GTK3 bindings — unmaintained upstream but required by Tauri on Linux; no safe upgrade
   "RUSTSEC-2024-0411", # gdk-pixbuf
   "RUSTSEC-2024-0412", # gdk
