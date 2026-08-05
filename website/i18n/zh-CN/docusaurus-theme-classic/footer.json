@@ -1,0 +1,9 @@
+{
+  "link.title.Products": "产品",
+  "link.title.Community": "社区",
+  "link.item.label.TokenFleet Switch": "TokenFleet Switch",
+  "link.item.label.Tokenless": "Tokenless",
+  "link.item.label.llm-bridge": "llm-bridge",
+  "link.item.label.GitHub": "GitHub",
+  "copyright": "Copyright © {year} TokenFleet. 基于 Docusaurus 构建。"
+}
