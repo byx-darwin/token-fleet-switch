@@ -1,0 +1,138 @@
+/* TokenFleet Brand Styles */
+
+:root {
+  /* Primary Colors - Deep Blue/Indigo */
+  --ifm-color-primary: #1E40AF;
+  --ifm-color-primary-dark: #1E3A8A;
+  --ifm-color-primary-darker: #172554;
+  --ifm-color-primary-light: #3B82F6;
+  --ifm-color-primary-lighter: #60A5FA;
+
+  /* Accent Colors - Cyan/Teal */
+  --tf-accent-cyan: #06B6D4;
+  --tf-accent-teal: #14B8A6;
+
+  /* Secondary Colors - Amber/Orange */
+  --tf-accent-amber: #F59E0B;
+  --tf-accent-orange: #F97316;
+
+  /* Background Colors */
+  --tf-bg-dark: #0B1622;
+  --tf-bg-darker: #060D14;
+  --tf-bg-light: #F8FAFC;
+
+  /* Text Colors */
+  --tf-text-bright: #E6EEF6;
+  --tf-text-dim: #93A6B8;
+  --tf-text-dark: #1E293B;
+
+  /* Status Colors */
+  --tf-success: #10B981;
+  --tf-error: #EF4444;
+  --tf-warning: #F59E0B;
+
+  /* Typography */
+  --ifm-font-family-base: 'IBM Plex Sans', system-ui, -apple-system, sans-serif;
+  --ifm-heading-font-family: 'Chakra Petch', system-ui, sans-serif;
+  --ifm-font-family-monospace: 'JetBrains Mono', 'Fira Code', monospace;
+
+  --ifm-font-size-base: 100%;
+  --ifm-line-height-base: 1.65;
+
+  /* Spacing */
+  --ifm-spacing-horizontal: 1.5rem;
+  --ifm-spacing-vertical: 1.5rem;
+
+  /* Border Radius */
+  --ifm-global-radius: 0.5rem;
+}
+
+/* Dark Mode (Default) */
+[data-theme='dark'] {
+  --ifm-background-color: var(--tf-bg-dark);
+  --ifm-background-surface-color: var(--tf-bg-darker);
+  --ifm-font-color-base: var(--tf-text-bright);
+  --ifm-color-emphasis-800: var(--tf-text-bright);
+  --ifm-color-emphasis-700: var(--tf-text-dim);
+  --ifm-color-emphasis-600: var(--tf-text-dim);
+  --ifm-link-color: var(--tf-accent-cyan);
+}
+
+/* Light Mode */
+[data-theme='light'] {
+  --ifm-background-color: var(--tf-bg-light);
+  --ifm-background-surface-color: #FFFFFF;
+  --ifm-font-color-base: var(--tf-text-dark);
+  --ifm-color-emphasis-800: var(--tf-text-dark);
+  --ifm-color-emphasis-700: #475569;
+  --ifm-color-emphasis-600: #64748B;
+  --ifm-link-color: var(--ifm-color-primary);
+}
+
+/* Font Imports */
+@import url('https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
+
+/* Heading Styles */
+h1, h2, h3, h4, h5, h6 {
+  font-family: var(--ifm-heading-font-family);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+h1 {
+  font-size: clamp(2.5rem, 5vw, 4rem);
+  line-height: 1.1;
+}
+
+h2 {
+  font-size: clamp(2rem, 4vw, 3rem);
+  line-height: 1.2;
+}
+
+h3 {
+  font-size: clamp(1.5rem, 3vw, 2rem);
+  line-height: 1.3;
+}
+
+/* Code Styles */
+code, pre, .terminal {
+  font-family: var(--ifm-font-family-monospace);
+}
+
+/* Animations */
+@media (prefers-reduced-motion: no-preference) {
+  :root {
+    --ifm-transition-fast: 200ms;
+    --ifm-transition-slow: 400ms;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Utility Classes */
+.grid-pattern {
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+  background-size: 44px 44px;
+}
+
+.gradient-glow {
+  background:
+    radial-gradient(circle at 20% 30%, rgba(6, 182, 212, 0.15) 0%, transparent 50%),
+    radial-gradient(circle at 80% 70%, rgba(245, 158, 11, 0.1) 0%, transparent 50%);
+}
+
+/* Responsive Breakpoint */
+@media (max-width: 900px) {
+  :root {
+    --ifm-spacing-horizontal: 1rem;
+  }
+}
