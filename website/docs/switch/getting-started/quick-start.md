@@ -67,8 +67,8 @@ Check the dashboard to see:
 ## What's Next?
 
 - [Agent Setup Guide](../guides/agent-setup.md) - Detailed guide for configuring specific agents
-- Explore the [Cost Analysis](../../cost-analysis) page to understand your spending
-- Check out [Session Manager](../../sessions) to review past conversations
+- Explore the Cost Analysis page in the dashboard to understand your spending
+- Check out the Session Manager to review past conversations
 
 ## Common Issues
 

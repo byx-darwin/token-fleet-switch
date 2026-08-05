@@ -90,4 +90,3 @@ TokenFleet Switch 使用嵌入式 Axum 代理服务器，在 Tauri 应用内部�
 
 - [安装](./getting-started/install.md) - 安装 TokenFleet Switch
 - [快速开始](./getting-started/quick-start.md) - 您的前 5 分钟
-- [助手设置](./guides/agent-setup.md) - 配置您的 AI 助手

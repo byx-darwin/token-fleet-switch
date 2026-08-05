@@ -1,9 +1,30 @@
 {
-  "link.title.Products": "产品",
-  "link.title.Community": "社区",
-  "link.item.label.TokenFleet Switch": "TokenFleet Switch",
-  "link.item.label.Tokenless": "Tokenless",
-  "link.item.label.llm-bridge": "llm-bridge",
-  "link.item.label.GitHub": "GitHub",
-  "copyright": "Copyright © {year} TokenFleet. 基于 Docusaurus 构建。"
+  "link.title.Products": {
+    "message": "产品",
+    "description": "The title of the products footer section"
+  },
+  "link.title.Community": {
+    "message": "社区",
+    "description": "The title of the community footer section"
+  },
+  "link.item.label.TokenFleet Switch": {
+    "message": "TokenFleet Switch",
+    "description": "The label of the TokenFleet Switch footer link"
+  },
+  "link.item.label.Tokenless": {
+    "message": "Tokenless",
+    "description": "The label of the Tokenless footer link"
+  },
+  "link.item.label.llm-bridge": {
+    "message": "llm-bridge",
+    "description": "The label of the llm-bridge footer link"
+  },
+  "link.item.label.GitHub": {
+    "message": "GitHub",
+    "description": "The label of the GitHub footer link"
+  },
+  "copyright": {
+    "message": "Copyright © {year} TokenFleet. 基于 Docusaurus 构建。",
+    "description": "The footer copyright"
+  }
 }

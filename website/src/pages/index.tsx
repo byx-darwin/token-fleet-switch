@@ -1,13 +1,13 @@
 import React from 'react';
 import useDocusaurusContext from '@docusaurus/useDocusaurusContext';
 import Layout from '@theme/Layout';
-import { Terminal } from '@components/Terminal';
-import { EcosystemDiagram } from '@components/EcosystemDiagram';
-import { ProductCard } from '@components/ProductCard';
-import { CommandTabs } from '@components/CommandTabs';
-import { CopyCommand } from '@components/CopyCommand';
-import { Reveal } from '@components/Reveal';
-import { copy } from '@data/copy';
+import { Terminal } from '../components/Terminal';
+import { EcosystemDiagram } from '../components/EcosystemDiagram';
+import { ProductCard } from '../components/ProductCard';
+import { CommandTabs } from '../components/CommandTabs';
+import { CopyCommand } from '../components/CopyCommand';
+import { Reveal } from '../components/Reveal';
+import { copy } from '../data/copy';
 import styles from './index.module.css';
 
 export default function Home() {

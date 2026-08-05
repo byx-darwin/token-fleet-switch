@@ -164,6 +164,6 @@ tokenfleet config set alerts.monthly_limit 1000.00
 
 ## Next Steps
 
-- [Cost Analysis](../../cost-analysis) - Understand your spending patterns
-- [Session Manager](../../sessions) - Review past conversations
-- [Channel Configuration](../../channels) - Manage API providers
+- Explore the TokenFleet Switch dashboard to understand your spending patterns
+- Review past conversations in the Session Manager
+- Manage API providers in the Channels section

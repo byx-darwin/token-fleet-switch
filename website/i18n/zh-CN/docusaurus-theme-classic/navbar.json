@@ -1,4 +1,10 @@
 {
-  "title.label": "TokenFleet",
-  "logo.alt": "TokenFleet Logo"
+  "title.label": {
+    "message": "TokenFleet",
+    "description": "The title in the navbar"
+  },
+  "logo.alt": {
+    "message": "TokenFleet Logo",
+    "description": "The alt text for the logo"
+  }
 }
