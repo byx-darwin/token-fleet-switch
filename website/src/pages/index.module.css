@@ -196,6 +196,14 @@
   color: var(--tf-accent-cyan);
 }
 
+/* The cyan accent (#06B6D4) only passes WCAG AA on the dark theme; on the light
+   theme's near-white band background it drops to 2.22:1 (fails 4.5:1). Theme-scope
+   it to the primary indigo, matching how links/accents are scoped elsewhere
+   (#1E40AF on #ecf7fa = 8.0:1). */
+[data-theme='light'] .statsTrack {
+  color: var(--ifm-color-primary);
+}
+
 @keyframes marquee {
   from {
     transform: translateX(0);

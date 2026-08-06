@@ -44,6 +44,19 @@ jobs:
       - name: Run tests
         run: npm run test:run
 
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium
+
+      - name: Visual regression + a11y
+        run: npx playwright test
+
+      - name: Upload Playwright artifacts on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: website/playwright-report/
+
       - name: Build (English)
         run: npm run build
 
