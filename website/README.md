@@ -56,3 +56,17 @@ To activate search:
 
 Until the credentials are set, the build stays green and the site simply ships without the
 search UI.
+
+## Custom Domain (`tokenfleet.dev`)
+
+The site currently publishes from GitHub Pages at
+`https://tokenfleet-ai.github.io/token-fleet-switch/`. To serve it from the `tokenfleet.dev`
+custom domain, follow this migration checklist:
+
+1. In DNS, create a `CNAME` record pointing `tokenfleet.dev` → `byx-darwin.github.io`
+   (add `www.tokenfleet.dev` → `byx-darwin.github.io` as well if you use the `www` subdomain).
+2. In this repository, create `website/static/CNAME` containing `tokenfleet.dev`.
+3. In `website/docusaurus.config.js`, change `url` to `https://tokenfleet.dev` and set
+   `baseUrl` to `/`, dropping the `/token-fleet-switch/` prefix.
+4. Update the Algolia index name to the production site if search is live.
+5. Rebuild and redeploy via the `website.yml` workflow, then verify TLS and the canonical URL.
