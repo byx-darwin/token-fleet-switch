@@ -35,6 +35,7 @@ export function Reveal({ children, delay = 0, className }: RevealProps) {
       ref={ref}
       className={clsx(styles.reveal, isVisible && styles.visible, className)}
       style={{ '--reveal-delay': `${delay}ms` } as React.CSSProperties}
+      data-testid="reveal"
     >
       {children}
     </div>
