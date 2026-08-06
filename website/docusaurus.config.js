@@ -75,6 +75,18 @@ const config = {
             label: 'llm-bridge',
           },
           {
+            type: 'docSidebar',
+            sidebarId: 'agentsSidebar',
+            position: 'left',
+            label: 'Agents',
+          },
+          {
+            type: 'docSidebar',
+            sidebarId: 'advancedSidebar',
+            position: 'left',
+            label: 'Advanced',
+          },
+          {
             type: 'localeDropdown',
             position: 'right',
           },
