@@ -4,89 +4,87 @@ sidebar_position: 1
 
 # TokenFleet Switch 介绍
 
-TokenFleet Switch 是一个 **AI 编码助手运维控制台**，位于您的 AI 编码工具与上游 LLM API 之间，提供统一的管理和运维控制。
+TokenFleet Switch 是一个 **AI 编码助手运维控制台** —— 一款跨平台桌面应用（macOS / Windows），让开发者能够控制他们的 AI 编码助手。它位于 AI 工具与上游 LLM API 之间，在一个应用中提供渠道故障转移、成本管控和 Agent 配置。
 
-## 什么是 TokenFleet Switch？
+## 它的作用
 
-TokenFleet Switch 是一个跨平台桌面应用（macOS/Windows），使用 Tauri 2、React 和 Rust 构建。它为管理 AI 编码助手提供集中界面，具有可靠性、成本追踪和配置管理功能。
+TokenFleet Switch 在桌面应用内部运行一个本地代理服务器。您的 AI 助手（Claude Code、Cursor、Codex、Gemini CLI 等）通过该代理连接，代理负责在您配置的 API 渠道之间路由请求并自动故障转移 —— 同时保持您助手看到的模型名称不变。
 
 ## 核心特性
 
 ### 无缝渠道故障转移
 
-遇到 429 速率限制或 5xx 错误时，自动在 API 提供商之间切换，**无需更改您的助手看到的模型名称**。
-
-- **策略链**：优先使用订阅计划，然后回退到按量付费
-- **自动恢复**：3 次连续失败触发自动隔离，60 秒冷却期
-- **零配置**：开箱即用，智能默认值
+- 遇到 429 速率限制或 5xx 错误时自动在 API 提供商之间切换，**无需更改您的模型**
+- 策略链：**FlatFee**（订阅 / 编程套餐）优先，然后 **Metered**（按量付费）兜底
+- 3 次连续失败自动隔离渠道，60 秒冷却
+- 配额耗尽渠道可按策略回退到按量或阻断
+- 渠道恢复后自动切回
 
 ### 多维度成本追踪
 
-在组织的每个层级追踪成本：
+- 按项目、按 Agent、按团队成员的成本分析
+- 订阅与按量付费明细
+- **压缩节省量化** —— 精确展示 schema / response / RTK 压缩节省了多少
 
-- **按项目**：查看哪些项目消耗最多资源
-- **按助手**：识别哪些 AI 助手最昂贵
-- **按团队成员**：了解个人使用模式
-- **订阅 vs. 按量**：清晰的费用来源明细
+### 一键 Agent 配置
 
-### 一键助手配置
-
-支持 **12+ AI 助手**，一键设置：
-
-- Claude Code
-- Cursor
-- Windsurf
-- Cline
-- Kilo Code
-- Antigravity
-- Augment
-- Gemini CLI
-- GitHub Copilot
-- OpenCode
-- Hermes
-- Pi
-
-每个助手都获得自动钩子安装、环境检查和配置管理。
+- 为 **14 个 AI 助手**安装 tokenless hooks、rtk 重写规则和模型配置：
+  Claude Code、Cursor、Windsurf、Cline、Kilo Code、Antigravity、Augment、Gemini CLI、GitHub Copilot、OpenCode、Hermes、Pi、Codex、OpenClaw
+- 四层环境检查：**binary → config → permission → network**
+- 每个助手两种模式：**代理模式**（通过嵌入式代理实现多渠道故障转移）和**直连模式**（直接连接单个上游渠道，用于调试）
 
 ### 会话管理器
 
-浏览、搜索和恢复过去的 AI 对话：
+- 跨所有 AI 工具浏览、搜索和恢复历史对话
+- 全文搜索（FTS5），支持按助手类型和项目过滤
+- 一键恢复会话，或连同源文件删除会话
 
-- **全文搜索**：立即找到任何对话
-- **助手过滤**：按助手类型和项目过滤
-- **一键恢复**：在正确的终端和目录中继续对话
+### 系统托盘与切换日志
 
-### 系统托盘集成
-
-带有健康指示器的原生系统托盘：
-
-- **绿色**：所有渠道健康
-- **黄色**：检测到警告
-- **红色**：渠道故障
-- **快速状态视图**：一目了然地查看渠道健康状况
+- 原生托盘带健康指示器（绿色 / 黄色 / 红色）
+- 快速渠道状态查看和渠道异常桌面通知
+- 实时切换事件流：时间、原因、从哪切到哪
 
 ## 架构
 
 ```
-React 前端 (TypeScript)
-    ↓ Tauri IPC
-Tauri 桌面应用 (Rust)
-    ↓
-嵌入式代理服务器 (Axum)
-    ↓ HTTPS
-上游 LLM API
+┌─────────────────────────────────────────┐
+│         React 前端 (TypeScript)           │
+│   Dashboard / Channels / Cost / Agents   │
+└──────────────────┬──────────────────────┘
+                   │ Tauri IPC
+┌──────────────────▼──────────────────────┐
+│          Tauri 桌面应用 (Rust)            │
+│  Commands / Tray / State / Settings     │
+│  ┌─────────────────────────────────┐    │
+│  │  嵌入式代理服务器 (Axum)          │    │
+│  │  Core / Router / Bridge /       │    │
+│  │  Compress / Cost / Resilience   │    │
+│  └─────────────────────────────────┘    │
+└──────┬───────────────────────┬──────────┘
+       │ HTTPS                 │ 文件系统
+┌──────▼───────────────────────▼──────────┐
+│   上游 API 与会话文件                    │
+└─────────────────────────────────────────┘
 ```
 
-TokenFleet Switch 使用嵌入式 Axum 代理服务器，在 Tauri 应用内部运行。这意味着无需管理单独的 sidecar 进程 - 一切都在一个应用中运行。
+嵌入式 Axum 代理服务器在 Tauri 应用内部运行，默认监听 `127.0.0.1:11837`（可通过 `TOKENFLEET_PROXY_PORT` 环境变量配置）。无需管理单独的 sidecar 进程。
 
 ## 技术栈
 
-- **桌面**：Tauri 2、React 18、TypeScript、TailwindCSS
-- **后端**：Rust 2024、Tokio、Axum、SQLite
-- **测试**：12 个 crate 中有 553+ 测试
-- **许可证**：MIT
+- **桌面**：Tauri 2、React 18、TypeScript
+- **后端**：Rust 2024、Tokio、Axum、SQLite（rusqlite + r2d2）
+- **代理**：Axum + Tower（嵌入式）
+- **测试**：12 个 crate 中共 553+ 测试
+
+## 前提条件
+
+- Rust 1.96+
+- Node.js 22+
+- bun
 
 ## 下一步
 
-- [安装](./getting-started/install.md) - 安装 TokenFleet Switch
-- [快速开始](./getting-started/quick-start.md) - 您的前 5 分钟
+- [安装](./getting-started/install.md) —— 构建并运行 TokenFleet Switch
+- [快速开始](./getting-started/quick-start.md) —— 您的前 5 分钟
+- [助手设置](./guides/agent-setup.md) —— 配置您的 AI 助手

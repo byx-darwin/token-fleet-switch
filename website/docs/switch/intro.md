@@ -4,90 +4,87 @@ sidebar_position: 1
 
 # Introduction to TokenFleet Switch
 
-TokenFleet Switch is an **AI Coding Agent Operations Console** that sits between your AI coding tools and upstream LLM APIs, providing unified management and operational control.
+TokenFleet Switch is an **AI Coding Agent Operations Console** — a cross-platform desktop application (macOS / Windows) that gives developers control over their AI coding agents. It sits between your AI tools and upstream LLM APIs, providing channel failover, cost governance, and agent configuration in one place.
 
-## What is TokenFleet Switch?
+## What It Does
 
-TokenFleet Switch is a cross-platform desktop application (macOS/Windows) built with Tauri 2, React, and Rust. It provides a centralized interface for managing your AI coding agents, with features for reliability, cost tracking, and configuration management.
+TokenFleet Switch runs a local proxy server inside the desktop app. Your AI agents (Claude Code, Cursor, Codex, Gemini CLI, and more) connect through this proxy, which routes requests across your configured API channels with automatic failover — all while keeping the model name your agent sees unchanged.
 
 ## Core Features
 
 ### Seamless Channel Failover
 
-Automatically switch between API providers when encountering 429 rate limits or 5xx errors, **without changing the model name** your agent sees.
-
-- **Strategy chain**: Use subscription plans first, then fall back to metered pay-per-use
-- **Auto-recovery**: 3 consecutive failures trigger automatic isolation with 60s cooldown
-- **Zero configuration**: Works out of the box with intelligent defaults
+- Auto-switch between API providers when you hit 429 rate limits or 5xx errors, **without changing your model**
+- Strategy chain: **FlatFee** (subscription / coding plan) first, then **Metered** (pay-per-use) as fallback
+- 3 consecutive failures automatically isolate a channel with a 60-second cooldown
+- Quota-exhausted channels fall back to metered or block, per your policy
+- Channels recover and switch back automatically
 
 ### Multi-dimensional Cost Tracking
 
-Track costs at every level of your organization:
+- Per-project, per-agent, per-team-member cost analysis
+- Subscription vs. metered breakdown
+- **Compression savings quantification** — shows exactly what schema / response / RTK compression saves
 
-- **Per-project**: See which projects consume the most resources
-- **Per-agent**: Identify which AI agents are most expensive
-- **Per-team-member**: Understand individual usage patterns
-- **Subscription vs. metered**: Clear breakdown of cost sources
+### One-click Agent Setup
 
-### One-click Agent Configuration
-
-Support for **12+ AI agents** with one-click setup:
-
-- Claude Code
-- Cursor
-- Windsurf
-- Cline
-- Kilo Code
-- Antigravity
-- Augment
-- Gemini CLI
-- GitHub Copilot
-- OpenCode
-- Hermes
-- Pi
-
-Each agent gets automatic hook installation, environment checks, and configuration management.
+- Install tokenless hooks, rtk rewrite rules, and model configuration for **14 AI agents**:
+  Claude Code, Cursor, Windsurf, Cline, Kilo Code, Antigravity, Augment, Gemini CLI, GitHub Copilot, OpenCode, Hermes, Pi, Codex, OpenClaw
+- Four-layer environment check: **binary → config → permission → network**
+- Two modes per agent: **Proxy mode** (through the embedded proxy for multi-channel failover) and **Direct mode** (connect straight to one upstream channel, for debugging)
 
 ### Session Manager
 
-Browse, search, and resume past AI conversations:
+- Browse, search, and resume past conversations across all your AI tools
+- Full-text search (FTS5) with agent type and project filtering
+- Resume sessions with a single click, or delete sessions with their source files
 
-- **Full-text search**: Find any conversation instantly
-- **Agent filtering**: Filter by agent type and project
-- **One-click resume**: Continue conversations in the correct terminal and directory
+### System Tray & Switch Log
 
-### System Tray Integration
-
-Native system tray with health indicators:
-
-- **Green**: All channels healthy
-- **Yellow**: Warnings detected
-- **Red**: Channel failures
-- **Quick status view**: See channel health at a glance
+- Native tray with health indicator (green / yellow / red)
+- Quick channel status view and desktop notifications for channel anomalies
+- Real-time switch event timeline: timestamps, reasons, source → target channels
 
 ## Architecture
 
 ```
-React Frontend (TypeScript)
-    ↓ Tauri IPC
-Tauri Desktop App (Rust)
-    ↓
-Embedded Proxy Server (Axum)
-    ↓ HTTPS
-Upstream LLM APIs
+┌─────────────────────────────────────────┐
+│         React Frontend (TypeScript)      │
+│   Dashboard / Channels / Cost / Agents   │
+└──────────────────┬──────────────────────┘
+                   │ Tauri IPC
+┌──────────────────▼──────────────────────┐
+│          Tauri Desktop App (Rust)        │
+│  Commands / Tray / State / Settings     │
+│  ┌─────────────────────────────────┐    │
+│  │  Embedded Proxy Server (Axum)   │    │
+│  │  Core / Router / Bridge /       │    │
+│  │  Compress / Cost / Resilience   │    │
+│  └─────────────────────────────────┘    │
+└──────┬───────────────────────┬──────────┘
+       │ HTTPS                 │ file system
+┌──────▼───────────────────────▼──────────┐
+│   Upstream APIs & Session Files         │
+└─────────────────────────────────────────┘
 ```
 
-TokenFleet Switch uses an embedded Axum proxy server that runs inside the Tauri application. This means no separate sidecar process to manage - everything runs in one application.
+The embedded Axum proxy server runs inside the Tauri application on `127.0.0.1:11837` by default (configurable via the `TOKENFLEET_PROXY_PORT` environment variable). No separate sidecar process to manage.
 
 ## Technology Stack
 
-- **Desktop**: Tauri 2, React 18, TypeScript, TailwindCSS
-- **Backend**: Rust 2024, Tokio, Axum, SQLite
+- **Desktop**: Tauri 2, React 18, TypeScript
+- **Backend**: Rust 2024, Tokio, Axum, SQLite (rusqlite + r2d2)
+- **Proxy**: Axum + Tower (embedded)
 - **Testing**: 553+ tests across 12 crates
-- **License**: MIT
+
+## Prerequisites
+
+- Rust 1.96+
+- Node.js 22+
+- bun
 
 ## Next Steps
 
-- [Installation](./getting-started/install.md) - Get TokenFleet Switch installed
-- [Quick Start](./getting-started/quick-start.md) - Your first 5 minutes
-- [Agent Setup](./guides/agent-setup.md) - Configure your AI agents
+- [Installation](./getting-started/install.md) — build and run TokenFleet Switch
+- [Quick Start](./getting-started/quick-start.md) — your first 5 minutes
+- [Agent Setup](./guides/agent-setup.md) — configure your AI agents
