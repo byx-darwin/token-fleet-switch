@@ -4,15 +4,31 @@ sidebar_position: 1
 
 # Installation
 
-TokenFleet Switch is a desktop application built with Tauri 2. It is developed and distributed from source. This guide covers the prerequisites and build steps.
+TokenFleet Switch is a desktop application built with Tauri 2. It is distributed as a macOS app via Homebrew and as installers through GitHub Releases.
 
-## Prerequisites
+## macOS — Homebrew (recommended)
 
-| Tool | Version |
-|------|---------|
-| Rust | 1.96+ (see `rust-toolchain.toml`) |
-| Node.js | 22+ |
-| bun | latest |
+```bash
+brew install --cask byx-darwin/tap/token-fleet-switch
+```
+
+This installs the app to `/Applications` via the [byx-darwin/homebrew-tap](https://github.com/byx-darwin/homebrew-tap). To upgrade later:
+
+```bash
+brew upgrade --cask byx-darwin/tap/token-fleet-switch
+```
+
+:::note
+The Homebrew cask requires a published GitHub Release. If the cask is not yet available for your platform, use one of the options below.
+:::
+
+## Alternative — GitHub Releases
+
+Download the installer for your platform from [GitHub Releases](https://github.com/byx-darwin/token-fleet-switch/releases):
+
+- **macOS**: `TokenFleet.Switch_<version>_aarch64.dmg` (Apple Silicon) or `TokenFleet.Switch_<version>_x64.dmg` (Intel)
+- **Windows**: `.msi` / `.exe` installer
+- **Linux**: `.deb` / `.AppImage`
 
 ## Build from Source
 
@@ -65,6 +81,7 @@ cargo build
 
 - **macOS**: 10.15+ (Apple Silicon recommended)
 - **Windows**: 10+
+- **Linux**: see the release assets
 
 ## Next Steps
 
