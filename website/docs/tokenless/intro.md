@@ -51,5 +51,5 @@ Tokenless is licensed under Apache 2.0.
 
 ## Links
 
-- [GitHub Repository](https://github.com/TokenFleet-AI/tokenless)
+- [GitHub Repository](https://github.com/byx-darwin/tokenless)
 - [crates.io](https://crates.io/crates/tokenless)
