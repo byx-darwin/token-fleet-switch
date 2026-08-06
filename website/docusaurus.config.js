@@ -33,7 +33,11 @@ const config = {
           sidebarPath: './sidebars.js',
           editUrl: 'https://github.com/byx-darwin/token-fleet-switch/tree/main/website/',
         },
-        blog: false,
+        blog: {
+          showReadingTime: true,
+          postsPerPage: 5,
+          blogSidebarCount: 'ALL',
+        },
         theme: {
           customCss: './src/css/custom.css',
         },
@@ -86,6 +90,7 @@ const config = {
             position: 'left',
             label: 'Advanced',
           },
+          { to: '/blog', label: 'Blog', position: 'left' },
           {
             type: 'localeDropdown',
             position: 'right',
