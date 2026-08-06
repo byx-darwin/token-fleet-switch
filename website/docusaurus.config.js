@@ -1,5 +1,8 @@
 // @ts-check
 
+const algoliaConfigured =
+  process.env.ALGOLIA_APP_ID && process.env.ALGOLIA_API_KEY && process.env.ALGOLIA_INDEX_NAME;
+
 /** @type {import('@docusaurus/types').Config} */
 const config = {
   title: 'TokenFleet',
@@ -33,13 +36,19 @@ const config = {
           sidebarPath: './sidebars.js',
           editUrl: 'https://github.com/byx-darwin/token-fleet-switch/tree/main/website/',
         },
-        blog: false,
+        blog: {
+          showReadingTime: true,
+          postsPerPage: 5,
+          blogSidebarCount: 'ALL',
+        },
         theme: {
           customCss: './src/css/custom.css',
         },
       }),
     ],
   ],
+
+  ...(algoliaConfigured ? { themes: ['@docusaurus/theme-search-algolia'] } : {}),
 
   themeConfig:
     /** @type {import('@docusaurus/preset-classic').ThemeConfig} */
@@ -74,6 +83,19 @@ const config = {
             position: 'left',
             label: 'llm-bridge',
           },
+          {
+            type: 'docSidebar',
+            sidebarId: 'agentsSidebar',
+            position: 'left',
+            label: 'Agents',
+          },
+          {
+            type: 'docSidebar',
+            sidebarId: 'advancedSidebar',
+            position: 'left',
+            label: 'Advanced',
+          },
+          { to: '/blog', label: 'Blog', position: 'left' },
           {
             type: 'localeDropdown',
             position: 'right',
@@ -122,6 +144,15 @@ const config = {
         darkTheme: require('prism-react-renderer').themes.dracula,
         additionalLanguages: ['bash', 'json', 'rust', 'toml'],
       },
+      ...(algoliaConfigured
+        ? {
+            algolia: {
+              appId: process.env.ALGOLIA_APP_ID,
+              apiKey: process.env.ALGOLIA_API_KEY,
+              indexName: process.env.ALGOLIA_INDEX_NAME,
+            },
+          }
+        : {}),
     }),
 };
 

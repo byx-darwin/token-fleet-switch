@@ -17,7 +17,7 @@ export function CommandTabs({ tabs, className }: CommandTabsProps) {
   const [activeTab, setActiveTab] = useState(0);
 
   return (
-    <div className={clsx(styles.commandTabs, className)}>
+    <div className={clsx(styles.commandTabs, className)} data-testid="command-tabs">
       <div className={styles.tabList}>
         {tabs.map((tab, index) => (
           <button

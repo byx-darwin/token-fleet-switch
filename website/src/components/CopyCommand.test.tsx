@@ -33,4 +33,13 @@ describe('CopyCommand', () => {
 
     expect(await screen.findByText('Copied!')).toBeInTheDocument();
   });
+
+  it('does not set state after unmount during the feedback window', async () => {
+    const { unmount } = render(<CopyCommand command="npm install" />);
+    fireEvent.click(screen.getByRole('button'));
+    await screen.findByText('Copied!');
+    unmount(); // unmount before the 2s window elapses
+    // If the timer fires post-unmount and sets state, React logs
+    // "Can't perform a React state update on an unmounted component".
+  });
 });

@@ -4,11 +4,17 @@ import styles from './EcosystemDiagram.module.css';
 export function EcosystemDiagram() {
   return (
     <div className={styles.diagram}>
-      <svg viewBox="0 0 400 300" className={styles.svg}>
+      <svg
+        viewBox="0 0 400 300"
+        className={styles.svg}
+        role="img"
+        aria-label="TokenFleet ecosystem diagram"
+        data-testid="ecosystem-diagram"
+      >
         {/* Connection lines */}
-        <line x1="200" y1="150" x2="100" y2="80" className={styles.connection} />
-        <line x1="200" y1="150" x2="300" y2="80" className={styles.connection} />
-        <line x1="200" y1="150" x2="200" y2="250" className={styles.connection} />
+        <line x1="200" y1="150" x2="100" y2="80" className={styles.connection} aria-hidden="true" />
+        <line x1="200" y1="150" x2="300" y2="80" className={styles.connection} aria-hidden="true" />
+        <line x1="200" y1="150" x2="200" y2="250" className={styles.connection} aria-hidden="true" />
 
         {/* Switch - center */}
         <g className={styles.node}>

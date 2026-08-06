@@ -69,6 +69,22 @@
   --ifm-link-color: var(--ifm-color-primary);
 }
 
+/* Visible keyboard focus indicator (WCAG 2.4.7 Focus Visible)
+   No global :focus-visible style ships with Docusaurus/Infima, so our custom
+   controls would otherwise fall back to inconsistent browser-default rings.
+   Colors are theme-scoped for >= 3:1 non-text contrast:
+   - dark: cyan #06B6D4 = 7.51:1 on #0B1622
+   - light: #1E40AF = 8.34:1 on #F8FAFC / 8.72:1 on #FFFFFF */
+[data-theme='dark'] :focus-visible {
+  outline: 3px solid var(--tf-accent-cyan);
+  outline-offset: 2px;
+}
+
+[data-theme='light'] :focus-visible {
+  outline: 3px solid var(--ifm-color-primary);
+  outline-offset: 2px;
+}
+
 /* Font Imports */
 @import url('https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
 

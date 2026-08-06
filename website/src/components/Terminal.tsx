@@ -41,7 +41,7 @@ export function Terminal({ lines, typingSpeed = 50, className }: TerminalProps) 
   }, [currentLineIndex, currentCharIndex, lines, typingSpeed]);
 
   return (
-    <div className={clsx(styles.terminal, className)}>
+    <div className={clsx(styles.terminal, className)} data-testid="terminal">
       <div className={styles.terminalHeader}>
         <div className={styles.terminalDot} style={{ background: '#EF4444' }} />
         <div className={styles.terminalDot} style={{ background: '#F59E0B' }} />
