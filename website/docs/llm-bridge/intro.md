@@ -50,5 +50,5 @@ llm-bridge is licensed under MIT.
 
 ## Links
 
-- [GitHub Repository](https://github.com/TokenFleet-AI/llm-bridge-rust)
+- [GitHub Repository](https://github.com/byx-darwin/llm-bridge-rust)
 - [crates.io](https://crates.io/crates/llm-bridge-core)
