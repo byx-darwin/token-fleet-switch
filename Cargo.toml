@@ -16,13 +16,13 @@ members = [
 resolver = "3"
 
 [workspace.package]
-version = "1.0.1"
+version = "1.0.2"
 authors = ["Your Name <YourName@yourdomain.com>"]
 edition = "2024"
 rust-version = "1.96.0"
 license = "MIT"
 documentation = "https://docs.rs/"
-repository = "https://github.com/TODO"
+repository = "https://github.com/byx-darwin/token-fleet-switch"
 homepage = "https://github.com/TODO"
 readme = "README.md"
 
