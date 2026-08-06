@@ -4,66 +4,85 @@ sidebar_position: 1
 
 # 安装
 
-## 前提条件
+TokenFleet Switch 是一个使用 Tauri 2 构建的桌面应用，通过 Homebrew 分发 macOS 应用，并通过 GitHub Releases 分发安装程序。
 
-在安装 TokenFleet Switch 之前，请确保您有：
-
-- **操作系统**：macOS 10.15+ 或 Windows 10+
-- **磁盘空间**：至少 200 MB 可用空间
-- **内存**：最低 4 GB RAM（推荐 8 GB）
-
-## 安装方法
-
-### 方法 1：安装脚本（推荐）
-
-安装 TokenFleet Switch 的最简单方法：
+## macOS — Homebrew（推荐）
 
 ```bash
-curl -fsSL tokenfleet.dev/install.sh | sh
+brew install --cask byx-darwin/tap/token-fleet-switch
 ```
 
-此脚本将：
-1. 下载适用于您平台的最新版本
-2. 验证签名
-3. 安装到适当位置
-4. 设置桌面快捷方式
+通过 [byx-darwin/homebrew-tap](https://github.com/byx-darwin/homebrew-tap) 将应用安装到 `/Applications`。后续升级：
 
-### 方法 2：手动下载
+```bash
+brew upgrade --cask byx-darwin/tap/token-fleet-switch
+```
+
+:::note
+Homebrew cask 需要已发布的 GitHub Release。如果您的平台尚不可用，请使用以下其他方式。
+:::
+
+## 备选 — GitHub Releases
 
 从 [GitHub Releases](https://github.com/byx-darwin/token-fleet-switch/releases) 下载适用于您平台的安装程序：
 
-- **macOS**：`TokenFleet-Switch-aarch64.dmg`（Apple Silicon）或 `TokenFleet-Switch-x86_64.dmg`（Intel）
-- **Windows**：`TokenFleet-Switch-x64.msi`
+- **macOS**：`TokenFleet.Switch_<version>_aarch64.dmg`（Apple Silicon）或 `TokenFleet.Switch_<version>_x64.dmg`（Intel）
+- **Windows**：`.msi` / `.exe` 安装程序
+- **Linux**：`.deb` / `.AppImage`
 
-### 方法 3：从源码构建
+## 从源码构建
 
-如果您想从源码构建：
+### 1. 克隆仓库
 
 ```bash
 git clone https://github.com/byx-darwin/token-fleet-switch.git
 cd token-fleet-switch
-cargo install --path apps/desktop/src-tauri
 ```
 
-**注意**：从源码构建需要 Rust 2024 edition 和 Node.js 20+。
+### 2. 安装前端依赖
 
-## 验证安装
-
-安装后，验证一切正常：
+桌面应用的 React 前端使用 bun：
 
 ```bash
-tokenfleet doctor
+cd apps/desktop
+bun install
 ```
 
-预期输出：
+### 3. 构建桌面应用
 
+```bash
+bun run build
+cargo build -p token-fleet-switch-desktop --release
 ```
-✓ TokenFleet Switch 已安装
-✓ 版本：1.0.0
-✓ 配置目录：~/.config/tokenfleet
-✓ 所有依赖满足
+
+发布二进制产物位于 `target/release/`。
+
+## 开发环境设置
+
+如需开发模式（热重载），在仓库根目录运行：
+
+```bash
+make dev
 ```
+
+嵌入式代理服务器会在 Tauri 应用内部自动启动，默认监听 `127.0.0.1:11837`（可通过 `TOKENFLEET_PROXY_PORT` 环境变量配置）。
+
+## 运行测试
+
+```bash
+# 整个工作区的全部测试
+cargo test --workspace
+
+# 仅构建 Rust 后端
+cargo build
+```
+
+## 平台要求
+
+- **macOS**：10.15+（推荐 Apple Silicon）
+- **Windows**：10+
+- **Linux**：见发布产物
 
 ## 下一步
 
-- [快速开始](./quick-start.md) - 启动 TokenFleet Switch 并配置您的第一个助手
+- [快速开始](./quick-start.md) —— 配置渠道和您的第一个助手

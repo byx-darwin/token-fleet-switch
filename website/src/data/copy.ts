@@ -4,7 +4,7 @@ export const copy = {
       kicker: 'AI Coding Agent Operations Console',
       title: 'TokenFleet',
       subtitle: 'Unified management system for your AI coding agents - making them more reliable, cost-effective, and intelligent.',
-      installCommand: 'curl -fsSL tokenfleet.dev/install.sh | sh',
+      installCommand: 'git clone https://github.com/byx-darwin/token-fleet-switch.git',
       cta: {
         docs: 'Read the docs',
         github: 'GitHub',
@@ -73,26 +73,26 @@ export const copy = {
       title: 'Quick Start',
       tabs: [
         {
-          label: 'Start Console',
-          command: 'tokenfleet switch start',
-          output: '✓ TokenFleet Switch started on port 8080\n✓ Proxy server ready\n✓ Dashboard: http://localhost:8080',
+          label: 'Start App',
+          command: 'make dev',
+          output: '✓ Tauri desktop app launching\n✓ Embedded proxy listening on 127.0.0.1:11837\n✓ Dashboard ready',
         },
         {
-          label: 'Compress',
-          command: 'tokenless compress --strategy schema',
-          output: 'Processing schema.json...\nOriginal: 12,450 tokens\nCompressed: 5,354 tokens\nSavings: 57%',
+          label: 'Run Tests',
+          command: 'cargo test --workspace',
+          output: 'Running 553+ tests across 12 crates...\ntest result: ok. 553 passed\nAll tests passing',
         },
         {
-          label: 'Doctor',
-          command: 'tokenfleet doctor',
-          output: 'Checking environment...\n✓ Node.js 20.10.0\n✓ Rust 1.75.0\n✓ All dependencies installed\n✓ Configuration valid',
+          label: 'Build',
+          command: 'cargo build -p token-fleet-switch-desktop --release',
+          output: 'Compiling token-fleet-switch-desktop...\nFinished `release` profile\nBinary at target/release/',
         },
       ],
     },
     install: {
       title: 'Ready to get started?',
-      subtitle: 'Install TokenFleet in seconds',
-      command: 'curl -fsSL tokenfleet.dev/install.sh | sh',
+      subtitle: 'Clone the repo and run make dev',
+      command: 'git clone https://github.com/byx-darwin/token-fleet-switch.git',
     },
   },
   'zh-CN': {
@@ -100,7 +100,7 @@ export const copy = {
       kicker: 'AI 编码助手运维控制台',
       title: 'TokenFleet',
       subtitle: '统一的 AI 编码助手管理系统 - 让它们更可靠、更经济、更智能。',
-      installCommand: 'curl -fsSL tokenfleet.dev/install.sh | sh',
+      installCommand: 'git clone https://github.com/byx-darwin/token-fleet-switch.git',
       cta: {
         docs: '阅读文档',
         github: 'GitHub',
@@ -169,26 +169,26 @@ export const copy = {
       title: '快速开始',
       tabs: [
         {
-          label: '启动控制台',
-          command: 'tokenfleet switch start',
-          output: '✓ TokenFleet Switch 已启动，端口 8080\n✓ 代理服务器就绪\n✓ 控制台：http://localhost:8080',
+          label: '启动应用',
+          command: 'make dev',
+          output: '✓ Tauri 桌面应用启动中\n✓ 嵌入式代理监听 127.0.0.1:11837\n✓ 控制台就绪',
         },
         {
-          label: '压缩',
-          command: 'tokenless compress --strategy schema',
-          output: '处理 schema.json...\n原始：12,450 tokens\n压缩后：5,354 tokens\n节省：57%',
+          label: '运行测试',
+          command: 'cargo test --workspace',
+          output: '运行 12 个 crate 的 553+ 测试...\ntest result: ok. 553 passed\n全部测试通过',
         },
         {
-          label: '检查',
-          command: 'tokenfleet doctor',
-          output: '检查环境...\n✓ Node.js 20.10.0\n✓ Rust 1.75.0\n✓ 所有依赖已安装\n✓ 配置有效',
+          label: '构建',
+          command: 'cargo build -p token-fleet-switch-desktop --release',
+          output: '正在编译 token-fleet-switch-desktop...\nFinished `release` profile\n二进制位于 target/release/',
         },
       ],
     },
     install: {
       title: '准备开始了吗？',
-      subtitle: '秒级安装 TokenFleet',
-      command: 'curl -fsSL tokenfleet.dev/install.sh | sh',
+      subtitle: '克隆仓库并运行 make dev',
+      command: 'git clone https://github.com/byx-darwin/token-fleet-switch.git',
     },
   },
 };

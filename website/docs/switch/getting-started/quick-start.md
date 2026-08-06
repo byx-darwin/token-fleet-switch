@@ -4,88 +4,77 @@ sidebar_position: 2
 
 # Quick Start
 
-This guide will get you up and running with TokenFleet Switch in 5 minutes.
+This guide gets you from a fresh clone to a running TokenFleet Switch with your first channel and agent configured.
 
-## Step 1: Launch TokenFleet Switch
+## Step 1: Launch the App
 
-Open TokenFleet Switch from your applications menu or use the command line:
+From the repository root, start the desktop app in dev mode:
 
 ```bash
-tokenfleet switch start
+make dev
 ```
 
-The application will launch and you'll see the main dashboard.
+The app launches and the embedded proxy server starts automatically on `127.0.0.1:11837`. You'll see the **Dashboard** with a real-time channel health overview and cost snapshot.
 
-## Step 2: Configure Your First Channel
+## Step 2: Configure a Channel
 
-A "channel" represents an API provider (e.g., Anthropic, OpenAI, etc.).
+A **channel** represents one API endpoint — a model plus API credentials plus billing type.
 
-1. Click on **Channels** in the left sidebar
+1. Open **Channels** in the left sidebar
 2. Click **Add Channel**
-3. Enter your API credentials:
-   - **Name**: "My Anthropic Account"
-   - **Provider**: Anthropic
-   - **API Key**: Your Anthropic API key
-   - **Model**: claude-3-5-sonnet-20241022
+3. Enter the channel details:
+   - **Model**: the model name (e.g. `claude-sonnet-4-7`)
+   - **Provider / Vendor**: e.g. Anthropic, OpenAI, Google
+   - **API Key**: your provider API key (stored in the system keychain)
+   - **Base URL**: the upstream endpoint
+   - **Protocol type**: Anthropic Messages / OpenAI Chat / OpenAI Responses
+   - **Billing type**: `FlatFee` (subscription / coding plan) or `Metered` (pay-per-use)
+   - **Priority**: higher priority channels are tried first
 4. Click **Save**
 
-Repeat for additional providers if you have them.
+Add multiple channels (e.g. a FlatFee plan plus a Metered fallback) to enable failover.
 
-## Step 3: Configure Your AI Agent
+## Step 3: Configure Your Agent
 
-Let's set up Claude Code as an example:
+Let's configure Claude Code as an example:
 
-1. Click on **Agent Config** in the left sidebar
+1. Open **Agent Config** in the left sidebar
 2. Find **Claude Code** in the list
-3. Click **Configure**
-4. TokenFleet Switch will:
-   - Install the necessary hooks
-   - Configure environment variables
-   - Run environment checks
-   - Verify the setup
+3. Choose a configuration mode:
+   - **Proxy mode**: routes through the embedded proxy, enabling multi-channel failover
+   - **Direct mode**: connects straight to one upstream channel (useful for debugging)
+4. Click **Configure**. TokenFleet Switch:
+   - Runs a four-layer environment check: **binary** (tokenless / rtk on PATH) → **config** → **permission** → **network**
+   - Writes `~/.claude/settings.json` with the appropriate environment variables
 
 ## Step 4: Start Coding
 
-Now you're ready to use your AI agent with TokenFleet Switch:
+Open your terminal, go to your project, and run your agent (e.g. `claude`). Requests flow through the embedded proxy, which applies failover and tracks cost automatically.
 
-1. Open your terminal
-2. Navigate to your project
-3. Run your AI agent (e.g., `claude`)
-4. TokenFleet Switch will automatically:
-   - Route requests through the proxy
-   - Apply failover if needed
-   - Track costs in real-time
+## Step 5: Monitor
 
-## Step 5: Monitor and Analyze
-
-Check the dashboard to see:
-
-- **Dashboard**: Real-time channel health and cost overview
-- **Cost Analysis**: Detailed cost breakdown by project and agent
-- **Sessions**: Browse and search past conversations
-
-## What's Next?
-
-- [Agent Setup Guide](../guides/agent-setup.md) - Detailed guide for configuring specific agents
-- Explore the Cost Analysis page in the dashboard to understand your spending
-- Check out the Session Manager to review past conversations
+- **Dashboard**: real-time channel health and cost snapshot
+- **Channels**: channel status, cooldown timers, and drag-to-prioritize failover order
+- **Cost Analysis**: per-project / per-agent cost breakdowns and compression savings
+- **Sessions**: browse, search, and resume past conversations
+- **Switch Log**: real-time channel switch event timeline
 
 ## Common Issues
 
-### "Channel not responding"
+### Agent not connecting
 
-This usually means the API key is invalid or the provider is down. Check:
-- API key is correct
-- Account has sufficient credits
-- Provider status page shows no outages
+1. Verify the proxy is running — the Dashboard should show the proxy listening on `127.0.0.1:11837`
+2. Check the channel's API key and Base URL are correct
+3. Run **Agent Config** again — the four-layer environment check reports exactly which layer failed (binary / config / permission / network)
 
-### "Agent not configured"
+### Channel marked unhealthy
 
-Make sure you've run the agent configuration step. Run `tokenfleet doctor` to check.
+- 3 consecutive failures isolate a channel with a 60-second cooldown
+- Check the **Switch Log** for the failure reason (429 / 5xx / timeout)
+- The channel recovers and switches back automatically
 
 ### High costs
 
-Check the Cost Analysis page to identify expensive operations. Consider:
-- Using subscription plans for heavy usage
-- Enabling Tokenless compression to reduce token usage
-- Setting up cost alerts
+- Check **Cost Analysis** to find expensive operations
+- Use FlatFee (subscription) channels for heavy usage
+- Enable tokenless compression to reduce token consumption
