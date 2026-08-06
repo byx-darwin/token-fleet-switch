@@ -1,0 +1,12 @@
+[advisories]
+# rkyv 0.7.46 — RUSTSEC-2026-0235: archive validation out-of-bounds reads.
+# Ignored because rkyv is a feature-gated optional dependency (via chrono/hashbrown/
+# litemap/rust_decimal) that is never activated in this workspace — verified with
+# `cargo tree -i rkyv --all-features` (nothing to print). The advisory only affects
+# deserializing untrusted rkyv archives, which this application does not do. All
+# dependents (chrono 0.4, hashbrown 0.14, litemap 0.8, rust_decimal 1.42) pin rkyv ^0.7
+# and are already at their latest versions, so an upgrade to rkyv >=0.8.17 is blocked.
+# Re-evaluate when upstream migrates to rkyv 0.8.
+ignore = [
+  "RUSTSEC-2026-0235",
+]
