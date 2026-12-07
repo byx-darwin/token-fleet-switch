@@ -67,9 +67,9 @@ if lsof -ti:1420 >/dev/null 2>&1; then
     sleep 1
 fi
 
-# ── Install frontend deps (skip if bun.lock exists) ─────────────
+# ── Install frontend deps (skip if already installed) ───────────
 
-if [ ! -f apps/desktop/bun.lock ]; then
+if [ ! -d apps/desktop/node_modules ]; then
     echo "📦 Installing frontend dependencies..."
     cd apps/desktop && bun install && cd "$PROJECT_ROOT"
 fi
